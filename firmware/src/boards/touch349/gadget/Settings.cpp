@@ -197,8 +197,7 @@ static bool save(const Values &v)
   bool ok = fwrite(s.c_str(), 1, s.length(), f) == s.length();
   ok = fclose(f) == 0 && ok;
   if (!ok) return false;
-  ::remove(PATH);
-  return ::rename(TMP_PATH, PATH) == 0;
+  return ::rename(TMP_PATH, PATH) == 0;  // LittleFS replaces the old file in one commit
 }
 
 // v1.1 moved "ffat" (partitions.csv). The first boot on the new table reads settings.txt from where the old 9.9 MB
