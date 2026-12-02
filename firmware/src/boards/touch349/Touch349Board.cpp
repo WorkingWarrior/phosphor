@@ -65,6 +65,9 @@
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
 #define TOUCH_POLL_MS 30
+// The main loop sleeps at most this long with nothing to poll (it also serves the web server, so requests wait up to
+// this much longer).
+#define LOOP_IDLE_MS 50
 
 #define BUTTON_DEBOUNCE_MS 30
 #define POWER_OFF_HOLD_MS 3000
@@ -91,6 +94,13 @@ static void IRAM_ATTR exioIsr()
 {
   exio_edges = exio_edges + 1;
   Motion_ExpanderEdge();
+  Board_WakeLoopFromIsr();
+}
+
+// Either button changed: wake the main loop, which reads them (checkButtons).
+static void IRAM_ATTR buttonIsr()
+{
+  Board_WakeLoopFromIsr();
 }
 
 void Touch349Board::begin()
@@ -98,6 +108,8 @@ void Touch349Board::begin()
   pinMode(BOOT_PIN, INPUT_PULLUP);
   pinMode(PWR_PIN, INPUT_PULLUP);
   pwr_armed_ = digitalRead(PWR_PIN) == HIGH;
+  attachInterrupt(BOOT_PIN, buttonIsr, CHANGE);
+  attachInterrupt(PWR_PIN, buttonIsr, CHANGE);
   initExpander();
   Rtc_Setup(&i2c_, RTC_ADDR);
   Adc_PortInit();
@@ -575,16 +587,45 @@ bool Touch349Board::acceptFrame(const uint8_t *buf, size_t len, uint8_t *out) co
   return true;
 }
 
+// The RTC is read again only once the second it last showed should be over: about once a second instead of on every
+// pass of the main loop. sec_ms_ is when that second was first seen (late by at most one loop sleep, so the next read
+// is never early); until a read shows the next second, every call reads again.
 DateTime Touch349Board::now()
 {
+  uint32_t ms = millis();
+  if (rtc_valid_ && ms - sec_ms_ < 1000) return rtc_now_;
   rtcTimeStruct_t t;
   Rtc_GetTime(&t);
-  return { t.year, t.month, t.day, t.hour, t.minute, t.second };
+  DateTime d = { t.year, t.month, t.day, t.hour, t.minute, t.second };
+  if (!rtc_valid_ || d.second != rtc_now_.second) {
+    sec_ms_ = ms;
+    rtc_valid_ = true;
+  }
+  rtc_now_ = d;
+  return d;
 }
 
 void Touch349Board::setTime(const DateTime &t)
 {
   Rtc_SetTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
+  rtc_valid_ = false;
+}
+
+// Asleep until the next touch read is due while a finger is down or the expander signalled; otherwise until the
+// brightness overlay goes, at most LOOP_IDLE_MS. Touches and buttons wake the loop through their interrupts.
+uint32_t Touch349Board::idleMs()
+{
+  uint32_t now_ms = millis();
+  uint32_t wait = LOOP_IDLE_MS;
+  if (!touch_irq_ || touching_ || exio_edges != edges_seen_ || digitalRead(V2_EXIO_INT_PIN) == LOW) {
+    uint32_t since = now_ms - last_poll_ms_;
+    wait = since >= TOUCH_POLL_MS ? 0 : TOUCH_POLL_MS - since;
+  }
+  if (level_until_ms_) {
+    int32_t left = (int32_t)(level_until_ms_ - now_ms);
+    wait = min(wait, left > 0 ? (uint32_t)left : 0u);
+  }
+  return wait;
 }
 
 Sensors Touch349Board::readSensors()

@@ -74,6 +74,7 @@ class Touch349Board : public Board {
   bool ownsPages() const override { return true; }
   void tick(const DateTime &now) override { Gadget_Tick(now); }
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
+  uint32_t idleMs() override;
   String command(const String &name, const String &arg) override { return Gadget_Command(name, arg); }
   const char *settingsPage() const override { return SETTINGS_PAGE; }
   String settingsText() override { return settings::text(); }
@@ -151,6 +152,9 @@ class Touch349Board : public Board {
 
   SemaphoreHandle_t expander_mx_ = nullptr;
 
+  DateTime rtc_now_ = {};      // last RTC read (now())
+  uint32_t sec_ms_ = 0;        // when rtc_now_'s second was first seen
+  bool rtc_valid_ = false;
   uint32_t last_poll_ms_ = 0;
   bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)
   uint32_t edges_seen_ = 0;

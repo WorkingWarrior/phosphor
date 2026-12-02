@@ -75,6 +75,9 @@ class Board {
   virtual bool ownsPages() const { return false; }
   virtual void tick(const DateTime &now) {}
   virtual uint32_t frameIntervalMs() const { return 0; }
+  // How long the main loop may sleep before the board needs it again (polling buttons or touch). An interrupt can
+  // wake it sooner with Board_WakeLoopFromIsr().
+  virtual uint32_t idleMs() { return 5; }
   // POST /cmd name=..&arg=..: board-specific commands; empty reply = unknown.
   virtual String command(const String &name, const String &arg) { return String(); }
   // GET /settings page, GET/POST /api/settings in the board's text format; nullptr / empty = no settings page.
@@ -92,3 +95,5 @@ class Board {
 
 // The board this firmware is built for (defined in firmware.ino).
 Board &board();
+// Ends the main loop's sleep early (from an interrupt: a touch, a button), defined in firmware.ino.
+void Board_WakeLoopFromIsr();

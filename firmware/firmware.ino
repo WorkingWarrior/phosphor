@@ -34,6 +34,15 @@ DeviceState state;
 static int last_second = -1;
 static uint32_t last_sensor_ms = 0;
 static uint32_t last_frame_ms = 0;
+static TaskHandle_t loop_task = nullptr;
+
+void IRAM_ATTR Board_WakeLoopFromIsr()
+{
+  if (!loop_task) return;
+  BaseType_t woken = pdFALSE;
+  vTaskNotifyGiveFromISR(loop_task, &woken);
+  portYIELD_FROM_ISR(woken);
+}
 
 static const int VOLUME_STEPS[] = { 25, 45, 65, 85, 100 };
 
@@ -193,6 +202,7 @@ void setup()
 {
   Serial.begin(115200);
   delay(300);
+  loop_task = xTaskGetCurrentTaskHandle();
 
   board().begin();
   Preferences prefs;
@@ -238,5 +248,13 @@ void loop()
     state.dirty = false;
     board().render(now);
   }
-  delay(5);
+  // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) wakes the loop. The
+  // web server is only polled here too, so the board's limit also bounds how long a request waits.
+  uint32_t wait = board().idleMs();
+  frame_ms = board().frameIntervalMs();
+  if (frame_ms) {
+    uint32_t since = millis() - last_frame_ms;
+    wait = min(wait, since >= frame_ms ? 0 : frame_ms - since);
+  }
+  ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(max(wait, (uint32_t)1)));
 }
