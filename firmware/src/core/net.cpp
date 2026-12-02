@@ -125,9 +125,10 @@ static bool authorized(http::Req &r)
   return strlen(OTA_TOKEN) > 0 && r.header("X-Token") == OTA_TOKEN;
 }
 
+// ttl in seconds, at most 30 days; 0 (or none, or negative) = until a tap.
 static void setTimeout(http::Req &r)
 {
-  uint32_t ttl = atol(r.arg("ttl").c_str());
+  int64_t ttl = std::clamp(atol(r.arg("ttl").c_str()), 0L, 30L * 86400);
   state.mode_until_ms = ttl ? (esp_timer_get_time() / 1000) + ttl * 1000 : 0;
 }
 

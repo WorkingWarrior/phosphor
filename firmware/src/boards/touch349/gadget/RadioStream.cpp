@@ -11,6 +11,7 @@
 #include <esp_log.h>
 #include <algorithm>
 #include <atomic>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -38,7 +39,8 @@ static esp_err_t onEvent(esp_http_client_event_t *e)
 {
   if (e->event_id != HTTP_EVENT_ON_HEADER) return ESP_OK;
   if (strcasecmp(e->header_key, "icy-metaint") == 0) {
-    meta_int = atoi(e->header_value);
+    long v = strtol(e->header_value, nullptr, 10);
+    meta_int = v > 0 && v <= 65536 ? (int)v : 0;  // anything else: no metadata blocks
   } else if (strcasecmp(e->header_key, "content-type") == 0) {
     const char *v = e->header_value;
     if (strcasestr(v, "mpeg") || strcasestr(v, "mp3")) {
