@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "U8g2Canvas.h"
+#include <esp_heap_caps.h>
+#include <stdlib.h>
 
 static U8g2Canvas *g_canvas = nullptr;
 
@@ -34,12 +36,12 @@ bool U8g2Canvas::begin(uint16_t *canvas, int width, int height)
   g_info.pixel_width = width;
   g_info.pixel_height = height;
 
-  buf_ = (uint8_t *)ps_calloc(tile_w * 8, tile_h);
+  buf_ = (uint8_t *)heap_caps_calloc(tile_w * 8, tile_h, MALLOC_CAP_SPIRAM);
   if (!buf_) {
     return false;
   }
 
-  u8g2_t *u = u8g2_.getU8g2();
+  u8g2_t *u = &u8g2_;
   u8x8_Setup(u8g2_GetU8x8(u), displayCb, u8x8_dummy_cb, byteCb, u8x8_dummy_cb);
   u8g2_SetupBuffer(u, buf_, tile_h, u8g2_ll_hvline_vertical_top_lsb, U8G2_R0);
   u8g2_InitDisplay(u);

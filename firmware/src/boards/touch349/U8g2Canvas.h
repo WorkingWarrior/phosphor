@@ -4,8 +4,8 @@
 // expands them into the canvas with a foreground and background color.
 // The "panel" is a plain memory buffer that the board then pushes to the screen.
 
-#include <Arduino.h>
-#include <U8g2lib.h>
+#include <stdint.h>
+#include <clib/u8g2.h>
 
 class U8g2Canvas {
  public:
@@ -19,7 +19,7 @@ class U8g2Canvas {
     fg_ = fg;
     bg_ = bg;
   }
-  U8G2 *u8g2() { return &u8g2_; }
+  u8g2_t *u8g2() { return &u8g2_; }
   // Paints only the pixels U8g2 has set onto dst (width x height RGB565) in one color, leaving the rest of dst as it
   // is: text and shapes over a picture, one color per layer.
   void paint(uint16_t *dst, uint16_t color) const;
@@ -28,7 +28,7 @@ class U8g2Canvas {
   static uint8_t displayCb(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr);
   static uint8_t byteCb(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr);
 
-  U8G2 u8g2_;
+  u8g2_t u8g2_ = {};
   uint8_t *buf_ = nullptr;
   uint16_t *canvas_ = nullptr;
   int width_ = 0;

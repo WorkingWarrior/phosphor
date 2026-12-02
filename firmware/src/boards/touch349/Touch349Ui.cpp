@@ -15,7 +15,7 @@ static constexpr int H = Touch349Board::HEIGHT;
 static constexpr int MARGIN = 20;
 
 // Set by each public entry point; the drawing helpers below share it.
-static U8G2 *u8g2 = nullptr;
+static u8g2_t *u8g2 = nullptr;
 
 
 // Largest first; the message page picks the biggest one that fits.
@@ -34,25 +34,25 @@ static int weekday(int y, int m, int d)
 
 static void drawCentered(int y, const char *text)
 {
-  int x = (W - u8g2->getUTF8Width(text)) / 2;
-  u8g2->drawUTF8(x < 0 ? 0 : x, y, text);
+  int x = (W - u8g2_GetUTF8Width(u8g2, text)) / 2;
+  u8g2_DrawUTF8(u8g2, x < 0 ? 0 : x, y, text);
 }
 
 static void drawBattery(int x, int y)
 {
   int level = max(state.batt_pct, 0);
-  u8g2->drawFrame(x, y, 34, 16);
-  u8g2->drawBox(x + 34, y + 4, 3, 8);
-  u8g2->drawBox(x + 2, y + 2, (30 * level) / 100, 12);
+  u8g2_DrawFrame(u8g2, x, y, 34, 16);
+  u8g2_DrawBox(u8g2, x + 34, y + 4, 3, 8);
+  u8g2_DrawBox(u8g2, x + 2, y + 2, (30 * level) / 100, 12);
   char text[8];
   snprintf(text, sizeof(text), "%d%%", level);
-  u8g2->setFont(u8g2_font_helvB12_te);
-  u8g2->drawUTF8(x - u8g2->getUTF8Width(text) - 6, y + 14, text);
+  u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
+  u8g2_DrawUTF8(u8g2, x - u8g2_GetUTF8Width(u8g2, text) - 6, y + 14, text);
   if (state.charging) {  // a small bolt over the cell, in the background colour so it cuts out of the fill
-    u8g2->setDrawColor(2);
-    u8g2->drawTriangle(x + 18, y + 2, x + 12, y + 9, x + 18, y + 9);
-    u8g2->drawTriangle(x + 16, y + 7, x + 22, y + 7, x + 16, y + 14);
-    u8g2->setDrawColor(1);
+    u8g2_SetDrawColor(u8g2, 2);
+    u8g2_DrawTriangle(u8g2, x + 18, y + 2, x + 12, y + 9, x + 18, y + 9);
+    u8g2_DrawTriangle(u8g2, x + 16, y + 7, x + 22, y + 7, x + 16, y + 14);
+    u8g2_SetDrawColor(u8g2, 1);
   }
 }
 
@@ -61,9 +61,9 @@ static int drawWifi(int right, int y)
 {
   int x = right - 20;
   if (!Net_Connected()) {
-    u8g2->drawFrame(x, y + 2, 14, 14);
-    u8g2->drawLine(x, y + 2, x + 13, y + 15);
-    u8g2->drawLine(x, y + 15, x + 13, y + 2);
+    u8g2_DrawFrame(u8g2, x, y + 2, 14, 14);
+    u8g2_DrawLine(u8g2, x, y + 2, x + 13, y + 15);
+    u8g2_DrawLine(u8g2, x, y + 15, x + 13, y + 2);
     return x;
   }
   int rssi = Net_Rssi();
@@ -72,9 +72,9 @@ static int drawWifi(int right, int y)
     int h = 6 + i * 5;
     int bx = x + i * 7;
     if (i < bars) {
-      u8g2->drawBox(bx, y + 16 - h, 5, h);
+      u8g2_DrawBox(u8g2, bx, y + 16 - h, 5, h);
     } else {
-      u8g2->drawFrame(bx, y + 16 - h, 5, h);
+      u8g2_DrawFrame(u8g2, bx, y + 16 - h, 5, h);
     }
   }
   return x;
@@ -84,41 +84,41 @@ static int drawWifi(int right, int y)
 static void drawStatus(int y)
 {
   drawBattery(W - MARGIN - 38, y);
-  u8g2->setFont(u8g2_font_helvB12_te);
+  u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
   char pct[8];
   snprintf(pct, sizeof(pct), "%d%%", max(state.batt_pct, 0));
-  int battery_left = W - MARGIN - 38 - u8g2->getUTF8Width(pct) - 6;
+  int battery_left = W - MARGIN - 38 - u8g2_GetUTF8Width(u8g2, pct) - 6;
   drawWifi(battery_left - 12, y - 1);
 }
 
 static void drawHeader(const char *title)
 {
-  u8g2->setFont(u8g2_font_helvB14_te);
-  u8g2->drawUTF8(MARGIN, 28, title);
+  u8g2_SetFont(u8g2, u8g2_font_helvB14_te);
+  u8g2_DrawUTF8(u8g2, MARGIN, 28, title);
   drawStatus(12);
-  u8g2->drawHLine(MARGIN, 38, W - 2 * MARGIN);
+  u8g2_DrawHLine(u8g2, MARGIN, 38, W - 2 * MARGIN);
 }
 
 static void drawClockPage(const DateTime &now)
 {
   char text[48];
 
-  u8g2->setFont(u8g2_font_logisoso92_tn);
+  u8g2_SetFont(u8g2, u8g2_font_logisoso92_tn);
   snprintf(text, sizeof(text), "%02d:%02d", now.hour, now.minute);
-  u8g2->drawStr(MARGIN, 128, text);
-  int right_x = MARGIN + u8g2->getStrWidth(text) + 44;
+  u8g2_DrawStr(u8g2, MARGIN, 128, text);
+  int right_x = MARGIN + u8g2_GetStrWidth(u8g2, text) + 44;
 
   drawStatus(12);
 
-  u8g2->setFont(u8g2_font_helvB24_te);
-  u8g2->drawUTF8(right_x, 86, Lang().weekday_long[weekday(now.year, now.month, now.day)]);
-  u8g2->setFont(u8g2_font_helvB18_te);
+  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
+  u8g2_DrawUTF8(u8g2, right_x, 86, Lang().weekday_long[weekday(now.year, now.month, now.day)]);
+  u8g2_SetFont(u8g2, u8g2_font_helvB18_te);
   snprintf(text, sizeof(text), "%d %s %d", now.day, Lang().month_long[now.month - 1], now.year);
-  u8g2->drawUTF8(right_x, 116, text);
+  u8g2_DrawUTF8(u8g2, right_x, 116, text);
 
   int bar_w = W - 2 * MARGIN;
-  u8g2->drawFrame(MARGIN, 150, bar_w, 6);
-  u8g2->drawBox(MARGIN, 150, (bar_w * now.second) / 59, 6);
+  u8g2_DrawFrame(u8g2, MARGIN, 150, bar_w, 6);
+  u8g2_DrawBox(u8g2, MARGIN, 150, (bar_w * now.second) / 59, 6);
 }
 
 static void drawInfoPage(const DateTime &now)
@@ -126,15 +126,15 @@ static void drawInfoPage(const DateTime &now)
   char text[80];
 
   drawHeader("Sistem");
-  u8g2->setFont(u8g2_font_6x13_te);
+  u8g2_SetFont(u8g2, u8g2_font_6x13_te);
 
   int y = 62;
   int x = MARGIN;
   const int step = 20;
   const int value_dx = 82;
   auto row = [&](const char *label, const char *value) {
-    u8g2->drawUTF8(x, y, label);
-    u8g2->drawUTF8(x + value_dx, y, value);
+    u8g2_DrawUTF8(u8g2, x, y, label);
+    u8g2_DrawUTF8(u8g2, x + value_dx, y, value);
     y += step;
   };
 
@@ -163,7 +163,7 @@ static void drawInfoPage(const DateTime &now)
   snprintf(text, sizeof(text), T("%lu min"), (unsigned long)(millis() / 60000));
   row(T("Uptime"), text);
 
-  u8g2->drawUTF8(MARGIN, 160, T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi"));
+  u8g2_DrawUTF8(u8g2, MARGIN, 160, T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi"));
 }
 
 // Word-wraps text for the current font. Returns the line count, or -1 if it needs more than max_lines.
@@ -180,7 +180,7 @@ static int wrapText(const String &text, int max_w, String *lines, int max_lines)
     }
     String word = text.substring(i, j);
     String candidate = line.length() ? line + " " + word : word;
-    if (!line.length() || u8g2->getUTF8Width(candidate.c_str()) <= max_w) {
+    if (!line.length() || u8g2_GetUTF8Width(u8g2, candidate.c_str()) <= max_w) {
       line = candidate;
     } else {
       if (count >= max_lines) {
@@ -219,13 +219,13 @@ static void drawMessagePage()
   int line_h = 0;
   const int font_count = sizeof(MESSAGE_FONTS) / sizeof(MESSAGE_FONTS[0]);
   for (int f = 0; f < font_count; f++) {
-    u8g2->setFont(MESSAGE_FONTS[f]);
-    line_h = u8g2->getAscent() - u8g2->getDescent() + 6;
+    u8g2_SetFont(u8g2, MESSAGE_FONTS[f]);
+    line_h = u8g2_GetAscent(u8g2) - u8g2_GetDescent(u8g2) + 6;
     int max_lines = min((bottom - top) / line_h, MAX_LINES);
     count = wrapText(state.message, max_w, lines, max_lines);
     bool fits = count > 0;
     for (int k = 0; fits && k < count; k++) {
-      fits = u8g2->getUTF8Width(lines[k].c_str()) <= max_w;
+      fits = u8g2_GetUTF8Width(u8g2, lines[k].c_str()) <= max_w;
     }
     if (fits || f == font_count - 1) {
       if (count < 0) {
@@ -236,17 +236,17 @@ static void drawMessagePage()
   }
 
   int block_h = count * line_h;
-  int y = top + ((bottom - top) - block_h) / 2 + u8g2->getAscent();
+  int y = top + ((bottom - top) - block_h) / 2 + u8g2_GetAscent(u8g2);
   for (int k = 0; k < count; k++) {
     if (count <= 2) {
       drawCentered(y, lines[k].c_str());
     } else {
-      u8g2->drawUTF8(MARGIN, y, lines[k].c_str());
+      u8g2_DrawUTF8(u8g2, MARGIN, y, lines[k].c_str());
     }
     y += line_h;
   }
 
-  u8g2->setFont(u8g2_font_6x13_te);
+  u8g2_SetFont(u8g2, u8g2_font_6x13_te);
   drawCentered(166, T("Tap: back to the clock"));
 }
 
@@ -262,15 +262,15 @@ void Touch349Board::render(const DateTime &now)
     return;
   }
   u8g2 = page_.u8g2();
-  u8g2->clearBuffer();
-  u8g2->setDrawColor(1);
+  u8g2_ClearBuffer(u8g2);
+  u8g2_SetDrawColor(u8g2, 1);
   switch (state.mode) {
     case Mode::Clock: drawClockPage(now); break;
     case Mode::Info: drawInfoPage(now); break;
     case Mode::Message: drawMessagePage(); break;
     default: break;
   }
-  u8g2->sendBuffer();
+  u8g2_SendBuffer(u8g2);
   pushCanvas();
 }
 
@@ -287,8 +287,8 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
   const int seg_w = 60, seg_h = 26, gap = 8, value_gap = 28;
   const int meter_w = LEVEL_COUNT * seg_w + (LEVEL_COUNT - 1) * gap;
   u8g2 = page_.u8g2();
-  u8g2->setFont(u8g2_font_helvB24_te);
-  const int value_w = u8g2->getUTF8Width("%100");  // a fixed slot, so the meter never shifts between levels
+  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
+  const int value_w = u8g2_GetUTF8Width(u8g2, "%100");  // a fixed slot, so the meter never shifts between levels
   const int left = (W - (meter_w + value_gap + value_w)) / 2;
   const int top = 84;
   int lit = 0;
@@ -297,28 +297,28 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
   }
   lit = max(lit, 1);
 
-  u8g2->clearBuffer();
+  u8g2_ClearBuffer(u8g2);
   for (int k = lit; k < LEVEL_COUNT; k++) {
-    u8g2->drawRFrame(left + k * (seg_w + gap), top, seg_w, seg_h, 3);
+    u8g2_DrawRFrame(u8g2, left + k * (seg_w + gap), top, seg_w, seg_h, 3);
   }
   page_.paint(scratch_, RULE);
 
-  u8g2->clearBuffer();
+  u8g2_ClearBuffer(u8g2);
   for (int k = 0; k < lit; k++) {
-    u8g2->drawRBox(left + k * (seg_w + gap), top, seg_w, seg_h, 3);
+    u8g2_DrawRBox(u8g2, left + k * (seg_w + gap), top, seg_w, seg_h, 3);
   }
   page_.paint(scratch_, AMBER);
 
-  u8g2->clearBuffer();
-  u8g2->setFont(u8g2_font_helvB10_te);
-  u8g2->drawUTF8(left, top - 14, T("BRIGHTNESS"));
+  u8g2_ClearBuffer(u8g2);
+  u8g2_SetFont(u8g2, u8g2_font_helvB10_te);
+  u8g2_DrawUTF8(u8g2, left, top - 14, T("BRIGHTNESS"));
   page_.paint(scratch_, DIM);
 
   char value[8];
   snprintf(value, sizeof(value), "%%%d", brightness_pct_);
-  u8g2->clearBuffer();
-  u8g2->setFont(u8g2_font_helvB24_te);
-  u8g2->drawUTF8(left + meter_w + value_gap, top + seg_h - 1, value);  // baseline on the segments' bottom edge
+  u8g2_ClearBuffer(u8g2);
+  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
+  u8g2_DrawUTF8(u8g2, left + meter_w + value_gap, top + seg_h - 1, value);  // baseline on the segments' bottom edge
   page_.paint(scratch_, INK);
 }
 
@@ -332,7 +332,7 @@ static void drawQr(esp_qrcode_handle_t qrcode)
   for (int my = 0; my < size; my++) {
     for (int mx = 0; mx < size; mx++) {
       if (esp_qrcode_get_module(qrcode, mx, my)) {
-        u8g2->drawBox(qr_x + offset + mx * scale, qr_y + offset + my * scale, scale, scale);
+        u8g2_DrawBox(u8g2, qr_x + offset + mx * scale, qr_y + offset + my * scale, scale, scale);
       }
     }
   }
@@ -342,28 +342,28 @@ void Touch349Board::showSetup(const char *ap_name)
 {
   setDisplayOn(true);  // the portal needs someone to read it
   u8g2 = page_.u8g2();
-  u8g2->clearBuffer();
-  u8g2->setDrawColor(1);
-  u8g2->setFont(u8g2_font_helvB18_te);
-  u8g2->drawUTF8(MARGIN, 30, T("Wi-Fi setup"));
-  u8g2->drawHLine(MARGIN, 40, W - 2 * MARGIN);
+  u8g2_ClearBuffer(u8g2);
+  u8g2_SetDrawColor(u8g2, 1);
+  u8g2_SetFont(u8g2, u8g2_font_helvB18_te);
+  u8g2_DrawUTF8(u8g2, MARGIN, 30, T("Wi-Fi setup"));
+  u8g2_DrawHLine(u8g2, MARGIN, 40, W - 2 * MARGIN);
 
-  u8g2->setFont(u8g2_font_helvR10_te);
+  u8g2_SetFont(u8g2, u8g2_font_helvR10_te);
   int y = 64;
-  u8g2->drawUTF8(MARGIN, y, T("1. Join this network with your phone, or scan the QR code:"));
+  u8g2_DrawUTF8(u8g2, MARGIN, y, T("1. Join this network with your phone, or scan the QR code:"));
   y += 20;
-  u8g2->setFont(u8g2_font_helvB12_te);
-  u8g2->drawUTF8(MARGIN + 14, y, ap_name);
+  u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
+  u8g2_DrawUTF8(u8g2, MARGIN + 14, y, ap_name);
   y += 22;
-  u8g2->setFont(u8g2_font_helvR10_te);
-  u8g2->drawUTF8(MARGIN, y, T("2. On the page that opens: Configure WiFi, pick your network, enter its password"));
+  u8g2_SetFont(u8g2, u8g2_font_helvR10_te);
+  u8g2_DrawUTF8(u8g2, MARGIN, y, T("2. On the page that opens: Configure WiFi, pick your network, enter its password"));
   y += 20;
-  u8g2->drawUTF8(MARGIN, y, T("3. Device name, e.g. desk (then open desk.local/settings)"));
+  u8g2_DrawUTF8(u8g2, MARGIN, y, T("3. Device name, e.g. desk (then open desk.local/settings)"));
   y += 20;
-  u8g2->drawUTF8(MARGIN, y, T("4. Save"));
+  u8g2_DrawUTF8(u8g2, MARGIN, y, T("4. Save"));
 
-  u8g2->setFont(u8g2_font_6x13_te);
-  u8g2->drawUTF8(MARGIN, 162, T("If no page opens, go to 192.168.4.1 in a browser"));
+  u8g2_SetFont(u8g2, u8g2_font_6x13_te);
+  u8g2_DrawUTF8(u8g2, MARGIN, 162, T("If no page opens, go to 192.168.4.1 in a browser"));
 
   qr_box = 116;
   qr_x = W - qr_box - MARGIN;
@@ -376,20 +376,20 @@ void Touch349Board::showSetup(const char *ap_name)
   cfg.qrcode_ecc_level = ESP_QRCODE_ECC_LOW;
   esp_qrcode_generate(&cfg, payload);
 
-  u8g2->sendBuffer();
+  u8g2_SendBuffer(u8g2);
   pushCanvas();
 }
 
 void Touch349Board::showNotice(const char *title, const char *line)
 {
   u8g2 = page_.u8g2();
-  u8g2->clearBuffer();
-  u8g2->setDrawColor(1);
-  u8g2->setFont(u8g2_font_helvB24_te);
+  u8g2_ClearBuffer(u8g2);
+  u8g2_SetDrawColor(u8g2, 1);
+  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
   drawCentered(84, title);
-  u8g2->setFont(u8g2_font_helvR12_te);
+  u8g2_SetFont(u8g2, u8g2_font_helvR12_te);
   drawCentered(118, line);
-  u8g2->sendBuffer();
+  u8g2_SendBuffer(u8g2);
   pushCanvas();
 }
 

@@ -11,6 +11,9 @@
 #include "src/core/Watchdog.h"
 #include "src/core/HttpServer.h"
 #include "src/core/Prefs.h"
+// Only so arduino-cli links the U8g2 library: it finds a library by a header in its top folder, and the firmware uses
+// just U8g2's C API (clib/u8g2.h, see U8g2Canvas.h). Goes away when u8g2 builds as an ESP-IDF component.
+#include <U8g2lib.h>
 #ifndef BOARD_TOUCH349
 #error "Phosphor only supports the Waveshare ESP32-S3-Touch-LCD-3.49: build with -DBOARD_TOUCH349 (see build.sh)"
 #endif
