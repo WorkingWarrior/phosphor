@@ -9,6 +9,7 @@
 #include "src/core/net.h"
 #include "src/core/Audio.h"
 #include "src/core/Watchdog.h"
+#include "src/core/HttpServer.h"
 #include <Preferences.h>
 #ifndef BOARD_TOUCH349
 #error "Phosphor only supports the Waveshare ESP32-S3-Touch-LCD-3.49: build with -DBOARD_TOUCH349 (see build.sh)"
@@ -42,6 +43,11 @@ void IRAM_ATTR Board_WakeLoopFromIsr()
   BaseType_t woken = pdFALSE;
   vTaskNotifyGiveFromISR(loop_task, &woken);
   portYIELD_FROM_ISR(woken);
+}
+
+void Board_WakeLoop()
+{
+  if (loop_task) xTaskNotifyGive(loop_task);
 }
 
 static const int VOLUME_STEPS[] = { 25, 45, 65, 85, 100 };
@@ -222,6 +228,7 @@ void setup()
 
 void loop()
 {
+  http::lock();  // HTTP requests run in the server's task, only while the loop sleeps
   Watchdog_Feed();
   board().sleepIfDue();
   Net_Loop();
@@ -249,13 +256,14 @@ void loop()
     state.dirty = false;
     board().render(now);
   }
-  // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) wakes the loop. The
-  // web server is only polled here too, so the board's limit also bounds how long a request waits.
+  // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) or an HTTP request
+  // wakes the loop.
   uint32_t wait = board().idleMs();
   frame_ms = board().frameIntervalMs();
   if (frame_ms) {
     uint32_t since = millis() - last_frame_ms;
     wait = min(wait, since >= frame_ms ? 0 : frame_ms - since);
   }
+  http::unlock();
   ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(max(wait, (uint32_t)1)));
 }

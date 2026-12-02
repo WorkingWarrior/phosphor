@@ -20,7 +20,6 @@
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <ESPmDNS.h>
-#include <WebServer.h>
 #include <Update.h>
 #include <Preferences.h>
 #include <esp_mac.h>
@@ -28,6 +27,7 @@
 #include <atomic>
 #include "net.h"
 #include "Board.h"
+#include "HttpServer.h"
 #include "Assets.h"
 #include "Audio.h"
 #include "Improv.h"
@@ -47,7 +47,6 @@
 #define TZ_ISTANBUL "<+03>-3"
 #define WIFI_RETRY_MS 30000
 
-static WebServer server(80);
 static Preferences prefs;
 static bool services_started = false;
 static uint32_t time_synced_ms = 0;  // when the RTC last got NTP time; 0 before the first answer
@@ -105,23 +104,15 @@ static String sanitizeName(String raw)
   return out.length() ? out : defaultName();
 }
 
-// The X-Token of the request being handled. WebServer clears the collected headers at the start of every request and
-// has read them all before the first upload callback, so this holds for the request itself, at every stage of it.
-static bool authorized()
+// The X-Token of the request being handled; its headers stay readable at every stage of it, uploads included.
+static bool authorized(http::Req &r)
 {
-  return strlen(OTA_TOKEN) > 0 && server.header("X-Token") == OTA_TOKEN;
+  return strlen(OTA_TOKEN) > 0 && r.header("X-Token") == OTA_TOKEN;
 }
 
-// The request carried a file and it arrived whole. WebServer drops the upload of an earlier request when it starts
-// parsing the next one, and an upload cut off midway (UPLOAD_FILE_ABORTED) never reaches the request handler.
-static bool uploadDone()
+static void setTimeout(http::Req &r)
 {
-  return server.hasUpload() && server.upload().status == UPLOAD_FILE_END;
-}
-
-static void setTimeout()
-{
-  uint32_t ttl = server.arg("ttl").toInt();
+  uint32_t ttl = r.arg("ttl").toInt();
   state.mode_until_ms = ttl ? millis() + ttl * 1000 : 0;
 }
 
@@ -154,7 +145,7 @@ const climate=s.temp_c||s.humidity?` · ${s.temp_c.toFixed(1)}° · ${Math.round
 $('info').textContent=`${s.ip}${climate} · firmware ${s.fw}`});
 </script></body></html>)HTML";
 
-static void sendStatus()
+static void sendStatus(http::Req &r)
 {
   char json[960];
   static const char *MODE_NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
@@ -177,28 +168,25 @@ static void sendStatus()
            board().model(), board().width(), board().height(), board().frameFormat(),
            Audio_Ready() ? "true" : "false", Audio_Volume(), state.inverted ? "true" : "false", board().displayOn(), board().brightness(), board().dimLevel(),
            Watchdog_ResetReason(), board().boardRevision(), knock);
-  server.send(200, "application/json", json);
+  r.send(200, "application/json", json);
 }
 
-static void restartSoon(const char *reply)
+static void restartSoon(http::Req &r, const char *reply)
 {
-  server.send(200, "text/plain", reply);
+  r.send(200, "text/plain", reply);
   delay(300);
   ESP.restart();
 }
 
 static void setupRoutes()
 {
-  static const char *header_keys[] = { "X-Token", "X-Phosphor" };
-  server.collectHeaders(header_keys, 2);
-
-  server.on("/", HTTP_GET, []() {
-    server.send_P(200, "text/html; charset=utf-8", CONTROL_PAGE);
+  http::on("/", HTTP_GET, [](http::Req &r) {
+    r.send(200, "text/html; charset=utf-8", CONTROL_PAGE, strlen(CONTROL_PAGE));
   });
 
-  server.on("/status", HTTP_GET, sendStatus);
+  http::on("/status", HTTP_GET, sendStatus);
 
-  server.on("/screen", HTTP_GET, []() {
+  http::on("/screen", HTTP_GET, [](http::Req &r) {
     const uint8_t *buf = state.mode == Mode::Image ? state.image : nullptr;
     static uint8_t *shot = nullptr;
     if (!buf) {
@@ -210,52 +198,47 @@ static void setupRoutes()
       }
     }
     if (!buf) {
-      server.send(404, "text/plain", "local page on screen, no frame\n");
+      r.send(404, "text/plain", "local page on screen, no frame\n");
       return;
     }
-    server.setContentLength(board().frameBytes());
-    server.send(200, "application/octet-stream", "");
-    server.sendContent((const char *)buf, board().frameBytes());
+    r.send(200, "application/octet-stream", (const char *)buf, board().frameBytes());
   });
 
-  server.on("/text", HTTP_POST, []() {
-    String text = server.hasArg("text") ? server.arg("text") : server.arg("plain");
+  http::on("/text", HTTP_POST, [](http::Req &r) {
+    String text = r.hasArg("text") ? r.arg("text") : r.arg("plain");
     text.trim();
     if (!text.length()) {
-      server.send(400, "text/plain", "text missing\n");
+      r.send(400, "text/plain", "text missing\n");
       return;
     }
     state.message = text;
-    state.message_title = server.arg("title");
-    setTimeout();
+    state.message_title = r.arg("title");
+    setTimeout(r);
     state.mode = Mode::Message;
     state.dirty = true;
-    server.send(200, "text/plain", "OK\n");
+    r.send(200, "text/plain", "OK\n");
   });
 
-  server.on(
-    "/image", HTTP_POST,
-    []() {
+  http::on("/image", HTTP_POST, [](http::Req &r) {
       bool ok = !upload_overflow && upload_buf && state.image && board().acceptFrame(upload_buf, upload_len, state.image);
       if (!ok) {
-        server.send(400, "text/plain", "not a frame for this board\n");
+        r.send(400, "text/plain", "not a frame for this board\n");
         return;
       }
-      setTimeout();
+      setTimeout(r);
       state.mode = Mode::Image;
       state.dirty = true;
-      server.send(200, "text/plain", "OK\n");
+      r.send(200, "text/plain", "OK\n");
     },
-    []() {
-      HTTPUpload &up = server.upload();
+    [](http::Req &r, http::Upload &up) {
       const size_t cap = board().frameBytes() + 512;
-      if (up.status == UPLOAD_FILE_START) {
+      if (up.status == http::UploadStatus::Start) {
         if (!upload_buf) {
           upload_buf = (uint8_t *)ps_malloc(cap);
         }
         upload_len = 0;
         upload_overflow = false;
-      } else if (up.status == UPLOAD_FILE_WRITE && upload_buf) {
+      } else if (up.status == http::UploadStatus::Write && upload_buf) {
         if (upload_len + up.currentSize > cap) {
           upload_overflow = true;
         } else {
@@ -266,198 +249,194 @@ static void setupRoutes()
     });
 
   // Backlight: POST /brightness?pct=5..100; GET reads it. Boards without a backlight answer 501.
-  server.on("/brightness", HTTP_ANY, []() {
+  static const http::Handler brightnessRoute = [](http::Req &r) {
     if (board().brightness() < 0) {
-      server.send(501, "text/plain", "no backlight\n");
+      r.send(501, "text/plain", "no backlight\n");
       return;
     }
-    if (server.hasArg("pct")) {
-      board().setBrightness(server.arg("pct").toInt());
+    if (r.hasArg("pct")) {
+      board().setBrightness(r.arg("pct").toInt());
     }
-    server.send(200, "text/plain", String(board().brightness()) + "\n");
-  });
+    r.send(200, "text/plain", String(board().brightness()) + "\n");
+  };
+  http::on("/brightness", HTTP_GET, brightnessRoute);
+  http::on("/brightness", HTTP_POST, brightnessRoute);
 
   // Screen off/on (the board keeps running): POST /display?on=0|1; GET reads it. 501 where the board cannot.
-  server.on("/display", HTTP_ANY, []() {
+  static const http::Handler displayRoute = [](http::Req &r) {
     if (board().displayOn() < 0) {
-      server.send(501, "text/plain", "no display control\n");
+      r.send(501, "text/plain", "no display control\n");
       return;
     }
-    if (server.hasArg("on")) {
-      board().setDisplayOn(server.arg("on").toInt() != 0);
+    if (r.hasArg("on")) {
+      board().setDisplayOn(r.arg("on").toInt() != 0);
     }
-    server.send(200, "text/plain", String(board().displayOn()) + "\n");
-  });
+    r.send(200, "text/plain", String(board().displayOn()) + "\n");
+  };
+  http::on("/display", HTTP_GET, displayRoute);
+  http::on("/display", HTTP_POST, displayRoute);
 
-  server.on("/beep", HTTP_POST, []() {
+  http::on("/beep", HTTP_POST, [](http::Req &r) {
     if (!Audio_Ready()) {
-      server.send(501, "text/plain", "no speaker\n");
+      r.send(501, "text/plain", "no speaker\n");
       return;
     }
-    if (server.hasArg("vol")) {
-      Audio_SetVolume(server.arg("vol").toInt());
+    if (r.hasArg("vol")) {
+      Audio_SetVolume(r.arg("vol").toInt());
     }
-    Audio_Beep(server.hasArg("f") ? server.arg("f").toInt() : 880, server.hasArg("ms") ? server.arg("ms").toInt() : 300);
-    server.send(200, "text/plain", "OK\n");
+    Audio_Beep(r.hasArg("f") ? r.arg("f").toInt() : 880, r.hasArg("ms") ? r.arg("ms").toInt() : 300);
+    r.send(200, "text/plain", "OK\n");
   });
 
   // Any page by name (see MODE_NAMES); the board's own pages included.
-  server.on("/page", HTTP_POST, []() {
+  http::on("/page", HTTP_POST, [](http::Req &r) {
     static const char *NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
-    String name = server.arg("name");
+    String name = r.arg("name");
     for (int i = 0; i < (int)(sizeof(NAMES) / sizeof(NAMES[0])); i++) {
       if (name == NAMES[i]) {
         state.mode = (Mode)i;
         state.mode_until_ms = 0;
         state.dirty = true;
-        server.send(200, "text/plain", "OK\n");
+        r.send(200, "text/plain", "OK\n");
         return;
       }
     }
-    server.send(400, "text/plain", "unknown page\n");
+    r.send(400, "text/plain", "unknown page\n");
   });
 
   // Board commands (the bar gadget: radio, vol, alarm, timer); the board answers with JSON or an error line.
-  server.on("/settings", HTTP_GET, []() {
+  http::on("/settings", HTTP_GET, [](http::Req &r) {
     const char *page = board().settingsPage();
     if (!page) {
-      server.send(404, "text/plain", "no settings on this board\n");
+      r.send(404, "text/plain", "no settings on this board\n");
       return;
     }
-    server.send_P(200, "text/html; charset=utf-8", page);
+    r.send(200, "text/html; charset=utf-8", page, strlen(page));
   });
 
-  server.on("/api/settings", HTTP_GET, []() {
-    server.send(200, "text/plain; charset=utf-8", board().settingsText());
+  http::on("/api/settings", HTTP_GET, [](http::Req &r) {
+    r.send(200, "text/plain; charset=utf-8", board().settingsText());
   });
 
-  server.on("/api/settings", HTTP_POST, []() {
+  http::on("/api/settings", HTTP_POST, [](http::Req &r) {
     // A custom header cannot be sent cross-site without a CORS preflight (which this server never approves), so a web
     // page on some other site cannot rewrite the settings through the visitor's browser.
-    if (!server.hasHeader("X-Phosphor")) {
-      server.send(403, "text/plain", "missing X-Phosphor header\n");
+    if (!r.hasHeader("X-Phosphor")) {
+      r.send(403, "text/plain", "missing X-Phosphor header\n");
       return;
     }
     String err;
-    if (board().applySettings(server.arg("plain"), err)) {
+    if (board().applySettings(r.arg("plain"), err)) {
       state.dirty = true;
-      server.send(200, "text/plain; charset=utf-8", "OK\n");
+      r.send(200, "text/plain; charset=utf-8", "OK\n");
     } else {
-      server.send(400, "text/plain; charset=utf-8", (err.length() ? err : String("not supported")) + "\n");
+      r.send(400, "text/plain; charset=utf-8", (err.length() ? err : String("not supported")) + "\n");
     }
   });
 
-  server.on("/cmd", HTTP_POST, []() {
-    String reply = board().command(server.arg("name"), server.arg("arg"));
+  http::on("/cmd", HTTP_POST, [](http::Req &r) {
+    String reply = board().command(r.arg("name"), r.arg("arg"));
     if (reply.length()) {
-      server.send(200, "application/json", reply + "\n");
+      r.send(200, "application/json", reply + "\n");
     } else {
-      server.send(400, "text/plain", "unknown command\n");
+      r.send(400, "text/plain", "unknown command\n");
     }
   });
 
-  server.on("/clock", HTTP_POST, []() {
+  http::on("/clock", HTTP_POST, [](http::Req &r) {
     state.mode = state.home;
     state.mode_until_ms = 0;
     state.dirty = true;
-    server.send(200, "text/plain", "OK\n");
+    r.send(200, "text/plain", "OK\n");
   });
 
-  server.on(
-    "/update", HTTP_POST,
-    []() {
-      if (!authorized()) {
-        server.send(401, "text/plain", "unauthorized\n");
+  http::on("/update", HTTP_POST, [](http::Req &r) {
+      if (!authorized(r)) {
+        r.send(401, "text/plain", "unauthorized\n");
         return;
       }
-      if (!uploadDone()) {
-        server.send(400, "text/plain", "no firmware file\n");
+      if (!r.uploadDone()) {
+        r.send(400, "text/plain", "no firmware file\n");
         return;
       }
       if (Update.hasError()) {
-        server.send(500, "text/plain", String(Update.errorString()) + "\n");
+        r.send(500, "text/plain", String(Update.errorString()) + "\n");
         state.dirty = true;
         return;
       }
-      restartSoon("OK, restarting\n");
+      restartSoon(r, "OK, restarting\n");
     },
-    []() {
-      if (!authorized()) {
+    [](http::Req &r, http::Upload &up) {
+      if (!authorized(r)) {
         return;  // nothing of an unauthorized request touches the flash
       }
-      HTTPUpload &up = server.upload();
-      if (up.status == UPLOAD_FILE_START) {
+      if (up.status == http::UploadStatus::Start) {
         board().showNotice("Updating", "Installing new firmware...");
         if (Update.isRunning()) Update.abort();  // begin() refuses while an earlier image is open
         Update.begin(UPDATE_SIZE_UNKNOWN);
-      } else if (up.status == UPLOAD_FILE_WRITE) {
-        Watchdog_Feed();  // a firmware upload keeps loop() inside the handler for many seconds
+      } else if (up.status == http::UploadStatus::Write) {
         Update.write(up.buf, up.currentSize);
-      } else if (up.status == UPLOAD_FILE_END) {
+      } else if (up.status == http::UploadStatus::End) {
         Update.end(true);
-      } else if (up.status == UPLOAD_FILE_ABORTED) {
+      } else if (up.status == http::UploadStatus::Aborted) {
         Update.abort();  // the connection broke: drop the half image, the next upload starts afresh
       }
     });
 
-  server.on(
-    "/assets", HTTP_POST,
-    []() {
-      if (!authorized()) {
-        server.send(401, "text/plain", "unauthorized\n");
+  http::on("/assets", HTTP_POST, [](http::Req &r) {
+      if (!authorized(r)) {
+        r.send(401, "text/plain", "unauthorized\n");
         return;
       }
-      if (!uploadDone()) {
-        server.send(400, "text/plain", "no asset pack file\n");
+      if (!r.uploadDone()) {
+        r.send(400, "text/plain", "no asset pack file\n");
         return;
       }
       if (!assets_ok) {
-        server.send(500, "text/plain", "asset pack not written (no assets partition, or the pack is invalid)\n");
+        r.send(500, "text/plain", "asset pack not written (no assets partition, or the pack is invalid)\n");
         state.dirty = true;
         return;
       }
-      restartSoon("OK, restarting\n");
+      restartSoon(r, "OK, restarting\n");
     },
-    []() {
-      if (!authorized()) {
+    [](http::Req &r, http::Upload &up) {
+      if (!authorized(r)) {
         return;  // nothing of an unauthorized request touches the flash
       }
-      HTTPUpload &up = server.upload();
-      if (up.status == UPLOAD_FILE_START) {
+      if (up.status == http::UploadStatus::Start) {
         board().showNotice("Updating", "Installing pictures...");
         assets_ok = assets::writeBegin();
-      } else if (up.status == UPLOAD_FILE_WRITE) {
-        Watchdog_Feed();
+      } else if (up.status == http::UploadStatus::Write) {
         if (assets_ok) assets_ok = assets::write(up.buf, up.currentSize);
-      } else if (up.status == UPLOAD_FILE_END) {
+      } else if (up.status == http::UploadStatus::End) {
         assets_ok = assets_ok && assets::writeEnd();
-      } else if (up.status == UPLOAD_FILE_ABORTED) {
+      } else if (up.status == http::UploadStatus::Aborted) {
         assets_ok = false;
       }
     });
 
-  server.on("/name", HTTP_POST, []() {
-    if (!authorized()) {
-      server.send(401, "text/plain", "unauthorized\n");
+  http::on("/name", HTTP_POST, [](http::Req &r) {
+    if (!authorized(r)) {
+      r.send(401, "text/plain", "unauthorized\n");
       return;
     }
-    String name = sanitizeName(server.arg("name"));
+    String name = sanitizeName(r.arg("name"));
     prefs.putString("name", name);
-    restartSoon(("OK, new name " + name + ".local, restarting\n").c_str());
+    restartSoon(r, ("OK, new name " + name + ".local, restarting\n").c_str());
   });
 
-  server.on("/wifi-reset", HTTP_POST, []() {
-    if (!authorized()) {
-      server.send(401, "text/plain", "unauthorized\n");
+  http::on("/wifi-reset", HTTP_POST, [](http::Req &r) {
+    if (!authorized(r)) {
+      r.send(401, "text/plain", "unauthorized\n");
       return;
     }
-    server.send(200, "text/plain", "OK, opening setup portal\n");
+    r.send(200, "text/plain", "OK, opening setup portal\n");
     delay(300);
     Net_ResetWifi();
   });
 
-  server.onNotFound([]() {
-    server.send(404, "text/plain", "not found\n");
+  http::notFound([](http::Req &r) {
+    r.send(404, "text/plain", "not found\n");
   });
 }
 
@@ -471,7 +450,7 @@ static void startServices()
   });
   configTzTime(prefs.getString("tz", TZ_ISTANBUL).c_str(), "pool.ntp.org", "time.google.com");
   setupRoutes();
-  server.begin();
+  if (!http::begin(80)) Serial.println("http: server did not start");
   services_started = true;
   Serial.printf("Online: http://%s.local  (%s)\n", state.name.c_str(), Net_Ip().c_str());
 }
@@ -560,9 +539,6 @@ void Net_Loop()
   } else if (!Improv_Busy() && millis() - last_retry_ms > WIFI_RETRY_MS) {
     last_retry_ms = millis();
     WiFi.begin();  // retries the saved network
-  }
-  if (services_started) {
-    server.handleClient();
   }
 }
 

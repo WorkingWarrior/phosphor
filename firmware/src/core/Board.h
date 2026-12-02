@@ -99,3 +99,5 @@ class Board {
 Board &board();
 // Ends the main loop's sleep early (from an interrupt: a touch, a button), defined in firmware.ino.
 void Board_WakeLoopFromIsr();
+// The same from a task (an HTTP request that changed something).
+void Board_WakeLoop();

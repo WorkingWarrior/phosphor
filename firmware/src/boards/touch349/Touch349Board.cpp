@@ -68,8 +68,7 @@
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
 #define TOUCH_POLL_MS 30
-// The main loop sleeps at most this long with nothing to poll (it also serves the web server, so requests wait up to
-// this much longer).
+// The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
 // Night sleep (V2, on battery): after this long without a touch or a button the screen goes dark, Wi-Fi goes off and
 // the chip sleeps in steps of NIGHT_STEP_S, checking between them whether the night, or the sleep, is over.

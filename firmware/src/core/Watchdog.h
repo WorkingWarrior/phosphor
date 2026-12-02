@@ -1,7 +1,8 @@
 #pragma once
 
 // If loop() stops coming round (a driver waiting for hardware that never answers), the board reboots itself instead of
-// sitting there with Wi-Fi up and nothing else working. Handlers that legitimately run long (OTA, audio upload) feed it.
+// sitting there with Wi-Fi up and nothing else working. While a long HTTP request (OTA) keeps making progress, the loop
+// waiting for it keeps feeding it (http::lock).
 
 #include <esp_task_wdt.h>
 #include <esp_system.h>
