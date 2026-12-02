@@ -119,14 +119,14 @@ uint8_t currentState()
 // Wifi_Connect saves the network in NVS, the same place the setup portal saves to.
 void startConnect(const std::string &ssid, const std::string &pass)
 {
-  old_ssid = Wifi_SavedSsid().c_str();
-  old_pass = Wifi_SavedPass().c_str();
+  old_ssid = Wifi_SavedSsid();
+  old_pass = Wifi_SavedPass();
   want_ssid = ssid;
   job = Job::Connect;
   job_ms = (esp_timer_get_time() / 1000);
   sendError(ERR_NONE);
   sendState(STATE_PROVISIONING);
-  Wifi_Connect(ssid.c_str(), pass.c_str());  // a fresh attempt, even for the network we are on (new password, same name)
+  Wifi_Connect(ssid, pass);  // a fresh attempt, even for the network we are on (new password, same name)
 }
 
 void finishConnect(bool ok)
@@ -142,7 +142,7 @@ void finishConnect(bool ok)
   }
   // Put the previous network back (or forget the bad one) so a typo does not cost the working setup.
   if (old_ssid.length()) {
-    Wifi_Connect(old_ssid.c_str(), old_pass.c_str());
+    Wifi_Connect(old_ssid, old_pass);
   } else {
     Wifi_Disconnect(true);
   }
@@ -155,7 +155,7 @@ void pollConnect()
 {
   WifiState status = Wifi_State();
   int64_t waited = (esp_timer_get_time() / 1000) - job_ms;
-  if (status == WifiState::Connected && want_ssid == Wifi_Ssid().c_str()) {
+  if (status == WifiState::Connected && want_ssid == Wifi_Ssid()) {
     finishConnect(true);
   } else if (waited > CONNECT_TIMEOUT_MS || (status == WifiState::Failed && waited > FAST_FAIL_AFTER_MS)) {
     finishConnect(false);

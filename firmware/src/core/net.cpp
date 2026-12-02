@@ -515,7 +515,7 @@ static void syncTime()
 void Net_Begin(bool force_portal)
 {
   prefs.begin("rlcd", false);
-  state.name = prefs.getString("name", defaultName().c_str()).c_str();
+  state.name = prefs.getString("name", defaultName().c_str());
   state.home = Mode::Clock;
   state.mode = Mode::Clock;
   state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -534,18 +534,18 @@ void Net_Begin(bool force_portal)
     }
   }
 
-  std::string name = state.name.c_str();
+  std::string name = state.name;
   if (!Net_Connected()) {
     // Never configured: keep the portal open until someone sets it up.
     // Configured but the network is down: give up after 3 minutes and keep retrying in the background.
     // The web installer can still set the Wi-Fi over USB (Improv) while the portal is open.
-    Portal_Start(apName().c_str(), state.name.c_str());
+    Portal_Start(apName().c_str(), state.name);
     board().showSetup(apName().c_str());
     TickType_t t0 = xTaskGetTickCount();
     while (!(Net_Connected() && !Improv_Busy()) && !(saved && xTaskGetTickCount() - t0 > pdMS_TO_TICKS(PORTAL_TIMEOUT_MS))) {
       std::string ssid, pass, form_name;
       if (Portal_Saved(ssid, pass, form_name)) {
-        name = sanitizeName(form_name.c_str()).c_str();
+        name = sanitizeName(form_name);
         Wifi_Connect(ssid, pass);  // a failed join leaves the portal open for another try
       }
       Improv_Poll();
@@ -555,7 +555,7 @@ void Net_Begin(bool force_portal)
     last_retry = xTaskGetTickCount();
   }
 
-  if (name != state.name.c_str()) {
+  if (name != state.name) {
     prefs.putString("name", name.c_str());
     board().showNotice("Saved", (name + ".local").c_str());
     vTaskDelay(pdMS_TO_TICKS(1500));
@@ -599,7 +599,7 @@ bool Net_Connected()
 
 std::string Net_Ip()
 {
-  return Wifi_Ip().c_str();
+  return Wifi_Ip();
 }
 
 int Net_Rssi()

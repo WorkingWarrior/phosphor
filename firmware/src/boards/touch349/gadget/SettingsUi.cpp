@@ -497,7 +497,7 @@ void SettingsUi_Draw()
   } else if (sel == WIFI) {
     std::string l[4];
     bool up = Net_Connected();
-    l[0] = up ? std::string(Wifi_Ssid().c_str()) : std::string(T("NOT CONNECTED"));
+    l[0] = up ? Wifi_Ssid() : std::string(T("NOT CONNECTED"));
     if (up && l[0].length() > 17) l[0] = str::sub(l[0], 0, 17);  // the QR code takes the right side
     l[1] = up ? Net_Ip() : std::string();
     l[2] = up ? T("SIGNAL ") + std::to_string(Net_Rssi()) + " DBM" : std::string();
