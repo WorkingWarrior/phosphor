@@ -78,6 +78,8 @@ class Board {
   virtual std::string settingsText() { return std::string(); }
   // Detected board revision for /status, "" where there is only one.
   virtual const char *boardRevision() const { return ""; }
+  // More members for the /status JSON, each with its leading comma; "" for none.
+  virtual std::string statusExtra() const { return std::string(); }
   virtual bool applySettings(const std::string &body, std::string &err) { return false; }
 
   virtual DateTime now() = 0;

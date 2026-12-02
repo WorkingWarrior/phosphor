@@ -893,6 +893,16 @@ void Touch349Board::checkButtons(int64_t now_ms)
   }
 }
 
+// Knock diagnostics: knocks since boot, the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads
+// per second.
+std::string Touch349Board::statusExtra() const
+{
+  char knock[80];
+  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(),
+           Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
+  return knock;
+}
+
 // Before the pages tick, so a gesture's page change or redraw is drawn on the same loop round.
 void Touch349Board::tick(const DateTime &now)
 {

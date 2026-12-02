@@ -81,6 +81,7 @@ class Touch349Board : public Board {
   std::string settingsText() override { return settings::text(); }
   bool applySettings(const std::string &body, std::string &err) override { return settings::apply(body, err); }
   const char *boardRevision() const override { return rev_info_; }
+  std::string statusExtra() const override;
   // Speaker amplifier (TCA9554 EXIO7); called from the radio task.
   void setAmp(bool on);
 

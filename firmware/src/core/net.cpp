@@ -46,9 +46,6 @@
 #include "Watchdog.h"
 #include "state.h"
 #include "UpdateCheck.h"
-#ifdef BOARD_TOUCH349
-#include "../boards/touch349/gadget/Motion.h"
-#endif
 #if __has_include("../../secrets.h")
 #include "../../secrets.h"
 #endif
@@ -173,11 +170,7 @@ static void sendStatus(http::Req &r)
   const char *mode = MODE_NAMES[(int)state.mode];
   uint32_t uh0, uh1;
   UpdateCheck_Heap(uh0, uh1);
-  char knock[80] = "";
-#ifdef BOARD_TOUCH349
-  // knock diagnostics: knocks since boot, and the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads per second
-  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(), Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
-#endif
+  std::string extra = board().statusExtra();
   int volume = board().ownSpeakerVolume();  // -1: no speaker (yet: the radio is not up)
   snprintf(json, sizeof(json),
            "{\"name\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"mode\":\"%s\","
@@ -189,7 +182,7 @@ static void sendStatus(http::Req &r)
            (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
            volume >= 0 ? "true" : "false", volume >= 0 ? volume : 70, "false", board().displayOn(), board().brightness(), board().dimLevel(),
-           Watchdog_ResetReason(), board().boardRevision(), knock);
+           Watchdog_ResetReason(), board().boardRevision(), extra.c_str());
   r.send(200, "application/json", json);
 }
 
