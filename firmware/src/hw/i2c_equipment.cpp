@@ -4,6 +4,7 @@
 #include <freertos/FreeRTOS.h>
 #include "i2c_equipment.h"
 #include "i2c_bsp.h"
+#include "../core/Weekday.h"
 
 Shtc3Port::Shtc3Port(I2cMasterBus &i2cbus)
   : i2cbus_(i2cbus) {
@@ -180,14 +181,6 @@ static int fromBcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 
 static bool rtcRead(uint8_t reg, uint8_t *buf, uint8_t len) { return I2cRTCdev && I2cbus_->i2c_read_buff(I2cRTCdev, reg, buf, len) == ESP_OK; }
 static bool rtcWrite(uint8_t reg, uint8_t *buf, uint8_t len) { return I2cRTCdev && I2cbus_->i2c_write_buff(I2cRTCdev, reg, buf, len) == ESP_OK; }
-
-// 0 = Sunday, as the weekday register counts.
-static int weekday(int y, int m, int d)
-{
-  static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
-  if (m < 3) y--;
-  return (y + y / 4 - y / 100 + y / 400 + t[(m - 1) % 12] + d) % 7;
-}
 
 void Rtc_Setup(I2cMasterBus *i2cbus, uint8_t dev_addr) {
   if (I2cbus_ == NULL) {

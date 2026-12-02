@@ -14,6 +14,7 @@
 #include "../../../core/Str.h"
 
 #include "Settings.h"
+#include "../../../core/Weekday.h"
 
 // For the city chosen on the settings page; timezone=auto also tells the clock its UTC offset (summer time included).
 static std::string weatherUrl()
@@ -97,9 +98,7 @@ static int arrayAfter(const std::string &body, const char *section, const char *
 static int weekdayOf(const std::string &date)  // "2026-11-19"
 {
   int y = atol(str::sub(date, 0, 4).c_str()), m = atol(str::sub(date, 5, 7).c_str()), d = atol(str::sub(date, 8, 10).c_str());
-  static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
-  if (m < 3) y--;
-  return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+  return weekday(y, m, d);
 }
 
 static bool fetch()

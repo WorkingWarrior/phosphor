@@ -16,6 +16,7 @@
 #include "../../core/net.h"
 
 #include "gadget/Settings.h"
+#include "../../core/Weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
 static constexpr int H = Touch349Board::HEIGHT;
@@ -29,15 +30,6 @@ static u8g2_t *u8g2 = nullptr;
 static const uint8_t *MESSAGE_FONTS[] = { u8g2_font_helvB24_te, u8g2_font_helvB18_te, u8g2_font_helvB14_te,
                                           u8g2_font_helvB12_te, u8g2_font_helvR10_te };
 #define MAX_LINES 8
-
-static int weekday(int y, int m, int d)
-{
-  static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
-  if (m < 3) {
-    y -= 1;
-  }
-  return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
-}
 
 static void drawCentered(int y, const char *text)
 {

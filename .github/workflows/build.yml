@@ -60,6 +60,8 @@ jobs:
           /tmp/lang_test
           g++ -std=c++17 -O2 -Wall -Wextra -o /tmp/runner_fair firmware/test/runner_fair_test.cpp
           /tmp/runner_fair
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/weekday firmware/test/weekday_host_test.cpp
+          /tmp/weekday
           python3 tools/check_layout.py
 
       # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.
