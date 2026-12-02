@@ -71,12 +71,21 @@ static void join()
   if (esp_wifi_connect() != ESP_OK) state_ = WifiState::Idle;  // radio off (night sleep): no event would end the join
 }
 
+// The driver's ssid[32] and password[64] hold a value of the full length with no NUL after it (a 32-character SSID,
+// a 64-digit hex key); a shorter one ends with a NUL.
+static void putField(uint8_t *dst, size_t cap, const std::string &v) { memcpy(dst, v.data(), std::min(v.size(), cap)); }
+static std::string getField(const uint8_t *src, size_t cap)
+{
+  const char *p = reinterpret_cast<const char *>(src);
+  return std::string(p, strnlen(p, cap));
+}
+
 void Wifi_Connect(const std::string &ssid, const std::string &pass)
 {
   esp_wifi_disconnect();
   wifi_config_t c = {};
-  strlcpy(reinterpret_cast<char *>(c.sta.ssid), ssid.c_str(), sizeof(c.sta.ssid));
-  strlcpy(reinterpret_cast<char *>(c.sta.password), pass.c_str(), sizeof(c.sta.password));
+  putField(c.sta.ssid, sizeof(c.sta.ssid), ssid);  // c is zeroed: a shorter value keeps its NUL
+  putField(c.sta.password, sizeof(c.sta.password), pass);
   joinSettings(c, !pass.empty());
   esp_wifi_set_config(WIFI_IF_STA, &c);  // saved in NVS by the driver
   join();
@@ -130,8 +139,8 @@ static wifi_config_t savedConfig()
   return c;
 }
 bool Wifi_HasSaved() { return savedConfig().sta.ssid[0] != 0; }
-std::string Wifi_SavedSsid() { return reinterpret_cast<const char *>(savedConfig().sta.ssid); }
-std::string Wifi_SavedPass() { return reinterpret_cast<const char *>(savedConfig().sta.password); }
+std::string Wifi_SavedSsid() { return getField(savedConfig().sta.ssid, sizeof(wifi_sta_config_t::ssid)); }
+std::string Wifi_SavedPass() { return getField(savedConfig().sta.password, sizeof(wifi_sta_config_t::password)); }
 
 std::string Wifi_Ssid()
 {
