@@ -23,6 +23,12 @@ static Audio *audio = nullptr;
 static volatile bool ready = false;
 
 static volatile bool cmd_pending = false;
+// Out of a stream the task sleeps until a command or a beep wakes it (or the amp is due off), instead of polling.
+static TaskHandle_t task = nullptr;
+static void wake()
+{
+  if (task) xTaskNotifyGive(task);
+}
 static volatile bool want_on = false;
 static volatile int want_station = 3;
 static volatile int station = 3;
@@ -353,6 +359,7 @@ void Radio_Beep(int hz, int ms, int count, int gap_ms)
   beep_phase = 0;
   beep_gen++;
   portEXIT_CRITICAL(&beep_mux);
+  wake();
 }
 
 // Called by the audio library with every decoded block (48 kHz stereo, after volume).
@@ -456,7 +463,12 @@ static void radioTask(void *)
       amp(sounding);
       amp_on = sounding;
     }
-    delay(streaming ? 1 : 15);
+    if (streaming) {
+      delay(1);
+    } else {
+      uint32_t quiet = millis() - last_sound_ms;
+      ulTaskNotifyTake(pdTRUE, amp_on ? pdMS_TO_TICKS(quiet < AMP_OFF_AFTER_MS ? AMP_OFF_AFTER_MS - quiet : 1) : portMAX_DELAY);
+    }
   }
 }
 
@@ -491,7 +503,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   audio->setConnectionTimeout(3000, 6000);
   audio->setVolumeSteps(100);
   audio->setVolume(volume_pct);
-  xTaskCreatePinnedToCore(radioTask, "radio", 8192, nullptr, 3, nullptr, 0);
+  xTaskCreatePinnedToCore(radioTask, "radio", 8192, nullptr, 3, &task, 0);
   ready = true;
   Serial.println("radio: ready");
 }
@@ -508,6 +520,7 @@ void Radio_Play(int idx)
   station = idx;
   want_on = true;
   cmd_pending = true;
+  wake();
 }
 
 void Radio_PlayUrl(const char *url)
@@ -516,6 +529,7 @@ void Radio_PlayUrl(const char *url)
   want_station = -1;
   want_on = true;
   cmd_pending = true;
+  wake();
 }
 
 void Radio_Stop()
@@ -523,6 +537,7 @@ void Radio_Stop()
   want_on = false;
   ramp_ms = 0;
   cmd_pending = true;
+  wake();
 }
 
 void Radio_Toggle()
