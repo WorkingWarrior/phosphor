@@ -3,7 +3,7 @@
 // Small key-value store on ESP-IDF's NVS, a drop-in for the part of Arduino's Preferences this firmware uses. It keeps
 // Preferences' on-flash types (bool as u8, float as a 4-byte blob, strings as NVS strings) so values saved by earlier
 // firmware read back unchanged, and like Preferences it commits after every write. NVS itself is set up before setup()
-// runs (by the Arduino core today).
+// runs (systemInit in main/main.cpp).
 
 #include <nvs.h>
 #include <cstdint>

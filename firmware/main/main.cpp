@@ -4,7 +4,7 @@
 // The bar handles its own touch and back buttons (Touch349Board): swipe left/right = page, swipe up/down = volume,
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
-#include "src/core/state.h"
+#include "../src/core/state.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <math.h>
@@ -14,20 +14,20 @@
 #include <string>
 #include <esp_log.h>
 #include <esp_timer.h>
-#include "src/core/Board.h"
-#include "src/core/net.h"
-#include "src/core/Audio.h"
-#include "src/core/Watchdog.h"
-#include "src/core/HttpServer.h"
-#include "src/core/Prefs.h"
-#include "src/core/Improv.h"
-// Only so arduino-cli links the U8g2 library: it finds a library by a header in its top folder, and the firmware uses
-// just U8g2's C API (clib/u8g2.h, see U8g2Canvas.h). Goes away when u8g2 builds as an ESP-IDF component.
-#include <U8g2lib.h>
+#include "../src/core/Board.h"
+#include "../src/core/net.h"
+#include "../src/core/Audio.h"
+#include "../src/core/Watchdog.h"
+#include "../src/core/HttpServer.h"
+#include "../src/core/Prefs.h"
+#include "../src/core/Improv.h"
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
+#include <nvs_flash.h>
 #ifndef BOARD_TOUCH349
 #error "Phosphor only supports the Waveshare ESP32-S3-Touch-LCD-3.49: build with -DBOARD_TOUCH349 (see build.sh)"
 #endif
-#include "src/boards/touch349/Touch349Board.h"
+#include "../src/boards/touch349/Touch349Board.h"
 
 Board &board()
 {
@@ -217,9 +217,9 @@ static void audioInitTask(void *)
   vTaskDelete(nullptr);
 }
 
-void setup()
+static void setup()
 {
-  esp_log_level_set("*", ESP_LOG_INFO);  // the core starts at errors only
+  esp_log_level_set("*", ESP_LOG_INFO);  // boot logs only warnings (sdkconfig.defaults)
   Improv_Begin();
   vTaskDelay(pdMS_TO_TICKS(300));
   loop_task = xTaskGetCurrentTaskHandle();
@@ -240,7 +240,7 @@ void setup()
   Watchdog_Begin();  // after Wi-Fi setup, which may wait for someone at the portal
 }
 
-void loop()
+static void loop()
 {
   http::lock();  // HTTP requests run in the server's task, only while the loop sleeps
   Watchdog_Feed();
@@ -280,4 +280,39 @@ void loop()
   }
   http::unlock();
   ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(std::max(wait, (uint32_t)1)));
+}
+
+// What the Arduino core did before setup(), kept so devices updated from an Arduino build behave the same.
+static void systemInit()
+{
+  // The bootloader has rollback on: an app from an OTA update boots "pending verify" and is undone on the next reset
+  // unless it confirms itself. Confirmed at once, as the Arduino core did.
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  esp_ota_img_states_t ota_state;
+  if (esp_ota_get_state_partition(running, &ota_state) == ESP_OK && ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+    esp_ota_mark_app_valid_cancel_rollback();
+  }
+
+  // NVS holds Wi-Fi and preferences. Erased only when it cannot be used as it is (full, or a newer format).
+  esp_err_t err = nvs_flash_init();
+  if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    ESP_LOGE("main", "NVS unusable (%s), erasing it", esp_err_to_name(err));
+    err = nvs_flash_erase();
+    if (err == ESP_OK) {
+      err = nvs_flash_init();
+    }
+  }
+  if (err != ESP_OK) {
+    ESP_LOGE("main", "NVS init failed: %s", esp_err_to_name(err));
+  }
+}
+
+// The main task (8 KB stack, core 1, sdkconfig.defaults) runs setup() once, then the loop for good.
+extern "C" void app_main()
+{
+  systemInit();
+  setup();
+  for (;;) {
+    loop();
+  }
 }

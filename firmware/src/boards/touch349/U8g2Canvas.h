@@ -5,7 +5,7 @@
 // The "panel" is a plain memory buffer that the board then pushes to the screen.
 
 #include <stdint.h>
-#include <clib/u8g2.h>
+#include <u8g2.h>
 
 class U8g2Canvas {
  public:

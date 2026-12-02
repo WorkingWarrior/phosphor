@@ -169,11 +169,9 @@ changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET re
 
 ## Building it yourself
 
-Needs [arduino-cli](https://arduino.github.io/arduino-cli/) and the ESP32 core:
-
-```bash
-arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-```
+Needs [ESP-IDF v6.1](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/get-started/) set up in the shell
+(`. $IDF_PATH/export.sh`). `firmware/` is the ESP-IDF project; `build.sh` wraps `idf.py`. The first build downloads
+the components listed in `firmware/main/idf_component.yml` from the Espressif registry and U8g2 from GitHub.
 
 ```bash
 ./build.sh                          # compile; output in build/
@@ -222,9 +220,13 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 
 GPL-3.0, see [LICENSE](LICENSE). The radio decodes with Espressif's
 [esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec), a closed-source prebuilt
-library under Espressif's own licence (for Espressif chips only); it is not in this repository, `build.sh` downloads
-it. Also uses [QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `libraries/`),
-[U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause),
+library under Espressif's own licence (for Espressif chips only); it is not in this repository, the build downloads
+it. Built on [ESP-IDF](https://github.com/espressif/esp-idf) (Apache-2.0) with its
+[mdns](https://components.espressif.com/components/espressif/mdns) and
+[qrcode](https://components.espressif.com/components/espressif/qrcode) components (Apache-2.0) and
+[esp_littlefs](https://github.com/joltwallet/esp_littlefs) (MIT). Also uses
+[QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `firmware/components/`),
+[U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause, downloaded by the build),
 the Espressif AXS15231B display and touch drivers
 (Apache-2.0) and [ESP Web Tools](https://esphome.github.io/esp-web-tools/) for the installer.
 

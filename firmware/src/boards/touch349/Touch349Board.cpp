@@ -265,8 +265,8 @@ void Touch349Board::initPanel()
 
   esp_lcd_panel_io_handle_t io = nullptr;
   esp_lcd_panel_io_spi_config_t io_cfg = {};
-  io_cfg.cs_gpio_num = LCD_CS_PIN;
-  io_cfg.dc_gpio_num = -1;
+  io_cfg.cs_gpio_num = (gpio_num_t)LCD_CS_PIN;
+  io_cfg.dc_gpio_num = GPIO_NUM_NC;
   io_cfg.spi_mode = 3;
   io_cfg.pclk_hz = SPI_CLOCK_HZ;
   io_cfg.trans_queue_depth = 10;
@@ -289,7 +289,7 @@ void Touch349Board::initPanel()
   vendor.init_cmds_size = sizeof(init_cmds) / sizeof(init_cmds[0]);
 
   esp_lcd_panel_dev_config_t panel_cfg = {};
-  panel_cfg.reset_gpio_num = -1;
+  panel_cfg.reset_gpio_num = GPIO_NUM_NC;
   panel_cfg.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
   panel_cfg.bits_per_pixel = 16;
   panel_cfg.vendor_config = &vendor;
@@ -337,7 +337,6 @@ void Touch349Board::initBacklight()
   channel.gpio_num = v2_ ? V2_LCD_BL_PIN : V1_LCD_BL_PIN;
   channel.speed_mode = LEDC_LOW_SPEED_MODE;
   channel.channel = LEDC_CHANNEL_1;
-  channel.intr_type = LEDC_INTR_DISABLE;
   channel.timer_sel = LEDC_TIMER_3;
   Prefs prefs;
   prefs.begin("rlcd", true);
@@ -748,7 +747,7 @@ void Touch349Board::sleepIfDue()
     }
     esp_light_sleep_start();
     Watchdog_Feed();
-    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
+    if (esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_GPIO)) {
       int x, y;
       if (pinLow(BOOT_PIN) || pinLow(PWR_PIN) || readTouch(x, y)) {
         by_hand = true;

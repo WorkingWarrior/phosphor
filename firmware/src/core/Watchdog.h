@@ -17,7 +17,7 @@ inline void Watchdog_Begin()
   if (esp_task_wdt_reconfigure(&cfg) != ESP_OK) {
     esp_task_wdt_init(&cfg);
   }
-  esp_task_wdt_add(nullptr);  // the Arduino loop task
+  esp_task_wdt_add(nullptr);  // the main loop task (app_main)
 }
 
 inline void Watchdog_Feed()

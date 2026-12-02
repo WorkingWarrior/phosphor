@@ -42,7 +42,7 @@ jobs:
           last="$(git describe --tags --abbrev=0 2>/dev/null || true)"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="$GITHUB_REF_NAME"
-          elif [[ -n "$last" ]] && git diff --quiet "$last" HEAD -- firmware libraries assets tools/pack_assets.py build.sh; then
+          elif [[ -n "$last" ]] && git diff --quiet "$last" HEAD -- firmware assets tools/pack_assets.py build.sh; then
             # Only the docs, README or media changed since the last release: the firmware is the same, so keep that
             # release's version. A "v2.0.0-3-g1a2b3c4" build would never see update notices (they need x.y.z).
             version="$last"
@@ -52,31 +52,27 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version: $version"
 
-      - uses: arduino/setup-arduino-cli@v2
-
-      - name: Install the ESP32 core
-        run: |
-          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-
       - name: Host tests of the screen texts
         run: |
           python3 tools/test_check_i18n.py
           g++ -std=c++17 -O2 -Wall -Wextra -Wformat=2 -o /tmp/lang_test firmware/test/lang_test.cpp firmware/src/boards/touch349/gadget/Lang*.cpp
           /tmp/lang_test
 
+      # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.
       - name: Build
-        run: ./build.sh
-        env:
-          PHOSPHOR_VERSION: ${{ steps.version.outputs.version }}
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: esp32s3
+          command: PHOSPHOR_VERSION="${{ steps.version.outputs.version }}" ./build.sh
 
       - name: Collect the flash parts
         run: |
           mkdir -p out
-          cp build/firmware.ino.bootloader.bin out/bootloader.bin
-          cp build/firmware.ino.partitions.bin out/partitions.bin
-          cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)" out/boot_app0.bin
-          cp build/firmware.ino.bin out/phosphor.bin
+          cp build/bootloader/bootloader.bin out/bootloader.bin
+          cp build/partition_table/partition-table.bin out/partitions.bin
+          cp build/ota_data_initial.bin out/ota_data_initial.bin
+          cp build/phosphor.bin out/phosphor.bin
           cp build/assets.bin out/assets.bin
           ls -l out
 

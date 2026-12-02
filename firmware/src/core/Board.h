@@ -1,7 +1,7 @@
 #pragma once
 
 // Everything the core (Wi-Fi, HTTP API, app loop) needs from a piece of hardware.
-// One subclass per board model lives in src/boards/<model>/; firmware.ino picks which one is built.
+// One subclass per board model lives in src/boards/<model>/; main/main.cpp picks which one is built.
 
 #include <stdint.h>
 #include <string>
@@ -97,9 +97,9 @@ class Board {
   virtual bool keyDown() = 0;
 };
 
-// The board this firmware is built for (defined in firmware.ino).
+// The board this firmware is built for (defined in main/main.cpp).
 Board &board();
-// Ends the main loop's sleep early (from an interrupt: a touch, a button), defined in firmware.ino.
+// Ends the main loop's sleep early (from an interrupt: a touch, a button), defined in main/main.cpp.
 void Board_WakeLoopFromIsr();
 // The same from a task (an HTTP request that changed something).
 void Board_WakeLoop();

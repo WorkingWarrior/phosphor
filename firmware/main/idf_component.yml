@@ -1,0 +1,9 @@
+# Components from the Espressif registry (https://components.espressif.com); dependencies.lock pins the exact versions.
+# The idf.py build downloads them into managed_components/ (not part of this repository).
+dependencies:
+  idf: ">=6.1,<6.2"
+  espressif/mdns: "^1.13.1"
+  joltwallet/littlefs: "^1.22.3"
+  espressif/qrcode: "0.1.0~2"
+  # MP3 and AAC decoders for the radio: a prebuilt library under Espressif's licence (Espressif chips only, no sources).
+  espressif/esp_audio_codec: "2.6.2"
