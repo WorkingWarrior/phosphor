@@ -689,6 +689,13 @@ void Radio_Play(int idx)
   wake();
 }
 
+void Radio_Select(int idx)
+{
+  if (idx >= 0 && idx < settings::stationCount()) {
+    station = idx;
+  }
+}
+
 void Radio_PlayUrl(const char *url)
 {
   strlcpy(want_url, url, sizeof(want_url));

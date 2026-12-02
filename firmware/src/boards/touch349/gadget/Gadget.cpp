@@ -943,11 +943,9 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   egg_set_s = std::clamp<int>(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
   Radio_SetVolume(prefs.getUChar("volume", 30));
-  int st = prefs.getUChar("st2", 6);
-  if (st < settings::stationCount()) {
-    Radio_Play(st);  // selects it; stop right away, the radio starts silent
-    Radio_Stop();
-  }
+  // the radio starts silent: only select the saved station. Radio_Play here would send the radio task a connect,
+  // which could reach lwIP before Net_Begin has created the TCP/IP stack (an assert)
+  Radio_Select(prefs.getUChar("st2", 6));
   hints_seen = prefs.getUInt("hints2", 0);
   if (prefs.isKey("hints")) {  // before the Tools page the bits counted ring positions: carry them over by page
     static const Mode OLD[] = { Mode::Clock, Mode::Radio, Mode::Weather, Mode::Timer, Mode::Study, Mode::Hourglass,

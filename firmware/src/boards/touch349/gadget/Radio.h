@@ -16,6 +16,7 @@ void Radio_Begin(I2cMasterBus *bus, void (*amp)(bool on));
 bool Radio_Ready();
 
 void Radio_Play(int station);  // index into settings::station()
+void Radio_Select(int station);  // the station Radio_Toggle() plays, without starting anything
 void Radio_PlayUrl(const char *url);  // try a stream URL (settings page "test"), the station index stays
 void Radio_Stop();
 void Radio_Toggle();
