@@ -438,7 +438,7 @@ static void drawValue()
         snprintf(w, sizeof(w), "%02d:%02d-%02d:%02d", a / 60, a % 60, b / 60, b % 60);
         value = w;
         char n[32];
-        snprintf(n, sizeof(n), T("SCREEN TO %d%%"), settings::NIGHT_DIM_PCT);
+        snprintf(n, sizeof(n), T("SCREEN TO %d%%"), settings::nightDimPct());
         note = n;
       }
       break;

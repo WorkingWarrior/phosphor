@@ -20,6 +20,10 @@ struct Values {
   bool fahr = false;
   int focus = 25, short_b = 5, long_b = 15;
   int night = 0;  // night dim window, index into NIGHTS (0 = off)
+  int night_from = 22 * 60, night_to = 7 * 60;  // the custom window (night = 4), minutes of the day
+  int night_dim = 15;
+  int sleep = 1, sleep_after = 60;
+  int lowbatt = 20, lowbatt_dim = 20;
   String hide;    // comma list of hidden page keys
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
@@ -53,6 +57,24 @@ static String clean(String s, int max_len)
   return s;
 }
 
+static String hhmm(int min)
+{
+  char t[8];
+  snprintf(t, sizeof(t), "%02d:%02d", min / 60, min % 60);
+  return t;
+}
+
+// "HH:MM" into minutes of the day; -1 when it is not a time.
+static int minutesOf(String s)
+{
+  s.trim();
+  int colon = s.indexOf(':');
+  if (colon < 1) return -1;
+  int h = s.substring(0, colon).toInt(), m = s.substring(colon + 1).toInt();
+  if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+  return h * 60 + m;
+}
+
 static String serialize(const Values &v)
 {
   String out;
@@ -64,6 +86,13 @@ static String serialize(const Values &v)
   out += String("h24=") + (v.h24 ? "1" : "0") + "\n";
   out += String("unit=") + (v.fahr ? "f" : "c") + "\n";
   out += "night=" + String(v.night) + "\n";
+  out += "night_from=" + hhmm(v.night_from) + "\n";
+  out += "night_to=" + hhmm(v.night_to) + "\n";
+  out += "night_dim=" + String(v.night_dim) + "\n";
+  out += "sleep=" + String(v.sleep) + "\n";
+  out += "sleep_after=" + String(v.sleep_after) + "\n";
+  out += "lowbatt=" + String(v.lowbatt) + "\n";
+  out += "lowbatt_dim=" + String(v.lowbatt_dim) + "\n";
   out += "hide=" + v.hide + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
@@ -96,6 +125,16 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "night_from" || k == "night_to") {
+      int m = minutesOf(val);
+      if (m < 0) { err = k + " must be a time like 22:30"; return false; }
+      (k == "night_from" ? v.night_from : v.night_to) = m;
+    }
+    else if (k == "night_dim") v.night_dim = val.toInt();
+    else if (k == "sleep") v.sleep = val.toInt();
+    else if (k == "sleep_after") v.sleep_after = val.toInt();
+    else if (k == "lowbatt") v.lowbatt = val.toInt();
+    else if (k == "lowbatt_dim") v.lowbatt_dim = val.toInt();
     else if (k == "hide") {
       val.trim();
       val.toLowerCase();
@@ -126,6 +165,11 @@ static bool parse(const String &body, Values &v, String &err)
   v.focus = constrain(v.focus, 1, 180);
   v.short_b = constrain(v.short_b, 1, 60);
   v.long_b = constrain(v.long_b, 1, 120);
+  v.night_dim = constrain(v.night_dim, 1, 100);
+  v.sleep = constrain(v.sleep, 0, 2);
+  v.sleep_after = constrain(v.sleep_after, 15, 3600);
+  v.lowbatt = constrain(v.lowbatt, 0, 50);
+  v.lowbatt_dim = constrain(v.lowbatt_dim, 1, 100);
   if (v.n_groups < 1) { err = "need at least one radio group"; return false; }
   if (v.n_stations < 1) { err = "need at least one station"; return false; }
   for (int i = 0; i < v.n_stations; i++)
@@ -243,12 +287,22 @@ int nightMode() { return cur.night; }
 // Window of each night mode as start and end minute of the day (it wraps past midnight when start > end).
 bool nightWindow(int mode, int &start_min, int &end_min)
 {
-  static const int W[NIGHT_MODES][2] = { { 0, 0 }, { 22 * 60, 7 * 60 }, { 23 * 60, 7 * 60 }, { 0, 8 * 60 } };
+  static const int W[4][2] = { { 0, 0 }, { 22 * 60, 7 * 60 }, { 23 * 60, 7 * 60 }, { 0, 8 * 60 } };
   mode = constrain(mode, 0, NIGHT_MODES - 1);
+  if (mode == 4) {
+    start_min = cur.night_from;
+    end_min = cur.night_to;
+    return start_min != end_min;
+  }
   start_min = W[mode][0];
   end_min = W[mode][1];
   return mode > 0;
 }
+int nightDimPct() { return cur.night_dim; }
+int sleepMode() { return cur.sleep; }
+int sleepAfterS() { return cur.sleep_after; }
+int lowBattPct() { return cur.lowbatt; }
+int lowBattDimPct() { return cur.lowbatt_dim; }
 String city() { return cur.city; }
 String hiddenPages() { return cur.hide; }
 bool pageHidden(const char *key)

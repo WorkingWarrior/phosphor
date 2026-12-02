@@ -70,9 +70,9 @@
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
-// Night sleep (V2, on battery): after this long without a touch or a button the screen goes dark, Wi-Fi goes off and
-// the chip sleeps in steps of NIGHT_STEP_S, checking between them whether the night, or the sleep, is over.
-#define NIGHT_QUIET_MS 60000
+// Night sleep (V2, on battery unless the settings allow USB too): after settings::sleepAfterS() without a touch or a
+// button the screen goes dark, Wi-Fi goes off and the chip sleeps in steps of NIGHT_STEP_S, checking between them
+// whether the night, or the sleep, is over.
 #define NIGHT_STEP_S 30
 
 #define BUTTON_DEBOUNCE_MS 30
@@ -693,8 +693,8 @@ void Touch349Board::clearExpanderIrq()
 void Touch349Board::sleepIfDue()
 {
   if (!touch_irq_ || !expander_) return;
-  if (millis() - last_input_ms_ < NIGHT_QUIET_MS || touching_ || pwr_down_ms_ || boot_down_ms_) return;
-  if (state.charging || HWCDC::isPlugged() || !Gadget_MaySleep(now())) return;
+  if (millis() - last_input_ms_ < (uint32_t)settings::sleepAfterS() * 1000 || touching_ || pwr_down_ms_ || boot_down_ms_) return;
+  if ((settings::sleepMode() < 2 && (state.charging || HWCDC::isPlugged())) || !Gadget_MaySleep(now())) return;
 
   Serial.println("sleep: night, on battery");
   Serial.flush();

@@ -25,7 +25,7 @@ section { border-top: 1px solid var(--line); padding: 22px 0 6px; }
 h2 { font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin: 0 0 14px; }
 label { display: block; color: var(--dim); font-size: 13px; margin: 0 0 6px; }
 input, select, button { font: inherit; color: inherit; }
-input[type=text], input[type=number], input[type=url], select {
+input[type=text], input[type=number], input[type=url], input[type=time], select {
   width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; outline: none;
 }
 input:focus, select:focus { border-color: var(--lit); }
@@ -46,6 +46,7 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 .seg { display: inline-flex; border: 1px solid var(--ghost); border-radius: var(--r); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: transparent; padding: 9px 16px; }
 .seg button.on { background: var(--lit); color: #04201c; font-weight: 600; }
+[hidden] { display: none !important; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .group { border: 1px solid var(--line); border-radius: var(--r); padding: 12px; margin-bottom: 12px; }
 .group-head { display: grid; grid-template-columns: 96px 1fr auto auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -92,8 +93,32 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
         <div class="seg" id="h24"><button data-v="1">24 h</button><button data-v="0">12 h</button></div></div>
       <div class="shrink"><label id="t-unit">Temperature</label>
         <div class="seg" id="unit"><button data-v="c">°C</button><button data-v="f">°F</button></div></div>
-      <div class="shrink"><label id="t-night">Night dim (screen at 15%)</label>
-        <div class="seg" id="night"><button data-v="0">Off</button><button data-v="1">22:00-07:00</button><button data-v="2">23:00-07:00</button><button data-v="3">00:00-08:00</button></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 id="t-nightsec">Night</h2>
+    <label id="t-night">Night hours (screen dims)</label>
+    <div class="seg" id="night"><button data-v="0" id="t-off">Off</button><button data-v="1">22:00-07:00</button><button data-v="2">23:00-07:00</button><button data-v="3">00:00-08:00</button><button data-v="4" id="t-custom">Custom</button></div>
+    <div class="grid3" id="night-custom" style="margin-top:12px">
+      <div><label id="t-from">From</label><input id="night_from" type="time"></div>
+      <div><label id="t-to">To</label><input id="night_to" type="time"></div>
+    </div>
+    <div class="grid3" style="margin-top:12px">
+      <div><label id="t-ndim">Screen at night (%)</label><input id="night_dim" type="number" min="1" max="100"></div>
+    </div>
+    <label id="t-sleep" style="margin-top:12px">Sleep at night (screen off, Wi-Fi off; a touch wakes it)</label>
+    <div class="seg" id="sleep"><button data-v="0" id="t-never">Never</button><button data-v="1" id="t-batt">On battery</button><button data-v="2" id="t-always">Always</button></div>
+    <div class="grid3" style="margin-top:12px">
+      <div><label id="t-after">After (seconds untouched)</label><input id="sleep_after" type="number" min="15" max="3600"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 id="t-lowsec">Low battery</h2>
+    <div class="grid3">
+      <div><label id="t-lowbatt">Ask to dim below (%, 0 = never)</label><input id="lowbatt" type="number" min="0" max="50"></div>
+      <div><label id="t-lowdim">Dim to (%)</label><input id="lowbatt_dim" type="number" min="1" max="100"></div>
     </div>
   </section>
 
@@ -149,18 +174,18 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', hide: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
+let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', night_from: '22:00', night_to: '07:00', night_dim: 15, sleep: '1', sleep_after: 60, lowbatt: 20, lowbatt_dim: 20, hide: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
 
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
-  't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
+  't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece saatleri (ekran kısılır)', 't-nightsec': 'Gece', 't-off': 'Kapalı', 't-custom': 'Özel', 't-from': 'Başlangıç', 't-to': 'Bitiş', 't-ndim': 'Gece ekran parlaklığı (%)', 't-sleep': 'Gece uyku (ekran ve Wi-Fi kapalı; dokununca uyanır)', 't-never': 'Asla', 't-batt': 'Pildeyken', 't-always': 'Her zaman', 't-after': 'Sonra (dokunulmadan saniye)', 't-lowsec': 'Düşük pil', 't-lowbatt': 'Şunun altında kısmayı sor (%, 0 = asla)', 't-lowdim': 'Kısılacak düzey (%)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
   't-st-name': 'Ad (16 harf)', 't-into': 'Eklenecek grup', 't-codec': 'Cihaz sadece MP3 ve AAC yayınları çalar. ? işaretli istasyonlar biçimini bildirmiyor: önce deneyin.'
 };
 const PL = {
   't-title': 'Ustawienia', 't-sub': 'Zmiany działają na urządzeniu od razu po naciśnięciu Zapisz.', 't-loc': 'Lokalizacja', 't-now': 'Pogoda i czas dla:',
-  't-disp': 'Ekran', 't-lang': 'Język', 't-clock': 'Zegar', 't-unit': 'Temperatura', 't-night': 'Ściemnianie w nocy (ekran 15%)', 't-pages': 'Strony', 't-pages-hint': 'Strony, które przewijasz na urządzeniu. Odznacz te, których nie chcesz; zegar i ta strona ustawień zostają zawsze.', 't-pomo': 'Licznik skupienia (minuty)', 't-focus': 'Skupienie',
+  't-disp': 'Ekran', 't-lang': 'Język', 't-clock': 'Zegar', 't-unit': 'Temperatura', 't-night': 'Godziny nocne (ekran przyciemniony)', 't-nightsec': 'Noc', 't-off': 'Wył.', 't-custom': 'Własne', 't-from': 'Od', 't-to': 'Do', 't-ndim': 'Jasność ekranu w nocy (%)', 't-sleep': 'Usypianie w nocy (ekran i Wi-Fi wyłączone; dotyk budzi)', 't-never': 'Nigdy', 't-batt': 'Na baterii', 't-always': 'Zawsze', 't-after': 'Po (sekundach bez dotyku)', 't-lowsec': 'Niska bateria', 't-lowbatt': 'Pytaj o przyciemnienie poniżej (%, 0 = nigdy)', 't-lowdim': 'Przyciemnij do (%)', 't-pages': 'Strony', 't-pages-hint': 'Strony, które przewijasz na urządzeniu. Odznacz te, których nie chcesz; zegar i ta strona ustawień zostają zawsze.', 't-pomo': 'Licznik skupienia (minuty)', 't-focus': 'Skupienie',
   't-short': 'Krótka przerwa', 't-long': 'Długa przerwa', 't-radio': 'Radio',
   't-radio-hint': 'Każda grupa to jeden przycisk na ekranie radia (maksymalnie 7). Ponowne dotknięcie przycisku przechodzi do następnej stacji w grupie.',
   't-st-name': 'Nazwa (16 liter)', 't-into': 'Dodaj do grupy', 't-codec': 'Urządzenie odtwarza tylko strumienie MP3 i AAC. Stacje oznaczone ? nie podały formatu: najpierw je wypróbuj.'
@@ -192,7 +217,7 @@ function parse(text) {
   return s;
 }
 function serialize() {
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nnight_from=${$('#night_from').value || '22:00'}\nnight_to=${$('#night_to').value || '07:00'}\nnight_dim=${$('#night_dim').value}\nsleep=${S.sleep}\nsleep_after=${$('#sleep_after').value}\nlowbatt=${$('#lowbatt').value}\nlowbatt_dim=${$('#lowbatt_dim').value}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   return t;
@@ -223,6 +248,8 @@ function render() {
   seg('h24', String(S.h24), v => { S.h24 = v; render(); dirty(); });
   seg('unit', S.unit || 'c', v => { S.unit = v; render(); dirty(); });
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
+  $('#night-custom').hidden = String(S.night) !== '4';
+  seg('sleep', String(S.sleep), v => { S.sleep = v; render(); dirty(); });
   renderPages();
   texts();
   const box = $('#groups'); box.innerHTML = '';
@@ -358,7 +385,7 @@ $('#st-add').onclick = () => {
   addStation($('#st-name').value, u); $('#st-url').value = ''; $('#st-name').value = '';
 };
 $('#add-group').onclick = () => { if (S.groups.length < 7) { S.groups.push({ key: 'NEW', name: 'New' }); render(); dirty(); } };
-['focus', 'short', 'long'].forEach(id => $('#' + id).oninput = dirty);
+['focus', 'short', 'long', 'night_from', 'night_to', 'night_dim', 'sleep_after', 'lowbatt', 'lowbatt_dim'].forEach(id => $('#' + id).oninput = dirty);
 
 $('#export').onclick = () => {
   const a = document.createElement('a');
@@ -384,6 +411,7 @@ fetch('/api/settings').then(r => r.text()).then(t => {
   const s = parse(t);
   Object.assign(S, s);
   $('#focus').value = S.focus; $('#short').value = S.short; $('#long').value = S.long;
+  ['night_from', 'night_to', 'night_dim', 'sleep_after', 'lowbatt', 'lowbatt_dim'].forEach(id => $('#' + id).value = S[id]);
   render(); status('');
 });
 </script>

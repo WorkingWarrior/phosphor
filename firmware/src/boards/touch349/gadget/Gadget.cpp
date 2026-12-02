@@ -1013,8 +1013,6 @@ static void hintTick()
 
 // Night dim and the low-battery question. Both use the board's temporary dimming, so the saved brightness is never
 // touched, and a manual brightness change (which ends the dimming) wins until the next night window / the next charge.
-#define LOW_BATT_PCT 20
-#define LOW_BATT_DIM_PCT 20
 #define LOW_BATT_PROMPT_MS 8000
 static bool night_in = false;     // inside the night window (edge detection: dim once per window)
 static bool lowbatt_armed = true; // ask again only after a charge
@@ -1022,7 +1020,7 @@ static bool lowbatt_dim = false;  // the user said yes: stay dim until charging
 
 static void applyDim()
 {
-  board().setDim(lowbatt_dim ? LOW_BATT_DIM_PCT : night_in ? settings::NIGHT_DIM_PCT : -1);
+  board().setDim(lowbatt_dim ? settings::lowBattDimPct() : night_in ? settings::nightDimPct() : -1);
 }
 
 static void dimTick(const DateTime &now)
@@ -1036,7 +1034,7 @@ static void dimTick(const DateTime &now)
   if (in != night_in) {
     night_in = in;
     if (in) {
-      board().setDim(lowbatt_dim ? LOW_BATT_DIM_PCT : settings::NIGHT_DIM_PCT);
+      board().setDim(lowbatt_dim ? settings::lowBattDimPct() : settings::nightDimPct());
     } else if (board().dimLevel() >= 0) {  // still dim from the night (not a hand change): back to the saved level
       applyDim();
     }
@@ -1048,7 +1046,7 @@ static void dimTick(const DateTime &now)
       lowbatt_dim = false;
       if (board().dimLevel() >= 0) applyDim();
     }
-  } else if (lowbatt_armed && state.batt_pct >= 0 && state.batt_pct < LOW_BATT_PCT && state.batt_v >= 3.2f &&
+  } else if (lowbatt_armed && state.batt_pct >= 0 && state.batt_pct < settings::lowBattPct() && state.batt_v >= 3.2f &&
              millis() > 30000 && !ringing && !bannerOn() && board().displayOn() != 0) {
     lowbatt_armed = false;  // one question per battery session
     banner_prompt = true;
@@ -1532,7 +1530,7 @@ void Gadget_PageSetShown(int i, bool shown)
 bool Gadget_MaySleep(const DateTime &now)
 {
   int a, b, m = now.hour * 60 + now.minute;
-  if (!settings::nightWindow(settings::nightMode(), a, b)) return false;
+  if (!settings::sleepMode() || !settings::nightWindow(settings::nightMode(), a, b)) return false;
   if (!(a < b ? m >= a && m < b : m >= a || m < b)) return false;
   if (ringing || phase == Phase::Running || phase == Phase::Done || Radio_On() || Study_Running()) return false;
   if (alarm_on && (alarm_h * 60 + alarm_m - m + 1440) % 1440 <= NIGHT_ALARM_LEAD_MIN) return false;

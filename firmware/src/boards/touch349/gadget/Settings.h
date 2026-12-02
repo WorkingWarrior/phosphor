@@ -12,6 +12,12 @@
 //   h24=1                   24-hour clock
 //   unit=c                  c | f, temperatures (and wind in mph with f)
 //   focus=25  short=5  long=15   pomodoro minutes
+//   night=2                 night window: 0 off, 1 22:00-07:00, 2 23:00-07:00, 3 00:00-08:00, 4 night_from-night_to
+//   night_from=22:30  night_to=06:45   the custom window (night=4)
+//   night_dim=15            screen percent in the night window
+//   sleep=1                 night sleep (screen dark, Wi-Fi off): 0 never, 1 on battery, 2 also on USB
+//   sleep_after=60          seconds without a touch or a button before it
+//   lowbatt=20  lowbatt_dim=20   ask to dim below this battery percent (0 = never), to this screen percent
 //   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
@@ -43,11 +49,18 @@ uint32_t version();                          // goes up on every apply (weather 
 lang::Id language();  // of the texts on screen
 bool h24();
 bool fahrenheit();
-// Night dim: 0 = off, 1 = 22:00-07:00, 2 = 23:00-07:00, 3 = 00:00-08:00. The screen goes down to NIGHT_DIM_PCT.
-constexpr int NIGHT_MODES = 4;
-constexpr int NIGHT_DIM_PCT = 15;
+// Night dim: 0 = off, 1 = 22:00-07:00, 2 = 23:00-07:00, 3 = 00:00-08:00, 4 = night_from-night_to. The screen goes
+// down to nightDimPct().
+constexpr int NIGHT_MODES = 5;
 int nightMode();
-bool nightWindow(int mode, int &start_min, int &end_min);  // false for "off"
+bool nightWindow(int mode, int &start_min, int &end_min);  // false for "off" (and an empty custom window)
+int nightDimPct();
+// Night sleep: 0 never, 1 on battery only, 2 on USB too; after sleepAfterS() seconds without a touch or a button.
+int sleepMode();
+int sleepAfterS();
+// The low-battery question: below lowBattPct() (0 = never ask), dims to lowBattDimPct().
+int lowBattPct();
+int lowBattDimPct();
 String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);
