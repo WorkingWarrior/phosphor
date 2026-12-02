@@ -51,6 +51,11 @@ class Board {
   virtual bool audioStart(int sample_rate) { return false; }
   virtual void audioWrite(const int16_t *stereo, size_t frames) {}     // blocks at playback speed
   virtual void setVolume(int pct) {}
+  // A board that drives its speaker itself (the 3.49: its radio owns the I2S bus) answers these instead, and the core's
+  // Audio_Ready/Volume/SetVolume/Beep pass through to them. ownSpeakerVolume() is 0..100, or -1 without one.
+  virtual int ownSpeakerVolume() const { return -1; }
+  virtual void setOwnSpeakerVolume(int pct) {}
+  virtual void ownSpeakerBeep(int hz, int ms) {}
 
   // Backlight, optional (backlit panels only). brightness() is -1 without a control.
   virtual void setBrightness(int pct, bool show_level = true) {}  // show_level: the level overlay

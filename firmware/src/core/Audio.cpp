@@ -75,7 +75,7 @@ bool Audio_Begin()
 
 bool Audio_Ready()
 {
-  return ready;
+  return ready || board().ownSpeakerVolume() >= 0;
 }
 
 bool Audio_Play(const int16_t *mono, size_t samples, uint32_t timeout_ms)
@@ -108,6 +108,10 @@ int Audio_Level()
 
 void Audio_SetVolume(int pct, bool remember)
 {
+  if (board().ownSpeakerVolume() >= 0) {
+    board().setOwnSpeakerVolume(constrain(pct, 0, 100));  // the board keeps its own level; it is not saved here
+    return;
+  }
   volume = constrain(pct, 0, 100);
   board().setVolume(volume);
   if (remember) {
@@ -120,11 +124,16 @@ void Audio_SetVolume(int pct, bool remember)
 
 int Audio_Volume()
 {
-  return volume;
+  int own = board().ownSpeakerVolume();
+  return own >= 0 ? own : volume;
 }
 
 void Audio_Beep(int freq, int ms)
 {
+  if (board().ownSpeakerVolume() >= 0) {
+    board().ownSpeakerBeep(freq, constrain(ms, 20, 5000));
+    return;
+  }
   static int16_t chunk[CHUNK_SAMPLES];
   long total = (long)AUDIO_RATE * constrain(ms, 20, 5000) / 1000;
   for (long i = 0; i < total; i += CHUNK_SAMPLES) {

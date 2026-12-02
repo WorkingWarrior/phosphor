@@ -6,6 +6,7 @@
 #include "Touch349Board.h"
 #include "gadget/Apps.h"
 #include "gadget/Settings.h"
+#include "gadget/Radio.h"
 #include <Preferences.h>
 #include <driver/gpio.h>
 #include <driver/ledc.h>
@@ -577,6 +578,22 @@ Sensors Touch349Board::readSensors()
   s.battery_pct = Adc_GetBatteryLevel();
   s.charging = Adc_IsCharging();
   return s;
+}
+
+// The speaker belongs to the radio (Radio.cpp), not to the core's Audio module.
+int Touch349Board::ownSpeakerVolume() const
+{
+  return Radio_Ready() ? Radio_Volume() : -1;
+}
+
+void Touch349Board::setOwnSpeakerVolume(int pct)
+{
+  Radio_SetVolume(pct);
+}
+
+void Touch349Board::ownSpeakerBeep(int hz, int ms)
+{
+  Radio_Beep(hz, ms);
 }
 
 // True while a finger is on the glass.
