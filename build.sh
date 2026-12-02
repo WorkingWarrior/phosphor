@@ -26,7 +26,8 @@ APP_MAX=4718592        # app0/app1 in firmware/partitions.csv (0x480000)
 ASSETS_OFFSET=0x910000 # the assets partition
 # The radio stations are MP3 and AAC; the other decoders of the vendored ESP32-audioI2S stay out of the image.
 # USE_ESP_IDF_LOG: ESP_LOGx stay ESP-IDF's own log; without it Arduino.h turns them into its log_x, cut by CORE_DEBUG_LEVEL.
-DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS -DUSE_ESP_IDF_LOG"
+# LOG_LOCAL_LEVEL=3: our ESP_LOGI lines are compiled in (the core's sdkconfig keeps only errors); setup() lets them out.
+DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS -DUSE_ESP_IDF_LOG -DLOG_LOCAL_LEVEL=3"
 U8G2_VERSION="2.36.18"
 
 VERSION="${PHOSPHOR_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"

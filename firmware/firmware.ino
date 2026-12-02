@@ -219,6 +219,7 @@ static void audioInitTask(void *)
 
 void setup()
 {
+  esp_log_level_set("*", ESP_LOG_INFO);  // the core starts at errors only
   Improv_Begin();
   vTaskDelay(pdMS_TO_TICKS(300));
   loop_task = xTaskGetCurrentTaskHandle();
