@@ -3,3 +3,4 @@ firmware/secrets.h
 .DS_Store
 *.bin
 .cache/
+__pycache__/

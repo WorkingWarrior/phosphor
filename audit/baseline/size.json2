@@ -1,0 +1,93 @@
+{
+    "version": "1.2",
+    "total_size": 1780517,
+    "layout": [
+        {
+            "name": "Flash Code",
+            "total": 0,
+            "used": 1155044,
+            "free": 0,
+            "parts": {
+                ".text": {
+                    "size": 1155044
+                }
+            }
+        },
+        {
+            "name": "Flash Data",
+            "total": 0,
+            "used": 499824,
+            "free": 0,
+            "parts": {
+                ".rodata": {
+                    "size": 499552
+                },
+                ".appdesc": {
+                    "size": 256
+                },
+                ".tdata": {
+                    "size": 16
+                }
+            }
+        },
+        {
+            "name": "DIRAM",
+            "total": 341760,
+            "used": 207341,
+            "free": 134419,
+            "parts": {
+                ".bss": {
+                    "size": 98200
+                },
+                ".text": {
+                    "size": 83395
+                },
+                ".data": {
+                    "size": 25746
+                }
+            }
+        },
+        {
+            "name": "IRAM",
+            "total": 16384,
+            "used": 16384,
+            "free": 0,
+            "parts": {
+                ".text": {
+                    "size": 15356
+                },
+                ".vectors": {
+                    "size": 1028
+                }
+            }
+        },
+        {
+            "name": "RTC FAST",
+            "total": 8192,
+            "used": 112,
+            "free": 8080,
+            "parts": {
+                ".text": {
+                    "size": 84
+                },
+                ".rtc_reserved": {
+                    "size": 24
+                },
+                ".force_fast": {
+                    "size": 4
+                }
+            }
+        },
+        {
+            "name": "RTC SLOW",
+            "total": 8192,
+            "used": 36,
+            "free": 8156,
+            "parts": {
+                ".force_slow": {
+                    "size": 36
+                }
+            }
+        }
+    ]
+}
