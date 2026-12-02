@@ -7,6 +7,7 @@
 #include "gadget/Apps.h"
 #include "gadget/Settings.h"
 #include "gadget/Radio.h"
+#include "gadget/Motion.h"
 #include <Preferences.h>
 #include <driver/gpio.h>
 #include <driver/ledc.h>
@@ -86,7 +87,11 @@ static bool onFlushDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t
 // Edges on the expander interrupt line (V2). The touch controller pulses TP_INT about 70 times a second while a finger
 // is down and not at all otherwise, so a new edge is the cue to read it.
 static volatile uint32_t exio_edges = 0;
-static void IRAM_ATTR exioIsr() { exio_edges = exio_edges + 1; }
+static void IRAM_ATTR exioIsr()
+{
+  exio_edges = exio_edges + 1;
+  Motion_ExpanderEdge();
+}
 
 void Touch349Board::begin()
 {
@@ -116,6 +121,7 @@ void Touch349Board::begin()
   initBacklight();
   static Touch349Board *self = this;
   Gadget_Begin(canvas_, &i2c_, [](bool on) { self->setAmp(on); });
+  if (touch_irq_) Motion_UseWakeInterrupt();
 }
 
 // The battery switch only stays closed while EXIO6 is high; on USB power it does not matter, on battery the board

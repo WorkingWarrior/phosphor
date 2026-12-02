@@ -8,6 +8,14 @@
 #define REG_CTRL2 0x03  // accel: full scale + output rate
 #define REG_CTRL5 0x06  // low pass filter
 #define REG_CTRL7 0x08  // sensor enable
+#define REG_CTRL8 0x09  // motion engines, and which pin they use
+#define REG_CTRL9 0x0A  // host commands
+#define REG_CAL1_L 0x0B  // CAL1_L .. CAL4_H: command parameters
+#define REG_STATUSINT 0x2D
+#define REG_STATUS1 0x2F
+#define STATUS1_ANY_MOTION 0x20  // seen on this board: set while it moves, clear when still
+#define CMD_ACK 0x00
+#define CMD_CONFIGURE_MOTION 0x0E
 #define REG_AX_L 0x35
 #define REG_RESET 0x60
 
@@ -32,17 +40,29 @@ static volatile uint32_t peak_sec[4] = { 0, 0, 0, 0 };
 
 // The rate follows what the pages ask for: a page that takes knocks gets 2 ms reads, one that only reads gravity or
 // shake gets 20 ms, and with nobody asking for a second the task sleeps until the next call (no I2C traffic at all).
-static const uint32_t WANT_HOLD_MS = 1000;
+// With the motion interrupt (V2, Motion_UseWakeInterrupt) a tilt page is read only while the board moves: the chip's
+// any-motion engine raises INT1, which reaches GPIO8 through the TCA9554, and the reads go on for MOVE_HOLD_MS after
+// the last motion (and as long after the page starts asking, so gravity settles).
+static const uint32_t WANT_HOLD_MS = 1000, MOVE_HOLD_MS = 1500;
 static const TickType_t KNOCK_TICKS = 2, TILT_TICKS = 20;
 static TaskHandle_t task = nullptr;
 static volatile uint32_t want_knock_ms = 0, want_tilt_ms = 0;
-static volatile bool idle = false;
 static volatile uint32_t reads_sec = 0, reads_n = 0, reads_rate = 0;  // reads per second, for /status
+static bool wake_irq = false;
+static volatile bool edge = false;
+static volatile uint32_t moving_until = 0;
+
+static bool wanted(uint32_t when, uint32_t now) { return now - when < WANT_HOLD_MS; }
 
 static void want(volatile uint32_t &when)
 {
-  when = millis();
-  if (idle && task) xTaskNotifyGive(task);
+  uint32_t now = millis();
+  bool was = wanted(when, now);
+  when = now;
+  if (!was && task) {
+    moving_until = now + MOVE_HOLD_MS;
+    xTaskNotifyGive(task);
+  }
 }
 
 // A knock: the magnitude jumps this far off its baseline (g). Noise at 1 kHz is about 0.005 g, a speaker beep about 0.03 g.
@@ -67,16 +87,23 @@ static void sampleTask(void *)
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
     uint32_t t = millis();
-    if (t - want_knock_ms < WANT_HOLD_MS) {
+    bool tilt = wanted(want_tilt_ms, t);
+    if (edge) {  // an expander interrupt: any-motion, or another input (touch) that shares the line
+      edge = false;
+      uint8_t s1 = 0;
+      if (tilt && bus->i2c_read_buff(dev, REG_STATUS1, &s1, 1) == ESP_OK && (s1 & STATUS1_ANY_MOTION)) {
+        moving_until = t + MOVE_HOLD_MS;
+      }
+    }
+    if (wanted(want_knock_ms, t)) {
       vTaskDelayUntil(&wake, KNOCK_TICKS);
-    } else if (t - want_tilt_ms < WANT_HOLD_MS) {
+    } else if (tilt && (!wake_irq || (int32_t)(moving_until - t) > 0)) {
       vTaskDelayUntil(&wake, TILT_TICKS);
     } else {
-      idle = true;
-      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-      idle = false;
+      ulTaskNotifyTake(pdTRUE, tilt ? pdMS_TO_TICKS(WANT_HOLD_MS) : portMAX_DELAY);  // a still tilt page: wake to see it go
       wake = xTaskGetTickCount();  // or vTaskDelayUntil would run the missed periods back to back
       last = millis();             // the filters see one short step, not the whole sleep
+      continue;                    // decide again: the wake may have been for nothing to read
     }
     uint8_t b[6];
     if (bus->i2c_read_buff(dev, REG_AX_L, b, 6) != ESP_OK) continue;
@@ -149,6 +176,54 @@ bool Motion_Begin(I2cMasterBus *b)
 }
 
 bool Motion_Ok() { return ok; }
+
+// A CTRL9 command: write it, wait for the done flag (STATUSINT bit 7), acknowledge, wait for the flag to clear.
+static bool command(uint8_t cmd)
+{
+  if (!writeReg(REG_CTRL9, cmd)) return false;
+  for (int pass = 0; pass < 2; pass++) {
+    uint32_t t0 = millis();
+    for (;;) {
+      uint8_t v = 0;
+      if (bus->i2c_read_buff(dev, REG_STATUSINT, &v, 1) == ESP_OK && ((v & 0x80) != 0) == (pass == 0)) break;
+      if (millis() - t0 > 500) return false;
+      delay(1);
+    }
+    if (pass == 0 && !writeReg(REG_CTRL9, CMD_ACK)) return false;
+  }
+  return true;
+}
+
+// Any-motion on INT1, data-ready off. Thresholds and window as found on the board: CAL bytes 2 (x, y, z) and a window of
+// 4 samples stay quiet on a still desk and fire on a gentle tilt. Called once the board has the GPIO8 interrupt.
+bool Motion_UseWakeInterrupt()
+{
+  if (!ok) return false;
+  bool done = writeReg(REG_CTRL7, 0x00)  // accelerometer off while the engine is set up
+              && writeReg(REG_CAL1_L, 2) && writeReg(REG_CAL1_L + 1, 2) && writeReg(REG_CAL1_L + 2, 2)  // any-motion x, y, z
+              && writeReg(REG_CAL1_L + 3, 0) && writeReg(REG_CAL1_L + 4, 0) && writeReg(REG_CAL1_L + 5, 0)  // no-motion
+              && writeReg(REG_CAL1_L + 6, 0x07)  // any-motion on x, y, z, either one
+              && writeReg(REG_CAL1_L + 7, 0x01) && command(CMD_CONFIGURE_MOTION)  // first page of the parameters
+              && writeReg(REG_CAL1_L, 4) && writeReg(REG_CAL1_L + 1, 0) && writeReg(REG_CAL1_L + 2, 0)  // window: 4 samples
+              && writeReg(REG_CAL1_L + 3, 0) && writeReg(REG_CAL1_L + 4, 0) && writeReg(REG_CAL1_L + 5, 0)
+              && writeReg(REG_CAL1_L + 7, 0x02) && command(CMD_CONFIGURE_MOTION)  // second page
+              && writeReg(REG_CTRL1, 0x48)  // address auto increment, INT1 output on
+              && writeReg(REG_CTRL8, 0x42);  // motion events on INT1, any-motion on
+  done = writeReg(REG_CTRL7, 0x21) && done;  // accelerometer on, data-ready interrupt off (it would pulse INT2 at 1 kHz)
+  wake_irq = done;
+  Serial.printf("motion: wake interrupt %s\n", done ? "on" : "failed");
+  return done;
+}
+
+// From the GPIO8 interrupt: something on the expander changed, maybe the motion engine.
+void IRAM_ATTR Motion_ExpanderEdge()
+{
+  if (!wake_irq || !task) return;
+  edge = true;
+  BaseType_t woken = pdFALSE;
+  vTaskNotifyGiveFromISR(task, &woken);
+  if (woken) portYIELD_FROM_ISR();
+}
 
 // Sampling runs in its own task (sampleTask); nothing to do from the main loop.
 void Motion_Update() {}

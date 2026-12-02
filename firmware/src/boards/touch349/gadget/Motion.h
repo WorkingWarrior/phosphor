@@ -8,6 +8,10 @@
 
 bool Motion_Begin(I2cMasterBus *bus);
 bool Motion_Ok();
+// V2: read tilt pages only while the board moves (any-motion on INT1, through the TCA9554 to GPIO8). The board calls
+// Motion_ExpanderEdge from its GPIO8 interrupt.
+bool Motion_UseWakeInterrupt();
+void Motion_ExpanderEdge();
 void Motion_Update();
 // Smoothed gravity (where things fall) in screen axes (x right, y down, z out of the glass), in g.
 void Motion_Gravity(float &x, float &y, float &z);
@@ -20,5 +24,6 @@ bool Motion_TakeKnock();
 // Diagnostics for /status: knocks counted since boot, and the biggest jump off the baseline (g) in the last ~4 s.
 uint32_t Motion_KnockCount();
 float Motion_KnockPeak();
-// Accelerometer reads in the last full second (500 on knock pages, 50 on tilt pages, 0 when nobody asks).
+// Accelerometer reads in the last full second (500 on knock pages, 50 on tilt pages, 0 when nobody asks; on V2 tilt
+// pages read only while the board moves).
 uint32_t Motion_ReadRate();
