@@ -3,6 +3,7 @@
 #include <esp_wifi.h>
 #include <esp_netif.h>
 #include <esp_event.h>
+#include <esp_err.h>
 #include <algorithm>
 #include <cstring>
 #include <atomic>
@@ -42,16 +43,17 @@ static void onEvent(void *, esp_event_base_t base, int32_t id, void *data)
 
 void Wifi_Begin(const char *hostname)
 {
-  esp_netif_init();
+  // The errors are logged (file, line, call); the firmware runs on without Wi-Fi rather than reboot in a loop.
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_init());
   esp_event_loop_create_default();  // ESP_ERR_INVALID_STATE when it exists already: fine
   sta_netif = esp_netif_create_default_wifi_sta();
-  esp_netif_set_hostname(sta_netif, hostname);
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_netif_set_hostname(sta_netif, hostname));
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-  esp_wifi_init(&cfg);
-  esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onEvent, nullptr);
-  esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onEvent, nullptr);
-  esp_wifi_set_mode(WIFI_MODE_STA);
-  esp_wifi_start();
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_init(&cfg));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onEvent, nullptr));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onEvent, nullptr));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_mode(WIFI_MODE_STA));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_start());
   state_ = WifiState::Idle;
 }
 
@@ -87,7 +89,7 @@ void Wifi_Connect(const std::string &ssid, const std::string &pass)
   putField(c.sta.ssid, sizeof(c.sta.ssid), ssid);  // c is zeroed: a shorter value keeps its NUL
   putField(c.sta.password, sizeof(c.sta.password), pass);
   joinSettings(c, !pass.empty());
-  esp_wifi_set_config(WIFI_IF_STA, &c);  // saved in NVS by the driver
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &c));  // saved in NVS by the driver
   join();
 }
 
@@ -98,7 +100,7 @@ bool Wifi_Reconnect()
   wifi_config_t want = c;
   joinSettings(want, c.sta.password[0] != 0);
   esp_wifi_disconnect();
-  if (memcmp(&want, &c, sizeof(c)) != 0) esp_wifi_set_config(WIFI_IF_STA, &want);  // once, for a network saved by older firmware
+  if (memcmp(&want, &c, sizeof(c)) != 0) ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &want));  // once, for a network saved by older firmware
   join();
   return true;
 }
@@ -110,7 +112,7 @@ void Wifi_Disconnect(bool forget)
   esp_wifi_disconnect();
   if (forget) {
     wifi_config_t c = {};
-    esp_wifi_set_config(WIFI_IF_STA, &c);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &c));
   }
 }
 
@@ -124,7 +126,7 @@ void Wifi_Stop()
 
 void Wifi_Start()
 {
-  esp_wifi_start();
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_start());
   state_ = WifiState::Idle;
   Wifi_Reconnect();
 }
@@ -167,18 +169,18 @@ int Wifi_Rssi()
 void Wifi_ApStart(const char *ssid)
 {
   if (!ap_netif) ap_netif = esp_netif_create_default_wifi_ap();  // 192.168.4.1 with a DHCP server
-  esp_wifi_set_mode(WIFI_MODE_APSTA);
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_mode(WIFI_MODE_APSTA));
   wifi_config_t c = {};
   strlcpy(reinterpret_cast<char *>(c.ap.ssid), ssid, sizeof(c.ap.ssid));
   c.ap.ssid_len = strlen(reinterpret_cast<char *>(c.ap.ssid));
   c.ap.authmode = WIFI_AUTH_OPEN;
   c.ap.max_connection = 4;
-  esp_wifi_set_config(WIFI_IF_AP, &c);
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_AP, &c));
 }
 
 void Wifi_ApStop()
 {
-  esp_wifi_set_mode(WIFI_MODE_STA);
+  ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_mode(WIFI_MODE_STA));
 }
 
 bool Wifi_ScanStart()

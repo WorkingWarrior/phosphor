@@ -331,7 +331,7 @@ void Touch349Board::initBacklight()
   timer.timer_num = LEDC_TIMER_3;
   timer.freq_hz = 50 * 1000;
   timer.clk_cfg = LEDC_USE_RC_FAST_CLK;
-  ledc_timer_config(&timer);
+  ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_timer_config(&timer));
 
   ledc_channel_config_t channel = {};
   channel.gpio_num = v2_ ? V2_LCD_BL_PIN : V1_LCD_BL_PIN;
@@ -344,7 +344,7 @@ void Touch349Board::initBacklight()
   prefs.end();
   channel.duty = 256;  // dark (active low) until the first picture comes in with the power-on transition
   channel.hpoint = 0;
-  ledc_channel_config(&channel);
+  ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_channel_config(&channel));
 }
 
 void Touch349Board::setDuty(int pct)
