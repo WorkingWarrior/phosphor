@@ -53,11 +53,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version: $version"
 
-      - name: Host tests of the screen texts
+      - name: Host tests
         run: |
           python3 tools/test_check_i18n.py
           g++ -std=c++17 -O2 -Wall -Wextra -Wformat=2 -o /tmp/lang_test firmware/test/lang_test.cpp firmware/src/boards/touch349/gadget/Lang*.cpp
           /tmp/lang_test
+          g++ -std=c++17 -O2 -Wall -Wextra -o /tmp/runner_fair firmware/test/runner_fair_test.cpp
+          /tmp/runner_fair
+          python3 tools/check_layout.py
 
       # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.
       - name: Build
