@@ -4,7 +4,7 @@
   docs/manifest.json   offsets of the web installer's parts
   build.sh             ASSETS_OFFSET (USB upload of the asset pack)
   core/Assets.cpp      the subtype the firmware looks the "assets" partition up by
-  firmware/sdkconfig   CONFIG_PARTITION_TABLE_OFFSET
+  firmware/sdkconfig.defaults   CONFIG_PARTITION_TABLE_OFFSET (the generated sdkconfig is not in git)
 
 Run from the repository root; exits 1 with one line per mismatch.
 """
@@ -21,7 +21,7 @@ with open("firmware/partitions.csv") as f:
         name, _type, subtype, offset = (c.strip() for c in row[:4])
         parts[name] = (subtype, int(offset, 0))
 
-table_offset = int(re.search(r"^CONFIG_PARTITION_TABLE_OFFSET=(\S+)", open("firmware/sdkconfig").read(), re.M).group(1), 0)
+table_offset = int(re.search(r"^CONFIG_PARTITION_TABLE_OFFSET=(\S+)", open("firmware/sdkconfig.defaults").read(), re.M).group(1), 0)
 
 expected = {
     "firmware/bootloader.bin": 0,  # ESP32-S3: the bootloader is at 0x0
