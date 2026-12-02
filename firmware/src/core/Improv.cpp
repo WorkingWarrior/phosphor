@@ -211,7 +211,7 @@ void handleCommand(uint8_t command, const uint8_t *data, size_t len)
       }
       size_t ssid_len = data[0];
       size_t pass_len = data[1 + ssid_len];
-      if (!ssid_len || ssid_len > 32 || pass_len > 63 || 2 + ssid_len + pass_len != len) {
+      if (!ssid_len || ssid_len > 32 || pass_len > 64 || 2 + ssid_len + pass_len != len) {
         sendError(ERR_INVALID_RPC);
         return;
       }
