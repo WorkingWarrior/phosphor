@@ -91,6 +91,7 @@ class Touch349Board : public Board {
   void setPowerLatch(bool closed);
   void setExpanderBit(int bit, bool on);
   void initTouch();
+  bool touchWanted();
   // True while touched; x, y in landscape screen coordinates.
   bool readTouch(int &x, int &y);
   void trackGesture(bool down, int x, int y, uint32_t now_ms);
@@ -151,6 +152,8 @@ class Touch349Board : public Board {
   SemaphoreHandle_t expander_mx_ = nullptr;
 
   uint32_t last_poll_ms_ = 0;
+  bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)
+  uint32_t edges_seen_ = 0;
   bool touching_ = false;
   int touch_x0_ = 0, touch_y0_ = 0, touch_x_ = 0, touch_y_ = 0;
   uint32_t touch_down_ms_ = 0;

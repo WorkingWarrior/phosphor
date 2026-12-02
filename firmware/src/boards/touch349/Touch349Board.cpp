@@ -42,11 +42,14 @@
 #define PWR_PIN 16  // the PWR key, low while pressed (Waveshare demo 07_BATT_PWR_Test)
 
 // TCA9554 registers and the pin that holds the battery power switch closed.
+#define TCA_REG_INPUT 0x00
 #define TCA_REG_OUTPUT 0x01
 #define TCA_REG_CONFIG 0x03
 #define TCA_EXIO_V2_BL_EN 1
 #define TCA_EXIO_BATTERY_LATCH 6
 #define TCA_EXIO_AMP 7  // speaker amplifier enable
+// V2: the TCA9554 interrupt output (any input that changes: TP_INT on EXIO0, the IMU on EXIO2/3, the RTC on EXIO4).
+#define V2_EXIO_INT_PIN 8
 
 // Native panel is portrait: 172 wide, 640 tall. Rows go out in chunks of this many native rows.
 #define NATIVE_W 172
@@ -79,6 +82,11 @@ static bool onFlushDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t
   xSemaphoreGiveFromISR((SemaphoreHandle_t)ctx, &woken);
   return woken == pdTRUE;
 }
+
+// Edges on the expander interrupt line (V2). The touch controller pulses TP_INT about 70 times a second while a finger
+// is down and not at all otherwise, so a new edge is the cue to read it.
+static volatile uint32_t exio_edges = 0;
+static void IRAM_ATTR exioIsr() { exio_edges = exio_edges + 1; }
 
 void Touch349Board::begin()
 {
@@ -236,6 +244,9 @@ void Touch349Board::initPanel()
   if (v2_) {
     // Reset is on the expander there and not needed; the backlight enable is too.
     setExpanderBit(TCA_EXIO_V2_BL_EN, true);
+    pinMode(V2_EXIO_INT_PIN, INPUT_PULLUP);
+    attachInterrupt(V2_EXIO_INT_PIN, exioIsr, FALLING);
+    touch_irq_ = true;
     if (expander_) {
       uint8_t config = 0xff;
       i2c_.i2c_read_buff(expander_, TCA_REG_CONFIG, &config, 1);
@@ -596,6 +607,25 @@ void Touch349Board::ownSpeakerBeep(int hz, int ms)
   Radio_Beep(hz, ms);
 }
 
+// Whether the touch controller is worth reading now. Without the interrupt (V1) always. On V2 after a new edge, while a
+// finger is down (its release sends no pulse), and while the line is held low: then another input changed and latched
+// the expander's interrupt, which hides further TP_INT edges until the input port is read, so it is read here.
+bool Touch349Board::touchWanted()
+{
+  if (!touch_irq_ || touching_) return true;
+  uint32_t n = exio_edges;
+  bool fresh = n != edges_seen_;
+  edges_seen_ = n;
+  if (digitalRead(V2_EXIO_INT_PIN) == LOW && expander_) {
+    uint8_t in;
+    if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
+    i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1);
+    if (expander_mx_) xSemaphoreGive(expander_mx_);
+    return true;
+  }
+  return fresh;
+}
+
 // True while a finger is on the glass.
 bool Touch349Board::readTouch(int &x, int &y)
 {
@@ -718,7 +748,7 @@ bool Touch349Board::keyDown()
   if (now_ms - last_poll_ms_ >= TOUCH_POLL_MS) {
     last_poll_ms_ = now_ms;
     int x = 0, y = 0;
-    bool down = readTouch(x, y);
+    bool down = touchWanted() && readTouch(x, y);
     if (!display_on_) {
       if (down && !touching_) {
         setDisplayOn(true);  // a touch wakes the dark screen, and does nothing else
