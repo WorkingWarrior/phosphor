@@ -150,7 +150,8 @@ function say(t){$('msg').textContent=t}
 async function post(url,body){const r=await fetch(url,{method:'POST',body});say(r.ok?'Sent':'Error: '+await r.text())}
 function sendText(){const p=new URLSearchParams({text:$('text').value,title:$('title').value});post('/text',p)}
 fetch('/status').then(r=>r.json()).then(s=>{$('name').textContent=s.name+'.local';
-$('info').textContent=`${s.ip} · ${s.temp_c.toFixed(1)}° · ${Math.round(s.humidity)}% humidity · firmware ${s.fw}`});
+const climate=s.temp_c||s.humidity?` · ${s.temp_c.toFixed(1)}° · ${Math.round(s.humidity)}% humidity`:'';
+$('info').textContent=`${s.ip}${climate} · firmware ${s.fw}`});
 </script></body></html>)HTML";
 
 static void sendStatus()
