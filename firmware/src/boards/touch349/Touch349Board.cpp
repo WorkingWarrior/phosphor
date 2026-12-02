@@ -75,7 +75,7 @@
 
 // The panel wants the high byte of each RGB565 pixel first.
 #define SWAP_BYTES true
-#define BRIGHTNESS_MIN_PCT 5  // below this the panel looks switched off
+#define BRIGHTNESS_MIN_PCT 45  // below this the backlight looks switched off (15% and 25% measured dark on a v2 board)
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
