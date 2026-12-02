@@ -97,8 +97,8 @@ class Touch349Board : public Board {
   void clearExpanderIrq();
   // True while touched; x, y in landscape screen coordinates.
   bool readTouch(int &x, int &y);
-  void trackGesture(bool down, int x, int y, uint32_t now_ms);
-  void checkButtons(uint32_t now_ms);
+  void trackGesture(bool down, int x, int y, int64_t now_ms);
+  void checkButtons(int64_t now_ms);
   void stepBrightness();
   void powerOff();
   void setDuty(int pct);
@@ -143,11 +143,11 @@ class Touch349Board : public Board {
 
   bool display_on_ = true;
   bool unfold_next_ = true;      // the next picture comes in with the power-on transition (also at boot)
-  uint32_t level_until_ms_ = 0;  // brightness overlay on screen until then
+  int64_t level_until_ms_ = 0;  // brightness overlay on screen until then
   int level_dir_ = -1;           // BOOT walks the levels down to the dimmest, then back up
 
-  uint32_t pwr_down_ms_ = 0;
-  uint32_t boot_down_ms_ = 0;
+  int64_t pwr_down_ms_ = 0;
+  int64_t boot_down_ms_ = 0;
   bool pwr_held_ = false;   // long press already acted, ignore the release
   bool boot_held_ = false;
   bool pwr_armed_ = false;  // PWR still down from switching the board on: wait for its release first
@@ -155,15 +155,15 @@ class Touch349Board : public Board {
   SemaphoreHandle_t expander_mx_ = nullptr;
 
   DateTime rtc_now_ = {};      // last RTC read (now())
-  uint32_t sec_ms_ = 0;        // when rtc_now_'s second was first seen
+  int64_t sec_ms_ = 0;        // when rtc_now_'s second was first seen
   bool rtc_valid_ = false;
-  uint32_t last_input_ms_ = 0;  // last touch or button press (night sleep waits for a quiet minute)
-  uint32_t last_poll_ms_ = 0;
+  int64_t last_input_ms_ = 0;  // last touch or button press (night sleep waits for a quiet minute)
+  int64_t last_poll_ms_ = 0;
   bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)
   uint32_t edges_seen_ = 0;
   bool touching_ = false;
   int touch_x0_ = 0, touch_y0_ = 0, touch_x_ = 0, touch_y_ = 0;
-  uint32_t touch_down_ms_ = 0;
+  int64_t touch_down_ms_ = 0;
   bool long_sent_ = false;
   bool down_used_ = false;  // an open app acted on this touch at touch-down (a game): the release is no gesture
 };

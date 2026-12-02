@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "ToolApps.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "../../../core/Prefs.h"
 #include <esp_random.h>
 #include "../../../core/Board.h"
@@ -117,7 +119,7 @@ static void mellipse(int cx, int cy, int rx, int ry, const uint16_t *bands, int 
     f = 1.0f - f * f;
     int dx = ((int)(rx * sqrtf(f < 0 ? 0 : f)) + bw / 2) / bw * bw;
     if (!dx) dx = bw;
-    rect(cx - dx, cy + dy, 2 * dx, bh, bands[constrain((dy + ry) * n / (2 * ry), 0, n - 1)]);
+    rect(cx - dx, cy + dy, 2 * dx, bh, bands[std::clamp((dy + ry) * n / (2 * ry), 0, n - 1)]);
   }
 }
 static void mdisc(int cx, int cy, int r, uint16_t c) { mellipse(cx, cy, r, r, &c, 1); }
@@ -153,7 +155,7 @@ static void openPrefs()
 }
 
 static float zero_x = 0, zero_y = 0;  // degrees that count as level (NVS lvx / lvy)
-static uint32_t level_note_until = 0;
+static int64_t level_note_until = 0;
 static bool level_note_clear = false;
 
 static void levelEnter()
@@ -174,8 +176,8 @@ static void levelAngles(float &ax, float &ay, bool &flat)
   if (m < 0.3f) m = 1;
   gx /= m, gy /= m, gz /= m;
   flat = fabsf(gz) > 0.7f;
-  ax = asinf(constrain(gx, -1.0f, 1.0f)) * 57.2958f;
-  ay = asinf(constrain(flat ? gy : gz, -1.0f, 1.0f)) * 57.2958f;
+  ax = asinf(std::clamp(gx, -1.0f, 1.0f)) * 57.2958f;
+  ay = asinf(std::clamp(flat ? gy : gz, -1.0f, 1.0f)) * 57.2958f;
 }
 
 static bool levelGesture(Gesture g, int, int)
@@ -196,7 +198,7 @@ static bool levelGesture(Gesture g, int, int)
   }
   tools_prefs.putFloat("lvx", zero_x);
   tools_prefs.putFloat("lvy", zero_y);
-  level_note_until = millis() + 1800;
+  level_note_until = (esp_timer_get_time() / 1000) + 1800;
   Radio_Beep(g == Gesture::Tap ? 1046 : 523, 50);
   return true;
 }
@@ -221,7 +223,7 @@ static void levelMachine(float ax, float ay, bool flat, bool level)
   const int TX = 40, TY = 48, TW = 348, TH = 44, TC = TX + TW / 2;
   rect(TX - 4, TY - 4, TW + 8, TH + 8, 0);
   mbands(TX, TY, TW, TH, vial, 6);
-  int bx = constrain(TC - (int)(ax * 14.0f), TX + 24, TX + TW - 25);
+  int bx = std::clamp(TC - (int)(ax * 14.0f), TX + 24, TX + TW - 25);
   uint16_t air = level ? k.bright : rgb(255, 255, 221);
   uint16_t edge = vial[0];
   mellipse(bx, TY + TH / 2, 22, 18, &edge, 1);
@@ -239,7 +241,7 @@ static void levelMachine(float ax, float ay, bool flat, bool level)
   mdisc(RX + (int)ox, RY + (int)oy, 16, 0);
   mdisc(RX + (int)ox, RY + (int)oy, 12, air);
 
-  if (millis() < level_note_until) mtext(level_note_clear ? T("ZERO CLEARED") : T("ZERO SET"), 24, 14, 2, k.hot);
+  if ((esp_timer_get_time() / 1000) < level_note_until) mtext(level_note_clear ? T("ZERO CLEARED") : T("ZERO SET"), 24, 14, 2, k.hot);
   else {
     mtext(T("SPIRIT LEVEL"), 24, 14, 2, k.dim);
     if (level) mtext(TCTX("readout", "LEVEL"), 404 - textWidth(TCTX("readout", "LEVEL"), 2), 14, 2, k.good);
@@ -273,7 +275,7 @@ static void levelDraw(const DateTime &)
   rect(TC, TY, 1, 8, DIM);
   rect(TC, TY + TH - 8, 1, 8, DIM);
   int bx = TC - (int)(ax * 15.0f);
-  bx = constrain(bx, TX + 22, TX + TW - 23);
+  bx = std::clamp(bx, TX + 22, TX + TW - 23);
   if (style().glow) Apps_Disc(bx, TY + TH / 2, 21, HALO);
   Apps_Disc(bx, TY + TH / 2, 18, bubble);
 
@@ -292,7 +294,7 @@ static void levelDraw(const DateTime &)
 
   // angles
   text(T("SPIRIT LEVEL"), TX, 14, 2, DIM_INK);
-  if (millis() < level_note_until) {
+  if ((esp_timer_get_time() / 1000) < level_note_until) {
     const char *n = level_note_clear ? T("ZERO CLEARED") : T("ZERO SET");
     text(n, TX + TW - textWidth(n, 2), 14, 2, HOT_INK);
   } else if (level) {
@@ -314,7 +316,7 @@ static uint32_t levelFrameMs() { return 60; }
 
 static constexpr uint32_t FLIP_MS = 1000;
 static bool flipping = false;
-static uint32_t flip_start = 0, flip_cool = 0;
+static int64_t flip_start = 0, flip_cool = 0;
 static int flip_result = 0, last_face = -1;  // 0 = heads, 1 = tails
 static uint16_t coin_count[2] = { 0, 0 };
 
@@ -322,7 +324,7 @@ static void coinFlip()
 {
   if (flipping) return;
   flipping = true;
-  flip_start = millis();
+  flip_start = (esp_timer_get_time() / 1000);
   flip_result = esp_random() & 1;
   state.dirty = true;
 }
@@ -330,20 +332,20 @@ static void coinFlip()
 static void coinEnter()
 {
   flipping = false;
-  flip_cool = millis() + 600;
+  flip_cool = (esp_timer_get_time() / 1000) + 600;
 }
 
 static void coinTick()
 {
-  if (flipping && millis() - flip_start >= FLIP_MS) {
+  if (flipping && (esp_timer_get_time() / 1000) - flip_start >= FLIP_MS) {
     flipping = false;
     last_face = flip_result;
     coin_count[flip_result]++;
-    flip_cool = millis() + 800;
+    flip_cool = (esp_timer_get_time() / 1000) + 800;
     Radio_Beep(flip_result ? 660 : 880, 40);
     state.dirty = true;
   }
-  if (!flipping && millis() > flip_cool && Motion_Shake() > 0.55f) coinFlip();
+  if (!flipping && (esp_timer_get_time() / 1000) > flip_cool && Motion_Shake() > 0.55f) coinFlip();
 }
 
 static bool coinGesture(Gesture g, int, int)
@@ -409,7 +411,7 @@ static void coinDraw(const DateTime &)
   float c = 1, hop = 0;
   int face = last_face < 0 ? 0 : last_face;
   if (flipping) {
-    float t = constrain((float)(millis() - flip_start) / FLIP_MS, 0.0f, 1.0f);
+    float t = std::clamp((float)((esp_timer_get_time() / 1000) - flip_start) / FLIP_MS, 0.0f, 1.0f);
     float e = 1.0f - (1.0f - t) * (1.0f - t);
     float turns = 6 + flip_result;  // half turns: even ends heads up, odd tails
     c = cosf(3.14159265f * turns * e);
@@ -453,7 +455,8 @@ static uint32_t coinFrameMs() { return flipping ? 30 : 0; }
 static constexpr uint32_t PHASE_MS = 4000;
 static bool br_running = false, br_beep = true;
 static int br_phase = 0, br_cycles = 0;
-static uint32_t br_elapsed = 0, br_last = 0;
+static uint32_t br_elapsed = 0;
+static int64_t br_last = 0;
 
 static void breatheBeep()
 {
@@ -472,8 +475,8 @@ static void breatheEnter()
 static void breatheTick()
 {
   if (!br_running) return;
-  uint32_t now = millis();
-  br_elapsed += now - br_last;
+  int64_t now = (esp_timer_get_time() / 1000);
+  br_elapsed += (uint32_t)(now - br_last);
   br_last = now;
   if (br_elapsed >= PHASE_MS) {
     br_elapsed -= PHASE_MS;
@@ -488,7 +491,7 @@ static bool breatheGesture(Gesture g, int, int)
 {
   if (g == Gesture::Tap) {
     br_running = !br_running;
-    br_last = millis();
+    br_last = (esp_timer_get_time() / 1000);
     if (br_running) breatheBeep();
     return true;
   }
@@ -543,7 +546,7 @@ static void breatheDraw(const DateTime &)
 {
   clear();
   const int CX = 94, CY = 86, BIG = 132, SMALL = 36;
-  float t = constrain((float)br_elapsed / PHASE_MS, 0.0f, 1.0f);
+  float t = std::clamp((float)br_elapsed / PHASE_MS, 0.0f, 1.0f);
   float e = t * t * (3 - 2 * t);
   int sz = br_phase == 0 ? SMALL + (int)((BIG - SMALL) * e) : br_phase == 1 ? BIG : br_phase == 2 ? BIG - (int)((BIG - SMALL) * e) : SMALL;
   if (machine()) return breatheMachine(CX, CY, BIG, sz);
@@ -579,14 +582,14 @@ static uint32_t breatheFrameMs() { return br_running ? 40 : 0; }
 // ---------------------------------------------------------------------------------------------------------------------
 
 static uint8_t score[2] = { 0, 0 };
-static uint32_t reset_armed_until = 0;
+static int64_t reset_armed_until = 0;
 static constexpr int RESET_X = 262, RESET_Y = 8, RESET_W = 116, RESET_H = 28;
 
 static bool inReset(int x, int y) { return x >= RESET_X - 10 && x < RESET_X + RESET_W + 10 && y < RESET_Y + RESET_H + 10; }
 
 static void scoreTick()
 {
-  if (reset_armed_until && (int32_t)(millis() - reset_armed_until) >= 0) {
+  if (reset_armed_until && ((esp_timer_get_time() / 1000) - reset_armed_until) >= 0) {
     reset_armed_until = 0;
     state.dirty = true;
   }
@@ -596,12 +599,12 @@ static bool scoreGesture(Gesture g, int x, int y)
 {
   if (g == Gesture::Tap) {
     if (inReset(x, y)) {
-      if (reset_armed_until && (int32_t)(millis() - reset_armed_until) < 0) {  // the second tap within 2 s
+      if (reset_armed_until && ((esp_timer_get_time() / 1000) - reset_armed_until) < 0) {  // the second tap within 2 s
         score[0] = score[1] = 0;
         reset_armed_until = 0;
         Radio_Beep(523, 60);
       } else {
-        reset_armed_until = millis() + 2000;
+        reset_armed_until = (esp_timer_get_time() / 1000) + 2000;
       }
       return true;
     }
@@ -659,7 +662,7 @@ static void scoreMachine(bool armed)
 
 static void scoreDraw(const DateTime &)
 {
-  if (machine()) return scoreMachine(reset_armed_until && (int32_t)(millis() - reset_armed_until) < 0);
+  if (machine()) return scoreMachine(reset_armed_until && ((esp_timer_get_time() / 1000) - reset_armed_until) < 0);
   clear();
   rect(W / 2 - 1, 46, 2, 112, GHOST);
   for (int h = 0; h < 2; h++) {
@@ -670,7 +673,7 @@ static void scoreDraw(const DateTime &)
     seg(d, cx - 76, 44, 70, 112, 14, 12, ink);
   }
   // the reset key, top middle: tap it twice within two seconds
-  bool armed = reset_armed_until && (int32_t)(millis() - reset_armed_until) < 0;
+  bool armed = reset_armed_until && ((esp_timer_get_time() / 1000) - reset_armed_until) < 0;
   uint16_t edge = armed ? HOT : DIM;
   frame(RESET_X, RESET_Y, RESET_W, RESET_H, edge);
   const char *label = armed ? T("AGAIN?") : T("RESET");
@@ -694,12 +697,12 @@ static const LampColor LAMP[] = {
 };
 static constexpr int LAMP_COUNT = sizeof(LAMP) / sizeof(LAMP[0]), LAMP_RAINBOW = LAMP_COUNT - 1;
 static int lamp_idx = 0, lamp_prev_bright = -1;
-static uint32_t lamp_name_until = 0;
+static int64_t lamp_name_until = 0;
 
 static void lampEnter()
 {
   lamp_prev_bright = board().brightness();
-  lamp_name_until = millis() + 1500;
+  lamp_name_until = (esp_timer_get_time() / 1000) + 1500;
 }
 
 static void lampExit()
@@ -710,7 +713,7 @@ static void lampExit()
 
 static void lampTick()
 {
-  if (lamp_name_until && (int32_t)(millis() - lamp_name_until) >= 0) {
+  if (lamp_name_until && ((esp_timer_get_time() / 1000) - lamp_name_until) >= 0) {
     lamp_name_until = 0;
     state.dirty = true;
   }
@@ -722,7 +725,7 @@ static bool lampGesture(Gesture g, int, int)
   switch (g) {
     case Gesture::Tap:
       lamp_idx = (lamp_idx + 1) % LAMP_COUNT;
-      lamp_name_until = millis() + 1500;
+      lamp_name_until = (esp_timer_get_time() / 1000) + 1500;
       return true;
     case Gesture::SwipeUp:
       if (b >= 0) board().setBrightness(min(100, (b / 10 + 1) * 10), true);
@@ -754,9 +757,9 @@ static uint16_t hue565(int h)
 static void lampDraw(const DateTime &)
 {
   const LampColor &lc = LAMP[lamp_idx];
-  uint16_t color = lamp_idx == LAMP_RAINBOW ? hue565((millis() / 45) % 360) : rgb(lc.r, lc.g, lc.b);
+  uint16_t color = lamp_idx == LAMP_RAINBOW ? hue565((int)((esp_timer_get_time() / 1000) / 45 % 360)) : rgb(lc.r, lc.g, lc.b);
   clear(color);
-  if (lamp_name_until && (int32_t)(millis() - lamp_name_until) < 0) {
+  if (lamp_name_until && ((esp_timer_get_time() / 1000) - lamp_name_until) < 0) {
     int lum = lamp_idx == LAMP_RAINBOW ? 200 : (lc.r * 3 + lc.g * 6 + lc.b) / 10;
     uint16_t ink = lum > 110 ? 0 : 0xFFFF;
     const char *n = T(lc.en);

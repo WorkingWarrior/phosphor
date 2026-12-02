@@ -6,6 +6,7 @@
 // Commands handled: 1 send Wi-Fi settings, 2 current state, 3 device info, 4 scan networks.
 
 #include "Improv.h"
+#include <esp_timer.h>
 #include "Wifi.h"
 #include "net.h"
 #include "state.h"
@@ -35,10 +36,10 @@ enum class Job { None, Connect, Scan };
 
 uint8_t rx[HEAD_LEN + 255 + 1];
 size_t rx_n = 0;
-uint32_t rx_ms = 0;
+int64_t rx_ms = 0;
 
 Job job = Job::None;
-uint32_t job_ms = 0;
+int64_t job_ms = 0;
 String want_ssid;                 // the network being joined
 String old_ssid, old_pass;        // what was saved before, put back if the join fails
 
@@ -117,7 +118,7 @@ void startConnect(const String &ssid, const String &pass)
   old_pass = Wifi_SavedPass().c_str();
   want_ssid = ssid;
   job = Job::Connect;
-  job_ms = millis();
+  job_ms = (esp_timer_get_time() / 1000);
   sendError(ERR_NONE);
   sendState(STATE_PROVISIONING);
   Wifi_Connect(ssid.c_str(), pass.c_str());  // a fresh attempt, even for the network we are on (new password, same name)
@@ -148,7 +149,7 @@ void finishConnect(bool ok)
 void pollConnect()
 {
   WifiState status = Wifi_State();
-  uint32_t waited = millis() - job_ms;
+  int64_t waited = (esp_timer_get_time() / 1000) - job_ms;
   if (status == WifiState::Connected && want_ssid == Wifi_Ssid().c_str()) {
     finishConnect(true);
   } else if (waited > CONNECT_TIMEOUT_MS || (status == WifiState::Failed && waited > FAST_FAIL_AFTER_MS)) {
@@ -163,7 +164,7 @@ void startScan()
     return;
   }
   job = Job::Scan;
-  job_ms = millis();
+  job_ms = (esp_timer_get_time() / 1000);
 }
 
 // One result per network (ssid, rssi, "YES" if it needs a password), then an empty one. The installer waits for the
@@ -185,7 +186,7 @@ void pollScan()
   std::vector<WifiNet> found;
   if (Wifi_ScanResults(found)) {
     finishScan(found);
-  } else if (millis() - job_ms > SCAN_TIMEOUT_MS) {
+  } else if ((esp_timer_get_time() / 1000) - job_ms > SCAN_TIMEOUT_MS) {
     finishScan({});  // the scan's results, if they come, are taken by the next one
   }
 }
@@ -289,7 +290,7 @@ bool accept(uint8_t b)
 
 void feed(uint8_t b)
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (rx_n && now - rx_ms > RX_GAP_MS) {
     rx_n = 0;
   }

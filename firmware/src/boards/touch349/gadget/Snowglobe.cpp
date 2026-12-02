@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Snowglobe.h"
+#include <esp_heap_caps.h>
+#include <algorithm>
+#include <esp_timer.h>
 #include <time.h>
 #include "Motion.h"
 #include "Px.h"
@@ -97,8 +100,8 @@ static void paintLight(bool on)
 
 static void build()
 {
-  scene = (uint8_t *)ps_malloc(W * H);
-  solid = (uint8_t *)ps_malloc(W * H);
+  scene = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  solid = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   memset(solid, 0, W * H);
   t_scene = scene;
   t_solid = solid;
@@ -225,8 +228,8 @@ static void update()
     float nx = f.x + f.vx * dt * 3, ny = f.y + f.vy * dt * 3;
     if (nx < 0 || nx >= W || ny < -2 || ny >= H) {
       if ((sy > 0 && ny < 0) || (sy < 0 && ny >= H) || (sx > 0 && nx < 0) || (sx < 0 && nx >= W)) {
-        f.x = constrain(nx, 0.0f, W - 0.01f);  // still entering from the far side
-        f.y = constrain(ny, 0.0f, H - 0.01f);
+        f.x = std::clamp(nx, 0.0f, W - 0.01f);  // still entering from the far side
+        f.y = std::clamp(ny, 0.0f, H - 0.01f);
       } else {
         respawn(f, sx, sy);  // left the picture: back to the start
       }
@@ -301,16 +304,16 @@ static void holidayCabin(int base)
   sprite(STAR, 3, cx - 1, top - 3, "yf", star_c);
 }
 
-static uint32_t star_next_ms = 0;
+static int64_t star_next_ms = 0;
 static int star_t = -1;
 static float star_x, star_y, star_dx, star_dy;
 
 static void shootingStar()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (star_t < 0) {
     if (!star_next_ms) star_next_ms = now + 15000 + esp_random() % 30000;
-    if ((int32_t)(now - star_next_ms) < 0) return;
+    if ((now - star_next_ms) < 0) return;
     star_t = 0;
     star_x = 50 + frand() * 200;
     star_y = 2 + frand() * 8;
@@ -332,7 +335,7 @@ static void shootingStar()
 }
 
 static float sleigh_x = -1000;
-static uint32_t sleigh_next_ms = 0;
+static int64_t sleigh_next_ms = 0;
 
 static void sleigh()
 {
@@ -344,10 +347,10 @@ static void sleigh()
                                         ".cRRRRRRRRR.", "..RRRRRRRR..", "nnnnnnnnnnnn" };
   static const uint8_t DEER_C[] = { S3, D3 };
   static const uint8_t SLEIGH_C[] = { N6, R3, F5, D3, R3, R2, N5 };
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (sleigh_x < -60) {
     if (!sleigh_next_ms) sleigh_next_ms = now + 20000 + esp_random() % 30000;
-    if ((int32_t)(now - sleigh_next_ms) < 0) return;
+    if ((now - sleigh_next_ms) < 0) return;
     sleigh_next_ms = 0;
     sleigh_x = W + 4;
   }
@@ -363,7 +366,7 @@ static void sleigh()
 }
 
 // At dawn (local 06-08) a deer now and then walks across the snow in front of the cabin.
-static uint32_t deer_next_ms = 0;
+static int64_t deer_next_ms = 0;
 static float deer_x = -1000;
 static int deer_dir = 1;
 
@@ -386,14 +389,14 @@ static void deer()
     { "..........a.a.", "...........aa.", "..........bbb.", "..........bbk.", "wbbbbbbbbbbbb.", ".bbbbbbbbbbb..", ".bbbbbbbbbbb..", "...b.b.b..b...", "...b.b.b..b..." },
   };
   static const uint8_t DEER_C[] = { S3, D3, N6, N1 };
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (deer_x < -100) {  // not walking
     if (!dawnNow() && !deer_force) {
       deer_next_ms = 0;
       return;
     }
     if (!deer_next_ms) deer_next_ms = now + 15000 + esp_random() % 60000;
-    if ((int32_t)(now - deer_next_ms) < 0) return;
+    if ((now - deer_next_ms) < 0) return;
     if (deer_force || esp_random() % 100 < 55) {  // sometimes
       deer_dir = esp_random() & 1 ? 1 : -1;
       deer_x = deer_dir > 0 ? -16 : W + 2;
@@ -560,8 +563,8 @@ static bool inDome(int x, int y)
 
 static void buildGlobe()
 {
-  gscene = (uint8_t *)ps_malloc(W * H);
-  gsolid = (uint8_t *)ps_malloc(W * H);
+  gscene = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  gsolid = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   t_scene = gscene;
   t_solid = gsolid;
   memset(gscene, NIGHT, W * H);
@@ -770,9 +773,9 @@ static void drawGlobe(const char *corner_text)
 
 void Snowglobe_Show(const char *what)
 {
-  if (!strcmp(what, "deer")) deer_force = true, deer_next_ms = millis(), deer_x = -1000;
-  else if (!strcmp(what, "sleigh")) sleigh_next_ms = millis(), sleigh_x = -1000;
-  else if (!strcmp(what, "star")) star_next_ms = millis(), star_t = -1;
+  if (!strcmp(what, "deer")) deer_force = true, deer_next_ms = (esp_timer_get_time() / 1000), deer_x = -1000;
+  else if (!strcmp(what, "sleigh")) sleigh_next_ms = (esp_timer_get_time() / 1000), sleigh_x = -1000;
+  else if (!strcmp(what, "star")) star_next_ms = (esp_timer_get_time() / 1000), star_t = -1;
 }
 
 void Snowglobe_Hold()

@@ -1,4 +1,7 @@
 #include "Audio.h"
+#include <algorithm>
+#include <esp_timer.h>
+#include <atomic>
 #include "Prefs.h"
 #include <freertos/ringbuf.h>
 #include "Board.h"
@@ -8,7 +11,7 @@
 
 static RingbufHandle_t queue = nullptr;
 static volatile int level = 0;
-static volatile uint32_t last_sound_ms = 0;
+static std::atomic<int64_t> last_sound_ms{ 0 };
 static volatile bool flush_requested = false;
 static bool ready = false;
 static int volume = 70;
@@ -40,8 +43,8 @@ static void playbackTask(void *)
     }
     if (mono) {
       vRingbufferReturnItem(queue, mono);
-      last_sound_ms = millis();
-      level = constrain((int)(sqrtf(sum / n) / 95), 0, 100);  // speech peaks near RMS 9500
+      last_sound_ms = (esp_timer_get_time() / 1000);
+      level = std::clamp((int)(sqrtf(sum / n) / 95), 0, 100);  // speech peaks near RMS 9500
     } else {
       level = level * 3 / 4;
     }
@@ -98,7 +101,7 @@ bool Audio_Playing()
   }
   UBaseType_t waiting = 0;
   vRingbufferGetInfo(queue, nullptr, nullptr, nullptr, nullptr, &waiting);
-  return waiting > 0 || millis() - last_sound_ms < 150;
+  return waiting > 0 || (esp_timer_get_time() / 1000) - last_sound_ms < 150;
 }
 
 int Audio_Level()
@@ -109,10 +112,10 @@ int Audio_Level()
 void Audio_SetVolume(int pct, bool remember)
 {
   if (board().ownSpeakerVolume() >= 0) {
-    board().setOwnSpeakerVolume(constrain(pct, 0, 100));  // the board keeps its own level; it is not saved here
+    board().setOwnSpeakerVolume(std::clamp(pct, 0, 100));  // the board keeps its own level; it is not saved here
     return;
   }
-  volume = constrain(pct, 0, 100);
+  volume = std::clamp(pct, 0, 100);
   board().setVolume(volume);
   if (remember) {
     Prefs prefs;
@@ -131,11 +134,11 @@ int Audio_Volume()
 void Audio_Beep(int freq, int ms)
 {
   if (board().ownSpeakerVolume() >= 0) {
-    board().ownSpeakerBeep(freq, constrain(ms, 20, 5000));
+    board().ownSpeakerBeep(freq, std::clamp(ms, 20, 5000));
     return;
   }
   static int16_t chunk[CHUNK_SAMPLES];
-  long total = (long)AUDIO_RATE * constrain(ms, 20, 5000) / 1000;
+  long total = (long)AUDIO_RATE * std::clamp(ms, 20, 5000) / 1000;
   for (long i = 0; i < total; i += CHUNK_SAMPLES) {
     int n = min((long)CHUNK_SAMPLES, total - i);
     for (int k = 0; k < n; k++) {

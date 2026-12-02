@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Motion.h"
+#include <algorithm>
+#include <esp_timer.h>
+#include <atomic>
 
 #define QMI_ADDR 0x6b
 #define REG_WHO_AM_I 0x00  // 0x05
@@ -33,7 +36,7 @@ static volatile float raw[3] = { 0, 0, 1 }, grav[3] = { 0, 0, 1 };
 static volatile float shake = 0;
 static volatile bool knock = false;
 static volatile uint32_t knock_count = 0;
-static volatile uint32_t knock_quiet_until = 0;
+static int64_t knock_quiet_until = 0;  // sample task only
 // peak of the last ~4 s in 1 s buckets (for /status)
 static volatile float peak_bucket[4] = { 0, 0, 0, 0 };
 static volatile uint32_t peak_sec[4] = { 0, 0, 0, 0 };
@@ -46,17 +49,17 @@ static volatile uint32_t peak_sec[4] = { 0, 0, 0, 0 };
 static const uint32_t WANT_HOLD_MS = 1000, MOVE_HOLD_MS = 1500;
 static const TickType_t KNOCK_TICKS = 2, TILT_TICKS = 20;
 static TaskHandle_t task = nullptr;
-static volatile uint32_t want_knock_ms = 0, want_tilt_ms = 0;
+static std::atomic<int64_t> want_knock_ms{ 0 }, want_tilt_ms{ 0 };  // 64-bit: atomic, set by the UI task
 static volatile uint32_t reads_sec = 0, reads_n = 0, reads_rate = 0;  // reads per second, for /status
 static bool wake_irq = false;
 static volatile bool edge = false;
-static volatile uint32_t moving_until = 0;
+static std::atomic<int64_t> moving_until{ 0 };
 
-static bool wanted(uint32_t when, uint32_t now) { return now - when < WANT_HOLD_MS; }
+static bool wanted(int64_t when, int64_t now) { return now - when < WANT_HOLD_MS; }
 
-static void want(volatile uint32_t &when)
+static void want(std::atomic<int64_t> &when)
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   bool was = wanted(when, now);
   when = now;
   if (!was && task) {
@@ -83,10 +86,10 @@ static void toScreen(const float *s, float *o)
 static void sampleTask(void *)
 {
   float g[3] = { 0, 0, 1 }, base = 1, sh = 0;
-  uint32_t last = millis();
+  int64_t last = (esp_timer_get_time() / 1000);
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
-    uint32_t t = millis();
+    int64_t t = (esp_timer_get_time() / 1000);
     bool tilt = wanted(want_tilt_ms, t);
     if (edge) {  // an expander interrupt: any-motion, or another input (touch) that shares the line
       edge = false;
@@ -97,24 +100,25 @@ static void sampleTask(void *)
     }
     if (wanted(want_knock_ms, t)) {
       vTaskDelayUntil(&wake, KNOCK_TICKS);
-    } else if (tilt && (!wake_irq || (int32_t)(moving_until - t) > 0)) {
+    } else if (tilt && (!wake_irq || (moving_until - t) > 0)) {
       vTaskDelayUntil(&wake, TILT_TICKS);
     } else {
       ulTaskNotifyTake(pdTRUE, tilt ? pdMS_TO_TICKS(WANT_HOLD_MS) : portMAX_DELAY);  // a still tilt page: wake to see it go
       wake = xTaskGetTickCount();  // or vTaskDelayUntil would run the missed periods back to back
-      last = millis();             // the filters see one short step, not the whole sleep
+      last = (esp_timer_get_time() / 1000);  // the filters see one short step, not the whole sleep
       continue;                    // decide again: the wake may have been for nothing to read
     }
     uint8_t b[6];
     if (bus->i2c_read_buff(dev, REG_AX_L, b, 6) != ESP_OK) continue;
-    uint32_t now = millis();
-    if (now / 1000 != reads_sec) {
-      reads_rate = now / 1000 == reads_sec + 1 ? reads_n : 0;
-      reads_sec = now / 1000;
+    int64_t now = (esp_timer_get_time() / 1000);
+    uint32_t sec = (uint32_t)(now / 1000);
+    if (sec != reads_sec) {
+      reads_rate = sec == reads_sec + 1 ? reads_n : 0;
+      reads_sec = sec;
       reads_n = 0;
     }
     reads_n = reads_n + 1;
-    float dt = min(0.05f, max(0.001f, (now - last) / 1000.0f));
+    float dt = min(0.05f, max(0.001f, (float)(now - last) / 1000.0f));
     last = now;
     float s[3];
     for (int i = 0; i < 3; i++) s[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8)) / 16384.0f;
@@ -132,10 +136,9 @@ static void sampleTask(void *)
     float dev = fabsf(mag - base);
     base += (mag - base) * kb;
     float dev_g = fabsf(mag - 1);
-    sh = max(sh * expf(-dt / 0.35f), constrain((dev_g - 0.35f) / 0.9f, 0.0f, 1.0f));
+    sh = max(sh * expf(-dt / 0.35f), std::clamp((dev_g - 0.35f) / 0.9f, 0.0f, 1.0f));
     shake = sh;
 
-    uint32_t sec = now / 1000;
     int bi = sec & 3;
     if (peak_sec[bi] != sec) {
       peak_sec[bi] = sec;
@@ -143,7 +146,7 @@ static void sampleTask(void *)
     }
     if (dev > peak_bucket[bi]) peak_bucket[bi] = dev;
 
-    if (dev > KNOCK_G && sh < 0.3f && (int32_t)(now - knock_quiet_until) > 0) {
+    if (dev > KNOCK_G && sh < 0.3f && (now - knock_quiet_until) > 0) {
       knock = true;
       knock_count = knock_count + 1;
       knock_quiet_until = now + 120;  // short enough for a quick double knock (21: two knocks = hit), longer than the ring
@@ -165,7 +168,7 @@ bool Motion_Begin(I2cMasterBus *b)
     return false;
   }
   writeReg(REG_RESET, 0xB0);
-  delay(15);
+  vTaskDelay(pdMS_TO_TICKS(15));
   ok = writeReg(REG_CTRL1, 0x40)     // register address auto increment
        && writeReg(REG_CTRL2, 0x03)  // +-2 g, 1 kHz
        && writeReg(REG_CTRL5, 0x00)  // no low pass filter
@@ -182,12 +185,12 @@ static bool command(uint8_t cmd)
 {
   if (!writeReg(REG_CTRL9, cmd)) return false;
   for (int pass = 0; pass < 2; pass++) {
-    uint32_t t0 = millis();
+    int64_t t0 = (esp_timer_get_time() / 1000);
     for (;;) {
       uint8_t v = 0;
       if (bus->i2c_read_buff(dev, REG_STATUSINT, &v, 1) == ESP_OK && ((v & 0x80) != 0) == (pass == 0)) break;
-      if (millis() - t0 > 500) return false;
-      delay(1);
+      if ((esp_timer_get_time() / 1000) - t0 > 500) return false;
+      vTaskDelay(pdMS_TO_TICKS(1));
     }
     if (pass == 0 && !writeReg(REG_CTRL9, CMD_ACK)) return false;
   }
@@ -264,11 +267,11 @@ bool Motion_TakeKnock()
 
 uint32_t Motion_KnockCount() { return knock_count; }
 
-uint32_t Motion_ReadRate() { return millis() / 1000 - reads_sec <= 1 ? reads_rate : 0; }
+uint32_t Motion_ReadRate() { return (uint32_t)(esp_timer_get_time() / 1000000) - reads_sec <= 1 ? reads_rate : 0; }
 
 float Motion_KnockPeak()
 {
-  uint32_t sec = millis() / 1000;
+  uint32_t sec = (uint32_t)(esp_timer_get_time() / 1000000);
   float m = 0;
   for (int i = 0; i < 4; i++)
     if (sec - peak_sec[i] < 4 && peak_bucket[i] > m) m = peak_bucket[i];

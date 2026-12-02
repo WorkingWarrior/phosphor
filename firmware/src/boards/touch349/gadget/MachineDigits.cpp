@@ -1,5 +1,6 @@
 #ifdef BOARD_TOUCH349
 #include "MachineDigits.h"
+#include <algorithm>
 #include "ClockFaces.h"
 #include "Theme.h"
 #include "ThemeFonts.h"
@@ -18,7 +19,7 @@ uint16_t chrome(int row)
     rgb(255,187,102), rgb(170,68,68), rgb(238,119,119), rgb(221,85,136),
     rgb(204,85,153), rgb(170,68,153), rgb(136,51,136), rgb(119,51,136)
   };
-  return bands[constrain(row,0,11)];
+  return bands[std::clamp(row,0,11)];
 }
 }
 void MachineDigits_Draw(const String &s, int x, int y, int cellWidth, int height, int gap, bool hot)

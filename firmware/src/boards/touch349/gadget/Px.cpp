@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Px.h"
+#include <esp_heap_caps.h>
+#include <algorithm>
 #include "Vfd.h"
 
 namespace px {
@@ -25,7 +27,7 @@ uint8_t (*buf)[W] = nullptr;
 void begin()
 {
   if (buf) return;
-  buf = (uint8_t (*)[W])ps_malloc(H * W);
+  buf = (uint8_t (*)[W])heap_caps_malloc(H * W, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!buf) buf = (uint8_t (*)[W])malloc(H * W);
   memset(buf, 0, H * W);
 }
@@ -56,7 +58,7 @@ void gradient(int y0, int y1, const uint8_t *cols, int n)
   float span = (float)(y1 - y0) / n;
   for (int y = y0; y < y1; y++) {
     float f = (y - y0) / span - 0.5f;
-    int i = constrain((int)floorf(f), 0, n - 1);
+    int i = std::clamp((int)floorf(f), 0, n - 1);
     float frac = f - i;
     for (int x = 0; x < W; x++) {
       int k = (i < n - 1 && frac * 4 > BAYER[y & 1][x & 1] + 0.5f) ? i + 1 : i;
@@ -129,7 +131,7 @@ static void buildPairs()
       // EGA art is saturated: push each color away from its grey before matching, so dark water still reads blue
       Rgb c = unpack(PALETTE[i]);
       float g = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
-      auto boost = [&](float v) { return constrain((g + (v - g) * 2.0f) * 1.2f, 0.0f, 255.0f); };
+      auto boost = [&](float v) { return std::clamp((g + (v - g) * 2.0f) * 1.2f, 0.0f, 255.0f); };
       Rgb want = { boost(c.r), boost(c.g), boost(c.b) };
       bestPair(want, set, EGA, 16, pair_a[i], pair_b[i]);
     }
@@ -154,7 +156,7 @@ static void buildPairs()
     for (int i = 0; i < COLORS; i++) {
       Rgb c = unpack(PALETTE[i]);
       float g = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
-      auto boost = [&](float v) { return constrain((g + (v - g) * 1.6f) * 1.3f, 0.0f, 255.0f); };
+      auto boost = [&](float v) { return std::clamp((g + (v - g) * 1.6f) * 1.3f, 0.0f, 255.0f); };
       bestPair({ boost(c.r), boost(c.g), boost(c.b) }, set, CGA, 4, pair_a[i], pair_b[i]);
     }
     return;
@@ -183,7 +185,7 @@ static void buildPairs()
     float warm = (c.r - c.b) / 255.0f + (c.r - c.g) / 510.0f;
     const uint16_t *ramp = warm > 0.12f ? MG : CY;
     int n = warm > 0.12f ? 6 : 7;
-    float f = constrain(powf(lum, 0.8f) * 1.15f, 0.0f, 1.0f) * (n - 1);
+    float f = std::clamp(powf(lum, 0.8f) * 1.15f, 0.0f, 1.0f) * (n - 1);
     int k = (int)f;
     float fr = f - k;
     Rgb lo = unpack(ramp[k]), hi = unpack(ramp[min(k + 1, n - 1)]);

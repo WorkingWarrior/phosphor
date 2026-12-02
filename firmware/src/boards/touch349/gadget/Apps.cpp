@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Apps.h"
+#include <algorithm>
 #include "../../../core/state.h"
 #include "Radio.h"
 #include "GameBlackjack.h"
@@ -98,7 +99,7 @@ void Apps_TapMenu(Mode menu, int x, int y)
   if (n <= 0) return;
   int x0, w;
   tileSpan(0, n, x0, w);
-  int i = constrain((x - x0 + TILE_GAP / 2) / (w + TILE_GAP), 0, n - 1);
+  int i = std::clamp((x - x0 + TILE_GAP / 2) / (w + TILE_GAP), 0, n - 1);
   if (x < x0 - EDGE) return;
   Apps_Open(list[i]->key);
 }

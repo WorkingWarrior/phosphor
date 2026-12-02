@@ -5,6 +5,10 @@
 // is drawn over a copy).
 
 #include <qrcode.h>
+#include <esp_heap_caps.h>
+#include <esp_chip_info.h>
+#include <soc/rtc.h>
+#include <esp_timer.h>
 #include "Touch349Board.h"
 #include "../../core/net.h"
 
@@ -147,20 +151,24 @@ static void drawInfoPage(const DateTime &now)
   }
   row("Wi-Fi", text);
   row(T("Firmware"), FW_VERSION);
-  snprintf(text, sizeof(text), "ESP32-S3 rev %d, %lu MHz", ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz());
+  esp_chip_info_t chip;
+  esp_chip_info(&chip);
+  rtc_cpu_freq_config_t cpu;
+  rtc_clk_cpu_freq_get_config(&cpu);
+  snprintf(text, sizeof(text), "ESP32-S3 rev %d, %lu MHz", chip.revision, (unsigned long)cpu.freq_mhz);
   row(T("Chip"), text);
   snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", now.year, now.month, now.day, now.hour, now.minute, now.second);
   row(T("Time"), text);
 
   y = 62;
   x = W / 2 + 10;
-  snprintf(text, sizeof(text), T("%u / %u KB free"), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getPsramSize() / 1024));
+  snprintf(text, sizeof(text), T("%u / %u KB free"), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
   row("PSRAM", text);
-  snprintf(text, sizeof(text), T("%u KB free"), (unsigned)(ESP.getFreeHeap() / 1024));
+  snprintf(text, sizeof(text), T("%u KB free"), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
   row("Heap", text);
   snprintf(text, sizeof(text), "%.2f V (%%%d)", state.batt_v, state.batt_pct);
   row(T("Battery"), text);
-  snprintf(text, sizeof(text), T("%lu min"), (unsigned long)(millis() / 60000));
+  snprintf(text, sizeof(text), T("%lu min"), (unsigned long)((esp_timer_get_time() / 1000) / 60000));
   row(T("Uptime"), text);
 
   u8g2_DrawUTF8(u8g2, MARGIN, 160, T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi"));

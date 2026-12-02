@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Vfd.h"
+#include <algorithm>
 #include "VfdFont.h"
 
 namespace vfd {
@@ -242,7 +243,7 @@ static void segShape(const Box &b, int grow, uint16_t color)
   bool horiz = b.w >= b.h;
   int t = horiz ? b.h : b.w;
   for (int k = -grow; k < t + grow; k++) {
-    int kk = constrain(k, 0, t - 1);
+    int kk = std::clamp(k, 0, t - 1);
     int inset = min(kk, t - 1 - kk) / 2 - grow;
     if (horiz) {
       rect(b.x + inset, b.y + k, b.w - 2 * inset, 1, color);

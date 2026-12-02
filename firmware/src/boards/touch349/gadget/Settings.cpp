@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Settings.h"
+#include <algorithm>
 #include "../../../core/Prefs.h"
 #include <esp_littlefs.h>
 #include <esp_partition.h>
@@ -127,7 +128,7 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "lang" && !lang::fromCode(val.c_str(), v.language)) v.language = lang::Id::EN;  // unknown: English, as before
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
-    else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "night") v.night = std::clamp<long>(val.toInt(), 0, NIGHT_MODES - 1);
     else if (k == "night_from" || k == "night_to") {
       int m = minutesOf(val);
       if (m < 0) { err = k + " must be a time like 22:30"; return false; }
@@ -165,14 +166,14 @@ static bool parse(const String &body, Values &v, String &err)
     }
   }
   if (v.lat < -90 || v.lat > 90 || v.lon < -180 || v.lon > 180) { err = "latitude/longitude out of range"; return false; }
-  v.focus = constrain(v.focus, 1, 180);
-  v.short_b = constrain(v.short_b, 1, 60);
-  v.long_b = constrain(v.long_b, 1, 120);
-  v.night_dim = constrain(v.night_dim, 1, 100);
-  v.sleep = constrain(v.sleep, 0, 2);
-  v.sleep_after = constrain(v.sleep_after, 15, 3600);
-  v.lowbatt = constrain(v.lowbatt, 0, 50);
-  v.lowbatt_dim = constrain(v.lowbatt_dim, 1, 100);
+  v.focus = std::clamp(v.focus, 1, 180);
+  v.short_b = std::clamp(v.short_b, 1, 60);
+  v.long_b = std::clamp(v.long_b, 1, 120);
+  v.night_dim = std::clamp(v.night_dim, 1, 100);
+  v.sleep = std::clamp(v.sleep, 0, 2);
+  v.sleep_after = std::clamp(v.sleep_after, 15, 3600);
+  v.lowbatt = std::clamp(v.lowbatt, 0, 50);
+  v.lowbatt_dim = std::clamp(v.lowbatt_dim, 1, 100);
   if (v.n_groups < 1) { err = "need at least one radio group"; return false; }
   if (v.n_stations < 1) { err = "need at least one station"; return false; }
   for (int i = 0; i < v.n_stations; i++)
@@ -301,7 +302,7 @@ int nightMode() { return cur.night; }
 bool nightWindow(int mode, int &start_min, int &end_min)
 {
   static const int W[4][2] = { { 0, 0 }, { 22 * 60, 7 * 60 }, { 23 * 60, 7 * 60 }, { 0, 8 * 60 } };
-  mode = constrain(mode, 0, NIGHT_MODES - 1);
+  mode = std::clamp(mode, 0, NIGHT_MODES - 1);
   if (mode == 4) {
     start_min = cur.night_from;
     end_min = cur.night_to;
@@ -335,9 +336,9 @@ int focusMin() { return cur.focus; }
 int shortMin() { return cur.short_b; }
 int longMin() { return cur.long_b; }
 int groupCount() { return cur.n_groups; }
-const RadioGroup &group(int i) { return cur.groups[constrain(i, 0, cur.n_groups - 1)]; }
+const RadioGroup &group(int i) { return cur.groups[std::clamp(i, 0, cur.n_groups - 1)]; }
 int stationCount() { return cur.n_stations; }
-const RadioStation &station(int i) { return cur.stations[constrain(i, 0, cur.n_stations - 1)]; }
+const RadioStation &station(int i) { return cur.stations[std::clamp(i, 0, cur.n_stations - 1)]; }
 
 void setUtcOffset(int seconds) { pending_off = seconds; }
 

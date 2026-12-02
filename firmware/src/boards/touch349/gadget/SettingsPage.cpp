@@ -4,7 +4,7 @@
 
 // The settings page, served at /settings. Self-contained: the phone that opens it does the city search (Open-Meteo
 // geocoding) and the station search (Radio Browser) itself, the device only stores the result as text.
-const char SETTINGS_PAGE[] PROGMEM = R"HTML(<!doctype html>
+const char SETTINGS_PAGE[] = R"HTML(<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">

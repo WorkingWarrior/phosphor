@@ -5,6 +5,7 @@
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
 #include "src/core/state.h"
+#include <esp_timer.h>
 #include "src/core/Board.h"
 #include "src/core/net.h"
 #include "src/core/Audio.h"
@@ -36,8 +37,8 @@ Board &board()
 DeviceState state;
 
 static int last_second = -1;
-static uint32_t last_sensor_ms = 0;
-static uint32_t last_frame_ms = 0;
+static int64_t last_sensor_ms = 0;
+static int64_t last_frame_ms = 0;
 static TaskHandle_t loop_task = nullptr;
 
 void IRAM_ATTR Board_WakeLoopFromIsr()
@@ -122,7 +123,7 @@ static void showBrief(const char *title, const String &text)
   state.message_title = title;
   state.message = text;
   state.mode = Mode::Message;
-  state.mode_until_ms = millis() + 1500;
+  state.mode_until_ms = (esp_timer_get_time() / 1000) + 1500;
   state.dirty = true;
 }
 
@@ -160,10 +161,10 @@ static void toggleTheme()
 // to switch, so elsewhere a tap acts at once).
 static void handleKey()
 {
-  static uint32_t down_ms = 0, tap_ms = 0;
+  static int64_t down_ms = 0, tap_ms = 0;
   static bool long_done = false;
   bool down = board().keyDown();
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (down && !down_ms) {
     down_ms = now;
     long_done = false;
@@ -171,11 +172,11 @@ static void handleKey()
   if (down && !long_done && now - down_ms > LONG_PRESS_MS) {
     long_done = true;
     board().showNotice("Resetting Wi-Fi", "Setup network will open");
-    delay(1500);
+    vTaskDelay(pdMS_TO_TICKS(1500));
     Net_ResetWifi();
   }
   if (!down && down_ms) {
-    uint32_t held = now - down_ms;
+    int64_t held = now - down_ms;
     down_ms = 0;
     if (long_done || held <= 30) {
       // Wi-Fi reset already handled, or contact bounce
@@ -210,7 +211,7 @@ static void audioInitTask(void *)
 void setup()
 {
   Serial.begin(115200);
-  delay(300);
+  vTaskDelay(pdMS_TO_TICKS(300));
   loop_task = xTaskGetCurrentTaskHandle();
 
   board().begin();
@@ -237,25 +238,25 @@ void loop()
   Net_Loop();
   handleKey();
 
-  if (state.mode_until_ms && (int32_t)(millis() - state.mode_until_ms) > 0) {
+  if (state.mode_until_ms && (esp_timer_get_time() / 1000) - state.mode_until_ms > 0) {
     state.mode = state.home;
     state.mode_until_ms = 0;
     state.dirty = true;
   }
 
-  if (millis() - last_sensor_ms > SENSOR_INTERVAL_MS) {
+  if ((esp_timer_get_time() / 1000) - last_sensor_ms > SENSOR_INTERVAL_MS) {
     readSensors();
-    last_sensor_ms = millis();
+    last_sensor_ms = (esp_timer_get_time() / 1000);
   }
 
   DateTime now = board().now();
   board().tick(now);
   bool ticking = state.mode == Mode::Clock || state.mode == Mode::Info;
   uint32_t frame_ms = board().frameIntervalMs();
-  bool animating = frame_ms && millis() - last_frame_ms >= frame_ms;
+  bool animating = frame_ms && (esp_timer_get_time() / 1000) - last_frame_ms >= frame_ms;
   if (state.dirty || animating || (ticking && now.second != last_second)) {
     last_second = now.second;
-    last_frame_ms = millis();
+    last_frame_ms = (esp_timer_get_time() / 1000);
     state.dirty = false;
     board().render(now);
   }
@@ -264,8 +265,8 @@ void loop()
   uint32_t wait = board().idleMs();
   frame_ms = board().frameIntervalMs();
   if (frame_ms) {
-    uint32_t since = millis() - last_frame_ms;
-    wait = min(wait, since >= frame_ms ? 0 : frame_ms - since);
+    int64_t since = (esp_timer_get_time() / 1000) - last_frame_ms;
+    wait = min(wait, since >= frame_ms ? 0u : (uint32_t)(frame_ms - since));
   }
   http::unlock();
   ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(max(wait, (uint32_t)1)));

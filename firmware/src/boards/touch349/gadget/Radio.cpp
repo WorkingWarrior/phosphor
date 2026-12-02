@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Radio.h"
+#include <algorithm>
+#include <esp_timer.h>
+#include <atomic>
 #include <Audio.h>
 #include <math.h>
 
@@ -35,7 +38,8 @@ static volatile int station = 3;
 static char want_url[256] = "", url_cur[256] = "";  // set by the UI thread, copied by the radio task
 static volatile RadioState rstate = RadioState::Off;
 static volatile int volume_pct = 60;
-static volatile uint32_t ramp_start_ms = 0, ramp_ms = 0;
+static std::atomic<int64_t> ramp_start_ms{ 0 };  // 64-bit: atomic between the tasks
+static volatile uint32_t ramp_ms = 0;
 
 static SemaphoreHandle_t title_mx = nullptr;
 static char title[160] = "";
@@ -62,7 +66,7 @@ static bool codecBegin()
     return false;
   }
   bool ok = codecWrite(0x00, 0x1F);  // reset
-  delay(20);
+  vTaskDelay(pdMS_TO_TICKS(20));
   ok &= codecWrite(0x00, 0x00);
   ok &= codecWrite(0x00, 0x80);  // power on
   ok &= codecWrite(0x01, 0x3F);  // all clocks
@@ -111,7 +115,8 @@ static float prev_db[RADIO_BANDS];
 static float flux_mean = 0, flux_var = 0, lag_f = 11;
 static float beat_conf = 0, beat_phase = 0;
 static volatile float beat_bpm = 0, beat_phase_out = 0, beat_strength = 0;
-static volatile uint32_t beat_count = 0, beat_block_ms = 0;
+static volatile uint32_t beat_count = 0;
+static std::atomic<int64_t> beat_block_ms{ 0 };
 static volatile bool beat_on = false;
 
 // Stereo loudness (VU) and a short trace of the wave (oscilloscope), both auto-gained like the bands.
@@ -159,7 +164,7 @@ static void tempoUpdate()
     return;
   }
   // a song does not change speed by an octave: stay on the current tempo while it still scores close to the best
-  int cur = constrain((int)lroundf(lag_f), LAG_MIN, LAG_MAX);
+  int cur = std::clamp((int)lroundf(lag_f), LAG_MIN, LAG_MAX);
   float ratio = (float)best / cur;
   if (cur != best && (fabsf(ratio - 2) < 0.25f || fabsf(ratio - 0.5f) < 0.07f) && vs[cur] >= 0.7f * best_v) {
     best = cur;
@@ -175,10 +180,10 @@ static void tempoUpdate()
       rp += (env[a] - mean) * (env[(env_i + i + best + 1) % ENV_N] - mean);
     }
     float rc = best_r * r0, den = rm - 2 * rc + rp;
-    if (den < 0) lag += constrain(0.5f * (rm - rp) / den, -0.5f, 0.5f);
+    if (den < 0) lag += std::clamp(0.5f * (rm - rp) / den, -0.5f, 0.5f);
   }
   lag_f = fabsf(lag - lag_f) > lag_f * 0.15f ? lag : lag_f * 0.7f + lag * 0.3f;
-  beat_conf = beat_conf * 0.6f + constrain(best_r, 0.0f, 1.0f) * 0.4f;
+  beat_conf = beat_conf * 0.6f + std::clamp(best_r, 0.0f, 1.0f) * 0.4f;
 }
 
 static void beatBlock(const float *db, float top)
@@ -213,9 +218,9 @@ static void beatBlock(const float *db, float top)
   bool loud = top > 25;
   beat_on = loud && beat_conf > 0.12f && env_count == ENV_N;
   beat_bpm = 60 * BLOCK_HZ / lag_f;
-  beat_strength = constrain(beat_conf * 2, 0.0f, 1.0f);
+  beat_strength = std::clamp(beat_conf * 2, 0.0f, 1.0f);
   beat_phase_out = beat_phase;
-  beat_block_ms = millis();
+  beat_block_ms = (esp_timer_get_time() / 1000);
 }
 
 static void spectrumInit()
@@ -260,7 +265,7 @@ static void spectrumFeed(const int16_t *stereo, int frames)
       }
       ref_db = top > ref_db ? top : ref_db - 0.08f;  // auto gain: the loudest band sits near the top
       for (int i = 0; i < RADIO_BANDS; i++) {
-        levels[i] = (uint8_t)constrain((int)((db[i] - (ref_db - 30)) / 3.0f + 0.5f), 0, 10);
+        levels[i] = (uint8_t)std::clamp((int)((db[i] - (ref_db - 30)) / 3.0f + 0.5f), 0, 10);
       }
       beatBlock(db, top);
 
@@ -273,12 +278,12 @@ static void spectrumFeed(const int16_t *stereo, int frames)
       }
       // the reference follows the louder blocks of the last few seconds; 0 dB on the meter sits a little above it
       vu_ref = peak > vu_ref ? vu_ref * 0.9f + peak * 0.1f : max(vu_ref * 0.995f, 1.0f);
-      for (int c = 0; c < 2; c++) vu_out[c] = constrain(rms[c] / (vu_ref * 1.25f), 0.0f, 1.0f);
+      for (int c = 0; c < 2; c++) vu_out[c] = std::clamp(rms[c] / (vu_ref * 1.25f), 0.0f, 1.0f);
 
       int16_t tmax = 1;
       for (int i = 0; i < RADIO_TRACE; i++) tmax = max(tmax, (int16_t)abs(trace_buf[i]));
       trace_ref = tmax > trace_ref ? trace_ref * 0.7f + tmax * 0.3f : max(trace_ref * 0.99f, 2.0f);
-      for (int i = 0; i < RADIO_TRACE; i++) trace_out[i] = (int8_t)constrain((int)(trace_buf[i] * 90 / trace_ref), -100, 100);
+      for (int i = 0; i < RADIO_TRACE; i++) trace_out[i] = (int8_t)std::clamp((int)(trace_buf[i] * 90 / trace_ref), -100, 100);
       trace_n = 0;
       energy_n = 0;
     }
@@ -291,7 +296,7 @@ static portMUX_TYPE beep_mux = portMUX_INITIALIZER_UNLOCKED;
 static int beep_hz = 0, beep_on_frames = 0, beep_gap_frames = 0, beep_left = 0;  // beeps still to start
 static int beep_pos = 0;           // frames into the current beep (negative = still in the gap before it)
 static float beep_phase = 0;
-static volatile uint32_t last_sound_ms = 0;
+static std::atomic<int64_t> last_sound_ms{ 0 };
 
 static bool beepActive()
 {
@@ -335,7 +340,7 @@ static void beepMix(int16_t *stereo, int frames, bool replace)
     }
     for (int c = 0; c < 2; c++) {
       int v = (replace ? 0 : stereo[2 * n + c]) + (int)s;
-      stereo[2 * n + c] = (int16_t)constrain(v, -32768, 32767);
+      stereo[2 * n + c] = (int16_t)std::clamp(v, -32768, 32767);
     }
   }
 
@@ -378,7 +383,7 @@ static void applyVolume()
 {
   int v = volume_pct;
   if (ramp_ms) {
-    uint32_t t = millis() - ramp_start_ms;
+    int64_t t = (esp_timer_get_time() / 1000) - ramp_start_ms;
     if (t >= ramp_ms) {
       ramp_ms = 0;
     } else {
@@ -408,7 +413,7 @@ static void connect(int idx)
 
 static void radioTask(void *)
 {
-  uint32_t last_ok_ms = 0;
+  int64_t last_ok_ms = 0;
   int retries = 0;
   bool amp_on = false;
   static int16_t beep_buf[480 * 2];
@@ -417,7 +422,7 @@ static void radioTask(void *)
       cmd_pending = false;
       if (want_on) {
         retries = 0;
-        last_ok_ms = millis();
+        last_ok_ms = (esp_timer_get_time() / 1000);
         strlcpy(url_cur, want_url, sizeof(url_cur));
         connect(want_station);
       } else {
@@ -433,12 +438,12 @@ static void radioTask(void *)
         if (rstate == RadioState::Connecting) {
           rstate = RadioState::Playing;
         }
-        last_ok_ms = millis();
-        last_sound_ms = millis();
+        last_ok_ms = (esp_timer_get_time() / 1000);
+        last_sound_ms = (esp_timer_get_time() / 1000);
         retries = 0;
-      } else if (millis() - last_ok_ms > STALL_RECONNECT_MS) {
+      } else if ((esp_timer_get_time() / 1000) - last_ok_ms > STALL_RECONNECT_MS) {
         if (retries++ < MAX_RETRIES) {
-          last_ok_ms = millis();
+          last_ok_ms = (esp_timer_get_time() / 1000);
           connect(station);
         } else {
           audio->stopSong();
@@ -450,23 +455,23 @@ static void radioTask(void *)
       if (!amp_on) {
         amp(true);
         amp_on = true;
-        delay(30);
+        vTaskDelay(pdMS_TO_TICKS(30));
       }
       beepMix(beep_buf, 480, true);
       size_t written = 0;
       i2s_channel_write(audio->getTxHandle(), beep_buf, sizeof(beep_buf), &written, 100);
-      last_sound_ms = millis();
+      last_sound_ms = (esp_timer_get_time() / 1000);
       continue;
     }
-    bool sounding = streaming || millis() - last_sound_ms < AMP_OFF_AFTER_MS;
+    bool sounding = streaming || (esp_timer_get_time() / 1000) - last_sound_ms < AMP_OFF_AFTER_MS;
     if (sounding != amp_on) {
       amp(sounding);
       amp_on = sounding;
     }
     if (streaming) {
-      delay(1);
+      vTaskDelay(pdMS_TO_TICKS(1));
     } else {
-      uint32_t quiet = millis() - last_sound_ms;
+      int64_t quiet = (esp_timer_get_time() / 1000) - last_sound_ms;
       ulTaskNotifyTake(pdTRUE, amp_on ? pdMS_TO_TICKS(quiet < AMP_OFF_AFTER_MS ? AMP_OFF_AFTER_MS - quiet : 1) : portMAX_DELAY);
     }
   }
@@ -569,13 +574,13 @@ int Radio_Volume() { return volume_pct; }
 
 void Radio_SetVolume(int pct)
 {
-  volume_pct = constrain(pct, 0, 100);
+  volume_pct = std::clamp(pct, 0, 100);
   ramp_ms = 0;
 }
 
 void Radio_RampVolume(uint32_t ms)
 {
-  ramp_start_ms = millis();
+  ramp_start_ms = (esp_timer_get_time() / 1000);
   ramp_ms = ms;
 }
 
@@ -590,14 +595,14 @@ void Radio_Levels(uint8_t out[RADIO_BANDS])
 RadioBeat Radio_Beat()
 {
   RadioBeat b{};
-  bool live = rstate == RadioState::Playing && millis() - beat_block_ms < 300;
+  bool live = rstate == RadioState::Playing && (esp_timer_get_time() / 1000) - beat_block_ms < 300;
   b.on = live && beat_on;
   b.bpm = beat_bpm;
   b.strength = live ? beat_strength : 0;
   b.count = beat_count;
   // the tracker runs per block (~43 ms); carry the phase forward to now so the dancers move smoothly
   float per_ms = beat_bpm / 60000.0f;
-  float ph = beat_phase_out + (millis() - beat_block_ms) * per_ms;
+  float ph = beat_phase_out + (float)((esp_timer_get_time() / 1000) - beat_block_ms) * per_ms;
   b.phase = ph - floorf(ph);
   if (ph >= 1) b.count += (uint32_t)ph;
   return b;

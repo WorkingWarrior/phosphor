@@ -1,5 +1,6 @@
 #ifdef BOARD_TOUCH349
 #include "ClockFaces.h"
+#include <esp_timer.h>
 #include "Theme.h"
 #include "ThemeFonts.h"
 #include "Settings.h"
@@ -54,7 +55,8 @@ void weatherLayer(Sky sky, bool amiga)
 {
   int grid = amiga ? 2 : 4;
   clip(0, 0, W, 132);
-  uint32_t now = millis(), tick = now / 100;
+  int64_t now = (esp_timer_get_time() / 1000);
+  uint32_t tick = (uint32_t)(now / 100);  // animation phase, wraps like the 32-bit ms counter did
   bool rain = sky == Sky::Rain || sky == Sky::Drizzle || sky == Sky::Shower || sky == Sky::Storm;
   if (rain || sky == Sky::Snow) {
     for (int i = 0; i < 28; i++) {
@@ -76,13 +78,13 @@ void weatherLayer(Sky sky, bool amiga)
     }
   }
   // A frame counter keeps the flash to two redraws, independent of the refresh interval.
-  static uint32_t nextFlash = 0;
+  static int64_t nextFlash = 0;
   static uint8_t flashFrames = 0;
   if (sky == Sky::Storm) {
     if (!nextFlash) nextFlash = now + 4000;
-    if ((int32_t)(now - nextFlash) >= 0) {
+    if ((now - nextFlash) >= 0) {
       flashFrames = 2;
-      nextFlash = now + 4000 + ((now / 17) % 5001);
+      nextFlash = now + 4000 + (now / 17) % 5001;
     }
     if (flashFrames) {
       flashFrames--;

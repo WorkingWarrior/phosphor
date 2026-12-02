@@ -68,7 +68,7 @@ static void psramFree(void *p) { heap_caps_free(p); }
 // One request. Returns true when the manifest was read (whatever it said).
 static bool check()
 {
-  heap_before = ESP.getFreeHeap();
+  heap_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   bool ok = false;
   char remote[24] = "";
   mbedtls_platform_set_calloc_free(psramCalloc, psramFree);
@@ -83,7 +83,7 @@ static bool check()
     }
   }  // the TLS session is freed inside Http_Get
   mbedtls_platform_set_calloc_free(internalCalloc, psramFree);
-  heap_after = ESP.getFreeHeap();
+  heap_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   Serial.printf("update: free heap %u -> %u B, remote %s\n", (unsigned)heap_before, (unsigned)heap_after, ok ? remote : "(none)");
   if (!ok) return false;
 
@@ -105,19 +105,21 @@ static bool check()
 
 static void updateTask(void *)
 {
-  delay(FIRST_DELAY_MS);
+  vTaskDelay(pdMS_TO_TICKS(FIRST_DELAY_MS));
   for (;;) {
+    time_t secs = time(nullptr);
     struct tm t;
-    bool ready = Net_Connected() && getLocalTime(&t, 0) && t.tm_year >= 124;
+    localtime_r(&secs, &t);
+    bool ready = Net_Connected() && t.tm_year >= 124;
     if (!ready) {
-      delay(POLL_MS);
+      vTaskDelay(pdMS_TO_TICKS(POLL_MS));
       continue;
     }
-    if ((busy_fn && busy_fn()) || ESP.getFreeHeap() < MIN_FREE_HEAP) {
-      delay(BUSY_RETRY_MS);
+    if ((busy_fn && busy_fn()) || heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < MIN_FREE_HEAP) {
+      vTaskDelay(pdMS_TO_TICKS(BUSY_RETRY_MS));
       continue;
     }
-    delay(check() ? INTERVAL_MS : FAIL_RETRY_MS);
+    vTaskDelay(pdMS_TO_TICKS(check() ? INTERVAL_MS : FAIL_RETRY_MS));
   }
 }
 

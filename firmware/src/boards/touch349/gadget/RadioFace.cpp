@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "RadioFace.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "../../../core/Prefs.h"
 #include <math.h>
 #include "Radio.h"
@@ -252,9 +254,9 @@ static void dancers()
   if (!poses_built) buildPoses();
   RadioBeat b = Radio_Beat();
   bool playing = Radio_State() == RadioState::Playing;
-  static uint32_t on_ms = 0;  // a beat lost for a moment (a break in the song) does not stop the dance at once
-  if (b.on) on_ms = millis();
-  bool dancing = playing && on_ms && millis() - on_ms < 2000;
+  static int64_t on_ms = 0;  // a beat lost for a moment (a break in the song) does not stop the dance at once
+  if (b.on) on_ms = (esp_timer_get_time() / 1000);
+  bool dancing = playing && on_ms && (esp_timer_get_time() / 1000) - on_ms < 2000;
   Pose p = STILL;
   int hop = 0;
   if (dancing) {
@@ -294,13 +296,14 @@ static void miniDigit(int d, int x, int y, uint8_t k)
       if (MINI[d] >> (14 - (j * 3 + i)) & 1) cells.set(x + i, y + j, k);
 }
 
-static uint32_t tape_ms = 0, tape_last = 0;  // how long the tape has been playing
+static uint32_t tape_ms = 0;
+static int64_t tape_last = 0;  // how long the tape has been playing
 
 static void cassette()
 {
   bool playing = Radio_State() == RadioState::Playing;
-  uint32_t now = millis();
-  if (playing && tape_last) tape_ms += now - tape_last;
+  int64_t now = (esp_timer_get_time() / 1000);
+  if (playing && tape_last) tape_ms += (uint32_t)(now - tape_last);
   tape_last = now;
 
   cells.clear();
@@ -447,7 +450,7 @@ static void eqVu()
   Radio_Vu(lv[0], lv[1]);
   for (int c = 0; c < 2; c++) {
     float db = 20 * log10f(fmaxf(lv[c], 0.001f));
-    float target = constrain((db + 20) / 23, 0.0f, 1.0f);
+    float target = std::clamp((db + 20) / 23, 0.0f, 1.0f);
     needle[c] += (target - needle[c]) * (target > needle[c] ? 0.35f : 0.12f);
 
     int x = EQ_X + c * 101, w = 94, cx = x + w / 2, py = 136, R = 80;
@@ -542,8 +545,8 @@ void RadioFace_Command(const String &arg)
   load();
   if (arg == "eq") eq = (eq + 1) % EQ_COUNT;
   else if (arg == "comp") slot = (slot + 1) % SLOT_COUNT;
-  else if (arg.startsWith("eq")) eq = constrain(arg.substring(2).toInt(), 0, EQ_COUNT - 1);
-  else if (arg.startsWith("comp")) slot = constrain(arg.substring(4).toInt(), 0, SLOT_COUNT - 1);
+  else if (arg.startsWith("eq")) eq = std::clamp<long>(arg.substring(2).toInt(), 0, EQ_COUNT - 1);
+  else if (arg.startsWith("comp")) slot = std::clamp<long>(arg.substring(4).toInt(), 0, SLOT_COUNT - 1);
   else return;
   save();
 }

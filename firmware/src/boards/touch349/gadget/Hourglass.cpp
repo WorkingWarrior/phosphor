@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Hourglass.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "Motion.h"
 #include "Px.h"
 #include "Settings.h"
@@ -19,7 +21,8 @@ static int8_t half[CH];       // inside a row: |x - CW/2| <= half
 static int dur_idx = 1, dir = 1, total = 0;
 static float acc = 0;
 static bool ready = false, beeped = false;
-static uint32_t last_ms = 0, seed = 0x2545f491;
+static int64_t last_ms = 0;
+static uint32_t seed = 0x2545f491;
 
 static uint32_t rnd()
 {
@@ -334,8 +337,8 @@ static void vfdGlass()
 void Hourglass_Draw(const char *)
 {
   if (!ready) hgInit();
-  uint32_t now = millis();
-  float dt = constrain((now - last_ms) / 1000.0f, 0.0f, 0.2f);
+  int64_t now = (esp_timer_get_time() / 1000);
+  float dt = std::clamp((float)(now - last_ms) / 1000.0f, 0.0f, 0.2f);
   last_ms = now;
 
   float gx, gy, gz;

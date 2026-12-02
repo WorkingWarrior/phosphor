@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Gadget.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "ClockFaces.h"
 #include "TimerFaces.h"
 #include "Apps.h"
@@ -73,38 +75,38 @@ static bool pageListed(const PageInfo &p) { return (p.mode != Mode::Play && p.mo
 
 static const char *weekdayName(int d, bool long_name = false)
 {
-  d = constrain(d, 0, 6);
+  d = std::clamp(d, 0, 6);
   return long_name ? Lang().weekday_long[d] : Lang().weekday_short[d];
 }
-static const char *monthName(int m) { return Lang().month_upper[constrain(m, 1, 12) - 1]; }
+static const char *monthName(int m) { return Lang().month_upper[std::clamp(m, 1, 12) - 1]; }
 // For the long date of the machine themes, whose fonts have lower case ("Saturday 21 Nov").
-static const char *monthTitle(int m) { return Lang().month_title[constrain(m, 1, 12) - 1]; }
+static const char *monthTitle(int m) { return Lang().month_title[std::clamp(m, 1, 12) - 1]; }
 
 // Alarm
 static bool alarm_on = false;
 static int alarm_h = 7, alarm_m = 30;
 static bool ringing = false;
-static uint32_t ring_start_ms = 0, ring_beep_ms = 0;
+static int64_t ring_start_ms = 0, ring_beep_ms = 0;
 static bool radio_by_alarm = false;
 static int fired_day = -1;
 #define ALARM_MAX_MS (30 * 60 * 1000UL)
 #define ALARM_RADIO_GRACE_MS 12000
 
 // Volume overlay
-static uint32_t volume_shown_ms = 0;
+static int64_t volume_shown_ms = 0;
 #define VOLUME_SHOW_MS 1500
 
 // One-line banner over the bottom of the page: first-visit hints and prompts. Cleared when the page changes.
 static String banner;
-static uint32_t banner_until_ms = 0;
+static int64_t banner_until_ms = 0;
 static void showBanner(const char *en, uint32_t ms)
 {
   banner = T(en);
-  banner_until_ms = millis() + ms;
+  banner_until_ms = (esp_timer_get_time() / 1000) + ms;
   state.dirty = true;
 }
 static bool banner_prompt = false;  // the banner is the low-battery question: a tap answers yes
-static bool bannerOn() { return banner_until_ms && (int32_t)(banner_until_ms - millis()) > 0; }
+static bool bannerOn() { return banner_until_ms && banner_until_ms - (esp_timer_get_time() / 1000) > 0; }
 
 // First-visit hints: each page of the ring shows one line the first time it is entered, then never again. The seen
 // bits (bit = Mode value) are kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them all back.
@@ -136,9 +138,9 @@ static uint32_t hints_seen = 0;
 enum class Phase { Idle, Running, Paused, Done };
 static Phase phase = Phase::Idle;
 static int32_t egg_set_s = 600;  // what it counts down from
-static uint32_t egg_end_ms = 0;
+static int64_t egg_end_ms = 0;
 static int32_t egg_left_ms = 0;  // while paused
-static uint32_t egg_done_ms = 0, egg_beep_ms = 0;
+static int64_t egg_done_ms = 0, egg_beep_ms = 0;
 #define EGG_RING_MS 60000
 
 // Radio page spectrum (display side: smoothed, with falling peaks)
@@ -183,7 +185,7 @@ static String mss(int32_t secs)
   return b;
 }
 
-static bool blinkOn(uint32_t period = 500) { return (millis() / period) % 2 == 0; }
+static bool blinkOn(uint32_t period = 500) { return ((esp_timer_get_time() / 1000) / period) % 2 == 0; }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Alarm and timer logic
@@ -203,7 +205,7 @@ static void stopAlarm()
 static void startAlarm()
 {
   ringing = true;
-  ring_start_ms = millis();
+  ring_start_ms = (esp_timer_get_time() / 1000);
   ring_beep_ms = 0;
   board().setDisplayOn(true);
   state.mode = Mode::Clock;
@@ -221,16 +223,16 @@ static int32_t eggLeftMs()
   switch (phase) {
     case Phase::Idle: return egg_set_s * 1000;
     case Phase::Paused: return egg_left_ms;
-    case Phase::Running: return max<int32_t>(0, (int32_t)(egg_end_ms - millis()));
+    case Phase::Running: return (int32_t)std::max<int64_t>(0, egg_end_ms - (esp_timer_get_time() / 1000));
     default: return 0;
   }
 }
 
 static void timerTick()
 {
-  if (phase == Phase::Running && (int32_t)(egg_end_ms - millis()) <= 0) {
+  if (phase == Phase::Running && egg_end_ms - (esp_timer_get_time() / 1000) <= 0) {
     phase = Phase::Done;
-    egg_done_ms = millis();
+    egg_done_ms = (esp_timer_get_time() / 1000);
     egg_beep_ms = 0;
     board().setDisplayOn(true);
     state.mode = Mode::Timer;
@@ -238,11 +240,11 @@ static void timerTick()
     state.dirty = true;
   }
   if (phase == Phase::Done) {
-    if (millis() - egg_done_ms > EGG_RING_MS) {
+    if ((esp_timer_get_time() / 1000) - egg_done_ms > EGG_RING_MS) {
       phase = Phase::Idle;
       state.dirty = true;
-    } else if (millis() - egg_beep_ms > 1600) {
-      egg_beep_ms = millis();
+    } else if ((esp_timer_get_time() / 1000) - egg_beep_ms > 1600) {
+      egg_beep_ms = (esp_timer_get_time() / 1000);
       Radio_Beep(1318, 110, 2, 90);
     }
   }
@@ -253,7 +255,7 @@ static void timerStartPause()
   switch (phase) {
     case Phase::Idle:
       if (egg_set_s <= 0) return;
-      egg_end_ms = millis() + egg_set_s * 1000;
+      egg_end_ms = (esp_timer_get_time() / 1000) + egg_set_s * 1000;
       phase = Phase::Running;
       Radio_Beep(880, 60);
       break;
@@ -262,7 +264,7 @@ static void timerStartPause()
       phase = Phase::Paused;
       break;
     case Phase::Paused:
-      egg_end_ms = millis() + egg_left_ms;
+      egg_end_ms = (esp_timer_get_time() / 1000) + egg_left_ms;
       phase = Phase::Running;
       break;
     case Phase::Done: phase = Phase::Idle; break;
@@ -278,7 +280,7 @@ static void timerReset()
 
 static void eggSet(int32_t secs)
 {
-  egg_set_s = constrain(secs, 0, 99 * 60);
+  egg_set_s = std::clamp<int32_t>(secs, 0, 99 * 60);
   prefs.putUShort("egg", egg_set_s);
   phase = Phase::Idle;
   state.dirty = true;
@@ -289,13 +291,13 @@ static void eggAddMinutes(int m)
 {
   int32_t d = m * 60000;
   if (phase == Phase::Running) {
-    int32_t left = max<int32_t>(0, (int32_t)(egg_end_ms - millis()));
-    egg_end_ms = millis() + constrain(left + d, 1000, 99 * 60000);
+    int32_t left = (int32_t)std::max<int64_t>(0, egg_end_ms - (esp_timer_get_time() / 1000));
+    egg_end_ms = (esp_timer_get_time() / 1000) + std::clamp<int32_t>(left + d, 1000, 99 * 60000);
   } else if (phase == Phase::Paused) {
-    egg_left_ms = constrain(egg_left_ms + d, 1000, 99 * 60000);
+    egg_left_ms = std::clamp<int32_t>(egg_left_ms + d, 1000, 99 * 60000);
   } else if (phase == Phase::Done) {
     if (m > 0) {
-      egg_end_ms = millis() + d;
+      egg_end_ms = (esp_timer_get_time() / 1000) + d;
       phase = Phase::Running;
     }
   } else {
@@ -314,7 +316,7 @@ static void drawBatteryBadge(const DateTime &now)
 {
   if (state.batt_pct < 0 || state.batt_v <= 0) return;
   bool charging = state.charging;
-  int pct = constrain(state.batt_pct, 0, 100);
+  int pct = std::clamp(state.batt_pct, 0, 100);
   int x = 412, y = 122;
   uint16_t ink = pct <= 15 && !charging ? HOT : DIM;
   frame(x, y, 34, 18, ink);
@@ -419,7 +421,7 @@ static bool radio_world = false;
 static void drawRadio(const DateTime &now)
 {
   radio_world = false;
-  int st = constrain(Radio_Station(), 0, settings::stationCount() - 1);
+  int st = std::clamp(Radio_Station(), 0, settings::stationCount() - 1);
   const RadioStation &s = settings::station(st);
   RadioState rs = Radio_State();
   String gname = settings::group(s.group).name;
@@ -433,13 +435,13 @@ static void drawRadio(const DateTime &now)
     f.channel = "CH " + two(st + 1); f.genre = gname; f.station = s.name; f.time = hhmm(now);
     f.playing = rs == RadioState::Playing; f.failed = rs == RadioState::Failed;
     f.station_index = st; f.station_count = settings::stationCount();
-    f.show_volume = volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS;
+    f.show_volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS;
     f.volume = Radio_Volume(); f.volume_label = T("VOL");
     f.group = s.group; f.groups = settings::groupCount();
     for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; f.genres[i].toUpperCase(); }
     switch (rs) {
       case RadioState::Off: f.line = T("STOPPED: TAP TO PLAY"); break;  // 20 machine cells fit beside the companion
-      case RadioState::Connecting: f.line = String(T("CONNECTING")) + String("...").substring(0, (millis() / 400) % 4); break;
+      case RadioState::Connecting: f.line = String(T("CONNECTING")) + String("...").substring(0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
       case RadioState::Failed: f.line = T("NO SIGNAL: TAP AGAIN"); break;
       case RadioState::Playing: f.line = Radio_Title(); if (!f.line.length()) f.line = T("LIVE"); break;
     }
@@ -460,14 +462,14 @@ static void drawRadio(const DateTime &now)
   text(name, 16, 36, 4, 3, { LIT, HALO, GHOST });
 
   // line under the name: volume while it changes, else what is playing
-  if (volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS) {
+  if (volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS) {
     drawVolumeBar(16, 78);
   } else {
     String line;
     Ink ink = DIM_INK;
     switch (rs) {
       case RadioState::Off: line = T("STOPPED · TAP TO PLAY"); break;
-      case RadioState::Connecting: line = String(T("CONNECTING")) + String("...").substring(0, (millis() / 400) % 4); break;
+      case RadioState::Connecting: line = String(T("CONNECTING")) + String("...").substring(0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
       case RadioState::Failed:
         line = T("NO SIGNAL · TAP TO RETRY");
         ink = HOT_INK;
@@ -482,7 +484,7 @@ static void drawRadio(const DateTime &now)
     if (w <= box) {
       text(line.c_str(), 16, 80, 2, ink);
     } else {
-      int span = w + 60, off = (millis() / 30) % span;
+      int span = w + 60, off = (int)((esp_timer_get_time() / 1000) / 30 % span);
       text(line.c_str(), 16 - off, 80, 2, ink);
       text(line.c_str(), 16 - off + span, 80, 2, ink);
     }
@@ -690,7 +692,7 @@ static void fog(uint32_t t)
 
 static void drawSky(Sky s, bool day)
 {
-  uint32_t t = millis();
+  uint32_t t = (uint32_t)(esp_timer_get_time() / 1000);  // animation phase; wraps like a 32-bit ms counter
   memset(sky, 0, sizeof(sky));
   switch (s) {
     case Sky::Clear:
@@ -785,12 +787,12 @@ static void skyIcon(Sky s, int x, int y)
 static int sky_force = -1;   // /cmd sky: preview a sky (Sky index), -1 = the real one
 static bool sky_night = false;
 
-static uint32_t forecast_until = 0;  // tap on the weather page: the next days, for a while
+static int64_t forecast_until = 0;  // tap on the weather page: the next days, for a while
 
 static void drawWeather()
 {
   WeatherNow w = Weather_Get();
-  if (forecast_until && (int32_t)(millis() - forecast_until) < 0) {
+  if (forecast_until && (esp_timer_get_time() / 1000) - forecast_until < 0) {
     const char *days[3];
     for (int i = 0; i < 3; i++) days[i] = w.next[i].weekday < 0 ? "--" : weekdayName(w.next[i].weekday);
     Forecast_Draw(w, days);
@@ -867,20 +869,20 @@ static void drawTimer()
     TimerFace f;
     f.digits = digits;
     f.title = T("TIMER");
-    f.launch_ms = done ? millis() - egg_done_ms : 0;
+    f.launch_ms = done ? (uint32_t)((esp_timer_get_time() / 1000) - egg_done_ms) : 0;
     f.setting = String(T("SET ")) + mss(egg_set_s);
     f.running = running; f.paused = phase == Phase::Paused; f.done = done;
     f.visible = show && (!done || blinkOn(300));
     f.state = running ? T("RUNNING") : f.paused ? T("PAUSED") :
               done ? T("TIME'S UP!") : egg_set_s ? T("TAP: START") : T("PICK A TIME");
     int32_t total = max<int32_t>(1, egg_set_s * 1000);
-    f.progress = phase == Phase::Idle ? 0 : done ? 604 : constrain((int)(604 * (1 - (float)eggLeftMs()/total)),0,604);
+    f.progress = phase == Phase::Idle ? 0 : done ? 604 : std::clamp((int)(604 * (1 - (float)eggLeftMs()/total)),0,604);
     for (int i=0;i<5;i++) f.buttons[i] = countLabel(i);
     if (TimerFaces_Draw(f)) return;
   }
   clear();
   seg(digits.c_str(), 20, 12, 70, 100, 12, 12, big);
-  Rocket_Draw(done, done ? millis() - egg_done_ms : 0);
+  Rocket_Draw(done, done ? (uint32_t)((esp_timer_get_time() / 1000) - egg_done_ms) : 0);
 
   text(T("TIMER"), 470, 16, 3, 2, LIT_INK);
   text((String(T("SET ")) + mss(egg_set_s)).c_str(), 470, 50, 2, DIM_INK);
@@ -900,7 +902,7 @@ static void drawTimer()
 
   // progress
   int32_t total = max<int32_t>(1, egg_set_s * 1000);
-  int w = 604, fill = phase == Phase::Idle ? 0 : done ? w : constrain((int)(w * (1 - (float)eggLeftMs() / total)), 0, w);
+  int w = 604, fill = phase == Phase::Idle ? 0 : done ? w : std::clamp((int)(w * (1 - (float)eggLeftMs() / total)), 0, w);
   rect(20, 122, w, 4, GHOST);
   if (fill > 0) {
     rect(19, 121, fill + 2, 6, HOTH);
@@ -932,7 +934,7 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   alarm_on = prefs.getBool("al_on", false);
   alarm_h = prefs.getUChar("al_h", 7);
   alarm_m = prefs.getUChar("al_m", 30);
-  egg_set_s = constrain(prefs.getUShort("egg", 600), 0, 99 * 60);
+  egg_set_s = std::clamp<int>(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
   Radio_SetVolume(prefs.getUChar("volume", 30));
   int st = prefs.getUChar("st2", 6);
@@ -963,15 +965,15 @@ static bool ambient(Mode m)
          m == Mode::Sea || m == Mode::Wave || m == Mode::Lava;
 }
 
-static uint32_t last_touch_ms = 0, last_cycle_ms = 0;
+static int64_t last_touch_ms = 0, last_cycle_ms = 0;
 
 static void autoPage()
 {
   int minutes = SettingsUi_CycleMin();
   if (!minutes || ringing || !ambient(state.mode)) return;
   uint32_t per = minutes * 60000UL;
-  if (millis() - last_touch_ms < per || millis() - last_cycle_ms < per) return;
-  last_cycle_ms = millis();
+  if ((esp_timer_get_time() / 1000) - last_touch_ms < per || (esp_timer_get_time() / 1000) - last_cycle_ms < per) return;
+  last_cycle_ms = (esp_timer_get_time() / 1000);
   int idx = 0;
   for (int i = 0; i < PAGE_COUNT; i++) {
     if (PAGES[i].mode == state.mode) idx = i;
@@ -1047,7 +1049,7 @@ static void dimTick(const DateTime &now)
       if (board().dimLevel() >= 0) applyDim();
     }
   } else if (lowbatt_armed && state.batt_pct >= 0 && state.batt_pct < settings::lowBattPct() && state.batt_v >= 3.2f &&
-             millis() > 30000 && !ringing && !bannerOn() && board().displayOn() != 0) {
+             (esp_timer_get_time() / 1000) > 30000 && !ringing && !bannerOn() && board().displayOn() != 0) {
     lowbatt_armed = false;  // one question per battery session
     banner_prompt = true;
     showBanner(N_("LOW BATTERY: DIM SCREEN? TAP = YES"), LOW_BATT_PROMPT_MS);
@@ -1067,12 +1069,12 @@ void Gadget_Tick(const DateTime &now)
     startAlarm();
   }
   if (ringing) {
-    uint32_t t = millis() - ring_start_ms;
+    int64_t t = (esp_timer_get_time() / 1000) - ring_start_ms;
     if (t > ALARM_MAX_MS) {
       stopAlarm();
     } else if ((!radio_by_alarm || Radio_State() != RadioState::Playing) && t > ALARM_RADIO_GRACE_MS &&
-               millis() - ring_beep_ms > 2000) {
-      ring_beep_ms = millis();  // no stream: plain beeps
+               (esp_timer_get_time() / 1000) - ring_beep_ms > 2000) {
+      ring_beep_ms = (esp_timer_get_time() / 1000);  // no stream: plain beeps
       Radio_Beep(1046, 140, 3, 90);
     }
   }
@@ -1126,7 +1128,7 @@ void Gadget_Render(const DateTime &now)
     default: break;
   }
   // volume bar over the other pages while it changes (the radio page has it in its title line)
-  if (state.mode != Mode::Radio && volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS) {
+  if (state.mode != Mode::Radio && volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS) {
     rect(140, 62, 360, 46, BG);
     frame(140, 62, 360, 46, DIM);
     drawVolumeBar(158, 78);
@@ -1147,7 +1149,7 @@ uint32_t Gadget_FrameMs(Mode m)
 
 static uint32_t frameMsBase(Mode m)
 {
-  if (volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS + 100) return 100;
+  if (volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS + 100) return 100;
   switch (m) {
     case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
     case Mode::Radio: return 50;
@@ -1186,7 +1188,7 @@ static void changeVolume(int delta)
 {
   Radio_SetVolume(Radio_Volume() + delta);
   prefs.putUChar("volume", Radio_Volume());
-  volume_shown_ms = millis();
+  volume_shown_ms = (esp_timer_get_time() / 1000);
   if (!Radio_On()) Radio_Beep(880, 60);  // something to hear the new level by
   state.dirty = true;
 }
@@ -1215,7 +1217,7 @@ static void tapRadio(int x, int y)
     int n = settings::stationCount();
     int g = (x - 16) / 87;
     if (g >= settings::groupCount()) return;
-    int cur = constrain(Radio_Station(), 0, n - 1);
+    int cur = std::clamp(Radio_Station(), 0, n - 1);
     int pick = -1;
     if (settings::station(cur).group == g && Radio_On()) {  // same genre again: next station in it
       for (int i = 1; i <= n && pick < 0; i++) {
@@ -1237,7 +1239,7 @@ static void tapRadio(int x, int y)
 static void tapTimer(int x, int y)
 {
   if (y >= 130) {
-    int i = constrain((x - 16) / 122, 0, 4);
+    int i = std::clamp((x - 16) / 122, 0, 4);
     if (i == 4) {
       eggSet(0);
     } else {
@@ -1253,14 +1255,14 @@ bool Gadget_TouchDown(int x, int y)
 {
   if (state.mode != Mode::App || ringing || phase == Phase::Done || (banner_prompt && bannerOn())) return false;
   if (!Apps_TouchDown(x, y)) return false;
-  last_touch_ms = millis();
+  last_touch_ms = (esp_timer_get_time() / 1000);
   state.dirty = true;
   return true;
 }
 
 void Gadget_Gesture(Gesture g, int x, int y)
 {
-  last_touch_ms = millis();
+  last_touch_ms = (esp_timer_get_time() / 1000);
   if (banner_prompt && bannerOn() && g == Gesture::Tap) {  // yes to "dim the screen?"
     banner_prompt = false;
     banner_until_ms = 0;
@@ -1331,7 +1333,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Radio: tapRadio(x, y); break;
         case Mode::Weather:  // the next days for 12 s; a second tap goes back
-          forecast_until = forecast_until && (int32_t)(millis() - forecast_until) < 0 ? 0 : millis() + 12000;
+          forecast_until = forecast_until && (esp_timer_get_time() / 1000) - forecast_until < 0 ? 0 : (esp_timer_get_time() / 1000) + 12000;
           break;
         case Mode::Aquarium: Fishtank_Feed(x); break;
         case Mode::Snow: Snowglobe_Tap(x, y); break;
@@ -1397,21 +1399,21 @@ String Gadget_Command(const String &name, const String &arg)
     } else if (arg == "next") {
       Radio_Play((Radio_Station() + 1) % settings::stationCount());
     } else if (arg.length()) {
-      Radio_Play(constrain(arg.toInt(), 0, settings::stationCount() - 1));
+      Radio_Play(std::clamp<long>(arg.toInt(), 0, settings::stationCount() - 1));
     }
     prefs.putUChar("st2", Radio_Station());
   } else if (name == "vol") {
     if (arg.length()) {
       Radio_SetVolume(arg.toInt());
       prefs.putUChar("volume", Radio_Volume());
-      volume_shown_ms = millis();
+      volume_shown_ms = (esp_timer_get_time() / 1000);
     }
   } else if (name == "alarm") {
     if (arg == "on" || arg == "off") {
       alarm_on = arg == "on";
     } else if (arg.indexOf(':') > 0) {
-      alarm_h = constrain(arg.toInt(), 0, 23);
-      alarm_m = constrain(arg.substring(arg.indexOf(':') + 1).toInt(), 0, 59);
+      alarm_h = std::clamp<long>(arg.toInt(), 0, 23);
+      alarm_m = std::clamp<long>(arg.substring(arg.indexOf(':') + 1).toInt(), 0, 59);
       alarm_on = true;
     } else if (arg == "ring") {
       startAlarm();
@@ -1453,7 +1455,7 @@ String Gadget_Command(const String &name, const String &arg)
     state.mode = Mode::Radio;
   } else if (name == "sky") {
     // preview: Sky index (1 clear .. 9 storm), "n" after it for night; empty or -1 = the real sky
-    sky_force = arg.length() ? constrain(arg.toInt(), -1, 9) : -1;
+    sky_force = arg.length() ? std::clamp<long>(arg.toInt(), -1, 9) : -1;
     sky_night = arg.endsWith("n");
   } else if (name != "state") {
     return String();

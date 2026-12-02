@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Wave.h"
+#include <esp_heap_caps.h>
+#include <algorithm>
 #include "Motion.h"
 #include "Px.h"
 #include "Radio.h"
@@ -85,7 +87,7 @@ void Wave_Tap(int screen_x)
   depress(screen_x / COLW, 14, 16);
   for (int k = 0, n = 0; k < NF && n < 8; k++) {  // a little foam burst
     if (foam[k].r >= 2 && (esp_random() & 3) == 0) {
-      foam[k].x = constrain(screen_x + (frand() - 0.5f) * 40, 6.0f, 633.0f);
+      foam[k].x = std::clamp(screen_x + (frand() - 0.5f) * 40, 6.0f, 633.0f);
       foam[k].off = -1.0f;
       foam[k].vx = (frand() - 0.5f) * 1.4f;
       n++;
@@ -99,14 +101,14 @@ static void simStep(float gx, float gy)
   const int N = 8;
   const float dt = 1.0f / N, G = 340.0f / (0.75f * H0), FRICTION = 0.0035f, NU = 0.08f;
   gy = max(gy, 0.25f);
-  gx = constrain(gx, -0.2f * gy, 0.2f * gy);  // steeper than this would leave one side dry
+  gx = std::clamp(gx, -0.2f * gy, 0.2f * gy);  // steeper than this would leave one side dry
   for (int s = 0; s < N; s++) {
     for (int f = 1; f < NC; f++) {
       float slopeH = (hh[f] - hh[f - 1]) / COLW;
       float visc = (uu[f - 1] + uu[f + 1] - 2 * uu[f]) * NU;
       uu[f] += dt * (-G * gy * slopeH + G * gx) + visc;
       uu[f] *= 1 - FRICTION;
-      uu[f] = constrain(uu[f], -12.0f, 12.0f);
+      uu[f] = std::clamp(uu[f], -12.0f, 12.0f);
     }
     uu[0] = uu[NC] = 0;
     for (int f = 1; f < NC; f++) {
@@ -155,13 +157,13 @@ static void buildSurface()
     float d = dd[i0] + (dd[i1] - dd[i0]) * f;
     float v = vv[i0] + (vv[i1] - vv[i0]) * f;
     float y = eqAt(x) + d;
-    y = constrain(y, 12.0f, FH - 6.0f);
+    y = std::clamp(y, 12.0f, FH - 6.0f);
     sy[x] = y;
     int yi = (int)floorf(y);
     sI[x] = yi;
     sF[x] = (uint8_t)((y - yi) * 255.0f);
     float steep = fabsf(dd[i1] - dd[i0]);
-    thick[x] = (uint8_t)constrain(3.5f + fabsf(v) * 7.0f + steep * 1.1f, 3.5f, 11.0f);
+    thick[x] = (uint8_t)std::clamp(3.5f + fabsf(v) * 7.0f + steep * 1.1f, 3.5f, 11.0f);
   }
 }
 
@@ -216,7 +218,7 @@ static int hullTop(int x) { return x > 124 ? 20 : (x < 18 ? 21 : 22); }
 
 static void buildShip()
 {
-  ship = (Texel *)ps_malloc(sizeof(Texel) * SHW * SHH);
+  ship = (Texel *)heap_caps_malloc(sizeof(Texel) * SHW * SHH, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!ship) return;
   memset(ship, 0, sizeof(Texel) * SHW * SHH);
 
@@ -333,7 +335,7 @@ static void buildTables()
     while (k < 3 && d > stops[k + 1][0]) k++;
     int span = stops[k + 1][0] - stops[k][0];
     float t = span ? (float)(d - stops[k][0]) / span : 0;
-    t = constrain(t, 0.0f, 1.0f);
+    t = std::clamp(t, 0.0f, 1.0f);
     wR[d] = (uint8_t)(stops[k][1] + (stops[k + 1][1] - stops[k][1]) * t);
     wG[d] = (uint8_t)(stops[k][2] + (stops[k + 1][2] - stops[k][2]) * t);
     wB[d] = (uint8_t)(stops[k][3] + (stops[k + 1][3] - stops[k][3]) * t);
@@ -352,12 +354,12 @@ static void buildTables()
     float l = x, r = FW - 1 - x;
     float e = 24 * expf(-(l - 6) * (l - 6) / 3.0f) + 9 * expf(-(l - 14) * (l - 14) / 8.0f) + 6 * expf(-l / 30.0f) +
               24 * expf(-(r - 6) * (r - 6) / 3.0f) + 9 * expf(-(r - 14) * (r - 14) / 8.0f) + 6 * expf(-r / 30.0f);
-    eAdd[x] = (uint8_t)constrain(e, 0.0f, 60.0f);
+    eAdd[x] = (uint8_t)std::clamp(e, 0.0f, 60.0f);
   }
   for (int k = 0; k < (int)sizeof(glare); k++) {
     float g = 9 * expf(-(k - 150) * (k - 150) / 500.0f) + 5 * expf(-(k - 176) * (k - 176) / 36.0f) +
               7 * expf(-(k - 470) * (k - 470) / 700.0f) + 3 * expf(-(k - 500) * (k - 500) / 30.0f);
-    glare[k] = (uint8_t)constrain(g, 0.0f, 40.0f);
+    glare[k] = (uint8_t)std::clamp(g, 0.0f, 40.0f);
   }
   uint32_t h = 12345;
   for (int i = 0; i < 256; i++) {
@@ -510,7 +512,7 @@ static void drawReal(const char *corner_text)
   // rising bubbles inside the liquid
   for (int i = 0; i < NB; i++) {
     const Bub &b = bubs[i];
-    int xi = constrain((int)b.x, 0, FW - 1);
+    int xi = std::clamp((int)b.x, 0, FW - 1);
     if (b.y < sy[xi] + 3) continue;
     bubble(b.x, b.y, b.r, 120, 22, 170, 215, 255);
   }
@@ -519,7 +521,7 @@ static void drawReal(const char *corner_text)
   // foam bubbles over everything at the surface
   for (int i = 0; i < NF; i++) {
     const Foam &f = foam[i];
-    int xi = constrain((int)f.x, 0, FW - 1);
+    int xi = std::clamp((int)f.x, 0, FW - 1);
     bubble(f.x, sy[xi] + f.off, f.r, 215, 80, 222, 240, 255);
   }
   // glassy box edges on top of everything
@@ -584,7 +586,7 @@ static void drawPixels(const char *corner_text)
   }
   for (int i = 0; i < NB; i++) {
     const Bub &b = bubs[i];
-    int xi = constrain((int)b.x, 0, FW - 1);
+    int xi = std::clamp((int)b.x, 0, FW - 1);
     if (b.y < sy[xi] + 5) continue;
     set((int)(b.x * 0.5f), (int)(b.y * 0.5f), W5);
     if (b.r >= 3) set((int)(b.x * 0.5f) + 1, (int)(b.y * 0.5f), W4);
@@ -610,7 +612,7 @@ static void drawPixels(const char *corner_text)
   // foam dots on top
   for (int i = 0; i < NF; i++) {
     const Foam &f = foam[i];
-    int xi = constrain((int)f.x, 0, FW - 1);
+    int xi = std::clamp((int)f.x, 0, FW - 1);
     int px_ = (int)(f.x * 0.5f), py_ = (int)((sy[xi] + f.off) * 0.5f);
     if (f.r >= 2) set(px_, py_, W5);
   }
@@ -689,7 +691,7 @@ uint16_t waterCell(int m, int cx, int cy, int d, int th, int shaftA)
     int band = v >> 5, fr = v & 31;
     if (fr >= 22 || (fr >= 11 && chk)) band++;
     if (shaftA > 18 && d > 3 && d < 50 && chk) band--;
-    band = constrain(band, 0, 3);
+    band = std::clamp(band, 0, 3);
     static const uint16_t BAND[3] = { C_CYAN, C_LBLUE, C_BLUE };
     return band < 3 ? BAND[band] : (chk ? C_BLUE : C_BLACK);
   }
@@ -745,7 +747,7 @@ void drawMachineParticles(int m, bool foamPass)
     for (int i = 0; i < NF; i++) {
       const Foam &f = foam[i];
       if (f.r < 2 && m != M_AMIGA) continue;
-      int xi = constrain((int)f.x, 0, FW - 1);
+      int xi = std::clamp((int)f.x, 0, FW - 1);
       cellFill((int)f.x / lk.gw * lk.gw, (int)(sy[xi] + f.off) / lk.gh * lk.gh, lk.gw, lk.gh,
                m == M_AMIGA ? (f.r >= 2 ? AM_FOAM0 : AM_FOAM1) : (m == M_C64 ? WHITE : A_WHITE));
     }
@@ -753,7 +755,7 @@ void drawMachineParticles(int m, bool foamPass)
   }
   for (int i = 0; i < NB; i++) {
     const Bub &b = bubs[i];
-    int xi = constrain((int)b.x, 0, FW - 1);
+    int xi = std::clamp((int)b.x, 0, FW - 1);
     if (b.y < sy[xi] + 5 || (m == M_ATARI && b.r < 2)) continue;
     uint16_t col = m == M_AMIGA ? AM_FOAM2 : (m == M_C64 ? (b.r >= 2 ? WHITE : C_CYAN) : A_WHITE);
     int gx = (int)b.x / lk.gw * lk.gw, gy = (int)b.y / lk.gh * lk.gh;
@@ -822,14 +824,14 @@ static void updateShip()
   ty /= 7;
   ship_y += (ty - ship_y) * 0.3f;
   float ta = atan2f(surf(ship_x + 120) - surf(ship_x - 120), 240.0f);
-  ship_ang += (constrain(ta, -0.35f, 0.35f) - ship_ang) * 0.25f;
+  ship_ang += (std::clamp(ta, -0.35f, 0.35f) - ship_ang) * 0.25f;
 }
 
 static void updateParticles()
 {
   for (int i = 0; i < NF; i++) {
     Foam &f = foam[i];
-    int xi = constrain((int)f.x, 2, FW - 3);
+    int xi = std::clamp((int)f.x, 2, FW - 3);
     float sl = (sy[xi + 2] - sy[xi - 2]) * 0.25f;
     f.x += f.vx + sl * 0.5f;
     if (f.x < 5) {
@@ -841,7 +843,7 @@ static void updateParticles()
       f.vx = -fabsf(f.vx);
     }
     f.off += (frand() - 0.5f) * 0.25f;
-    f.off = constrain(f.off, -1.5f, 3.0f + thick[xi] * 0.8f);
+    f.off = std::clamp(f.off, -1.5f, 3.0f + thick[xi] * 0.8f);
     f.vx *= 0.99f;
     if ((esp_random() & 511) == 0) {
       f.x = frand() * (FW - 12) + 6;
@@ -853,7 +855,7 @@ static void updateParticles()
     b.y -= b.vy;
     b.ph += 0.15f;
     b.x += sinf(b.ph) * 0.3f;
-    int xi = constrain((int)b.x, 0, FW - 1);
+    int xi = std::clamp((int)b.x, 0, FW - 1);
     if (b.y < sy[xi] + 3) {
       b.x = frand() * (FW - 40) + 20;
       b.y = FH - 4 - frand() * 20;
@@ -967,7 +969,7 @@ static void extrasDraw()
     float u = (x - whale_x) / HW;
     float h = HH * sqrtf(max(0.0f, 1 - u * u)) * (1 + 0.15f * u * whale_dir);
     if (fabsf(u + 0.45f * whale_dir) < 0.08f) h += 8 * hf * (1 - fabsf(u + 0.45f * whale_dir) / 0.08f);  // the dorsal fin
-    int ix = constrain(x, 0, FW - 1), top = (int)(sy[ix] - h), n = (int)h + 1;
+    int ix = std::clamp(x, 0, FW - 1), top = (int)(sy[ix] - h), n = (int)h + 1;
     if (n < 2) continue;
     vfd::rect(x, top, 1, n, body);
     vfd::rect(x, top, 1, 3, back);
@@ -975,9 +977,9 @@ static void extrasDraw()
     if (x == blow_x) blow_y = top;
   }
   int ex = (int)(whale_x + 0.72f * whale_dir * HW);
-  vfd::rect(ex, (int)(sy[constrain(ex, 0, FW - 1)] - HH * 0.6f), 2, 2, eye);
-  vfd::rect((int)(whale_x - HW) - 2, (int)sy[constrain((int)(whale_x - HW), 0, FW - 1)] - 1, 5, 2, foam);
-  vfd::rect((int)(whale_x + HW) - 2, (int)sy[constrain((int)(whale_x + HW), 0, FW - 1)] - 1, 5, 2, foam);
+  vfd::rect(ex, (int)(sy[std::clamp(ex, 0, FW - 1)] - HH * 0.6f), 2, 2, eye);
+  vfd::rect((int)(whale_x - HW) - 2, (int)sy[std::clamp((int)(whale_x - HW), 0, FW - 1)] - 1, 5, 2, foam);
+  vfd::rect((int)(whale_x + HW) - 2, (int)sy[std::clamp((int)(whale_x + HW), 0, FW - 1)] - 1, 5, 2, foam);
   if (whale_t > 20 && whale_t < 85 && blow_y) {  // the spout: drops up and back down in a fan
     int n = whale_t < 40 ? (whale_t - 20) * 14 / 20 : whale_t > 70 ? (85 - whale_t) * 14 / 15 : 14;
     for (int i = 0; i < n; i++) {

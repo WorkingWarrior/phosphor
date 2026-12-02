@@ -1,5 +1,6 @@
 #ifdef BOARD_TOUCH349
 #include "TimerFaces.h"
+#include <algorithm>
 #include "ClockFaces.h"
 #include "MachineDigits.h"
 #include "Theme.h"
@@ -36,7 +37,7 @@ bool TimerFaces_Draw(const TimerFace &f)
   if (!f.done || f.visible)
     MachineReading(f.state,470,84,170,f.done ? hot : f.running ? bright : dim,true,!atari);
   rect(20,122,604,4,c64 ? rgb(51,51,51) : amiga ? rgb(34,34,51) : rgb(64,64,64));
-  if (f.progress) rect(20,122,constrain(f.progress,0,604),4,bright);
+  if (f.progress) rect(20,122,std::clamp(f.progress,0,604),4,bright);
   rect(theme::def().border_w,132,W-2*theme::def().border_w,40,0);
   for (int i=0;i<5;i++) {
     int x=16+i*122;

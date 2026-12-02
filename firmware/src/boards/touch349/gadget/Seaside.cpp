@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Seaside.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include <time.h>
 #include "Motion.h"
 #include "Px.h"
@@ -13,7 +15,7 @@ static constexpr int HORIZON = 38, SHORE = 64;
 static constexpr int MOON_X = 130;  // moon and its reflection, clear of the palm
 static uint32_t frame_no = 0;
 static float big_wave = 0, boat_x = 60;
-static uint32_t gull_t0 = 0;
+static int64_t gull_t0 = 0;
 
 static float frand01() { return (esp_random() & 0xffff) / 65535.0f; }
 static uint32_t hash32(uint32_t v)
@@ -61,7 +63,7 @@ static void lightning()
 {
   flash_t = 9;
   bolt_x[0] = 30 + esp_random() % 260;
-  for (int i = 1; i < 20; i++) bolt_x[i] = constrain(bolt_x[i - 1] + (int)(esp_random() % 9) - 4, 2, W - 3);
+  for (int i = 1; i < 20; i++) bolt_x[i] = std::clamp(bolt_x[i - 1] + (int)(esp_random() % 9) - 4, 2, W - 3);
 }
 
 void Seaside_Hold()
@@ -84,8 +86,8 @@ void Seaside_Tap(int sx, int sy)
     }
     if (retro || lightNow() == Light::Night) {  // a shooting star from where you tapped (the painted sky is always night)
       star_t = 0;
-      star_x = constrain(sx / 2, 6, W - 6);
-      star_y = constrain(sy / 2, 2, hor - 12);
+      star_x = std::clamp(sx / 2, 6, W - 6);
+      star_y = std::clamp(sy / 2, 2, hor - 12);
       star_dx = (star_x < W / 2 ? 1 : -1) * (2.0f + frand01() * 0.8f);
       star_dy = 0.7f + frand01() * 0.5f;
       return;
@@ -323,7 +325,7 @@ static void boat(Light l)
   }
   float gx = 0, gy = 1, gz = 0;
   if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
-  float target = -constrain(gx, -0.7f, 0.7f) * 0.6f + sinf(frame_no * 0.08f) * (storm ? 0.2f : 0.03f);
+  float target = -std::clamp(gx, -0.7f, 0.7f) * 0.6f + sinf(frame_no * 0.08f) * (storm ? 0.2f : 0.03f);
   roll_v += (target - roll) * 0.1f - roll_v * 0.07f;
   roll += roll_v;
   int bx = (int)boat_x, by = (retro ? r_boat_y : HORIZON + 4) + (int)(sinf(frame_no * 0.08f) * (storm ? 2.4f : 0.8f));
@@ -338,9 +340,9 @@ static void boat(Light l)
 
 static void gulls()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (now - gull_t0 > 24000) gull_t0 = now;
-  float p = (now - gull_t0) / 24000.0f;
+  float p = (float)(now - gull_t0) / 24000.0f;
   for (int g = 0; g < 2; g++) {
     int x = (int)(-20 + p * (W + 40)) - g * 14, y = 16 + g * 5 + (int)(sinf(p * 20 + g) * 2);
     bool up = ((frame_no / 4) + g) % 2;

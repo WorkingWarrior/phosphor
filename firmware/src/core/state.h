@@ -15,7 +15,7 @@ struct DeviceState {
   String name;                    // hostname and mDNS name, e.g. phosphor-1a2b
   String message;
   String message_title;
-  uint32_t mode_until_ms = 0;     // 0 = message/image stays until KEY
+  int64_t mode_until_ms = 0;     // 0 = message/image stays until KEY
   uint8_t *image = nullptr;       // pushed image, board().frameBytes() in PSRAM
   bool dirty = true;              // full redraw requested
   bool inverted = false;          // light-on-dark theme (KEY double tap), kept in NVS

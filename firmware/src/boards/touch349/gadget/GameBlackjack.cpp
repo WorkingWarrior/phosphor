@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameBlackjack.h"
+#include <esp_timer.h>
 #include <esp_random.h>
 #include "../../../core/Board.h"
 #include "../../../core/state.h"
@@ -54,7 +55,7 @@ constexpr uint32_t OVER_MS = 2200;              // the last hand's result shows 
 
 struct Hand {
   int c[MAX_CARDS];
-  uint32_t born[MAX_CARDS];  // millis() at which the card starts sliding in
+  int64_t born[MAX_CARDS];  // time (ms since boot) at which the card starts sliding in
   int n = 0;
 };
 
@@ -64,7 +65,7 @@ int deck[52];
 int deck_pos = 52;  // all used: the first deal shuffles
 Hand pl, dl;
 bool hole_up = false;  // the dealer's second card is face up
-uint32_t phase_ms = 0, lock_until = 0, last_input_ms = 0, dealer_next_ms = 0, result_ms = 0;
+int64_t phase_ms = 0, lock_until = 0, last_input_ms = 0, dealer_next_ms = 0, result_ms = 0;
 
 // the match
 int8_t res[HANDS];  // per hand: 1 you won, -1 the dealer won, 0 push
@@ -72,21 +73,21 @@ int hands_done = 0, p_wins = 0, d_wins = 0;
 
 // input
 bool touching = false;
-uint32_t last_down_ms = 0, last_up_ms = 0;
+int64_t last_down_ms = 0, last_up_ms = 0;
 constexpr uint32_t KNOCK_PAIR_MS = 450;   // the second knock of a pair lands within this of the first
 constexpr uint32_t KNOCK_TOUCH_MS = 140;  // the touch driver reports a finger up to ~140 ms after the knock it makes
-uint32_t knock_t[2] = { 0, 0 };           // the knocks heard so far: one, or a pair
+int64_t knock_t[2] = { 0, 0 };           // the knocks heard so far: one, or a pair
 int knock_n = 0;
 
 // the dealer
 char bubble[96] = "";
-uint32_t bubble_until = 0, blink_at = 0, nudge_ms = 0;
+int64_t bubble_until = 0, blink_at = 0, nudge_ms = 0;
 int8_t react = -1;  // the pose held while the bubble shows, -1 = just talk
 int last_line[EV_COUNT];
 
 // win jingle: Radio_Beep plays one tone at a time, so the notes are fed from tick
 int jingle_hz[8], jingle_ms[8], jingle_n = 0, jingle_i = 0;
-uint32_t jingle_next = 0;
+int64_t jingle_next = 0;
 
 void newMatch()
 {
@@ -137,7 +138,7 @@ int total(const Hand &h, int n, bool *soft = nullptr)
 
 bool natural(const Hand &h) { return h.n == 2 && total(h, 2) == 21; }
 
-void addCard(Hand &h, uint32_t when)
+void addCard(Hand &h, int64_t when)
 {
   if (h.n >= MAX_CARDS) return;
   if (deck_pos >= 52) shuffle();
@@ -202,22 +203,22 @@ void say(Ev e)
   if (t.n > 1 && i == last_line[e]) i = (i + 1) % t.n;
   last_line[e] = i;
   strlcpy(bubble, T(t.l[i].en), sizeof(bubble));
-  bubble_until = millis() + BUBBLE_MS;
+  bubble_until = (esp_timer_get_time() / 1000) + BUBBLE_MS;
   react = t.pose;
-  nudge_ms = millis();
+  nudge_ms = (esp_timer_get_time() / 1000);
 }
 
-bool bubbleOn(uint32_t now) { return bubble[0] && (int32_t)(bubble_until - now) > 0; }
+bool bubbleOn(int64_t now) { return bubble[0] && (bubble_until - now) > 0; }
 
-Pose poseNow(uint32_t now)
+Pose poseNow(int64_t now)
 {
   if (bubbleOn(now)) {
     if (react >= 0) return (Pose)react;
     return (now / 150) % 2 ? P_IDLE : P_TALK;
   }
   if (ph == Ph::Over && p_wins != d_wins) return p_wins > d_wins ? P_SAD : P_SMUG;  // the match result stays on his face
-  if ((int32_t)(now - blink_at) >= 0) {
-    if ((int32_t)(now - blink_at) < 150) return P_BLINK;
+  if ((now - blink_at) >= 0) {
+    if ((now - blink_at) < 150) return P_BLINK;
     blink_at = now + 3000 + esp_random() % 2000;
   }
   return P_IDLE;
@@ -228,12 +229,12 @@ Pose poseNow(uint32_t now)
 // ---------------------------------------------------------------------------------------------------------------------
 
 // The speaker shakes the case: knocks are ignored while a beep plays and just after it.
-uint32_t beep_quiet_until = 0;
+int64_t beep_quiet_until = 0;
 
 void beep(int hz, int ms)
 {
   Radio_Beep(hz, ms);
-  beep_quiet_until = millis() + ms + 250;
+  beep_quiet_until = (esp_timer_get_time() / 1000) + ms + 250;
 }
 
 void startJingle(bool big)
@@ -245,7 +246,7 @@ void startJingle(bool big)
     jingle_ms[i] = big ? 80 : 100;
   }
   jingle_i = 0;
-  jingle_next = millis();
+  jingle_next = (esp_timer_get_time() / 1000);
 }
 
 // The hand is over: score it, the dealer reacts.
@@ -267,8 +268,8 @@ void settle()
   if (r > 0) p_wins++;
   else if (r < 0) d_wins++;
   ph = Ph::Result;
-  result_ms = millis();
-  lock_until = millis() + 350;
+  result_ms = (esp_timer_get_time() / 1000);
+  lock_until = (esp_timer_get_time() / 1000) + 350;
   switch (out) {
     case Out::Blackjack: say(EV_PBJ); startJingle(true); break;
     case Out::DealerBust: say(EV_DBUST); startJingle(false); break;
@@ -284,8 +285,8 @@ void settle()
 void endMatch()
 {
   ph = Ph::Over;
-  result_ms = millis();
-  lock_until = millis() + 600;
+  result_ms = (esp_timer_get_time() / 1000);
+  lock_until = (esp_timer_get_time() / 1000) + 600;
   jingle_n = 0;
   if (p_wins > d_wins) {
     say(EV_MWIN);
@@ -297,22 +298,22 @@ void endMatch()
     say(EV_MDRAW);
     beep(440, 120);
   }
-  bubble_until = millis() + 3000;
+  bubble_until = (esp_timer_get_time() / 1000) + 3000;
 }
 
 // The player is done (stand, 21): the dealer turns the hole card and draws.
 void dealerTurn()
 {
   ph = Ph::Dealer;
-  phase_ms = millis();
+  phase_ms = (esp_timer_get_time() / 1000);
   hole_up = false;
-  dealer_next_ms = millis() + 450;  // a beat before the hole card turns
+  dealer_next_ms = (esp_timer_get_time() / 1000) + 450;  // a beat before the hole card turns
   lock_until = dealer_next_ms;
 }
 
 void deal()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   bool shuffled = false;
   if (52 - deck_pos < 15) {
     shuffle();
@@ -335,7 +336,7 @@ void deal()
 
 void hit()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   addCard(pl, now);
   beep(520, 18);
   int t = total(pl, pl.n);
@@ -366,8 +367,8 @@ void stand()
 // start a new match.
 void dealAction()
 {
-  uint32_t now = millis();
-  if ((int32_t)(now - lock_until) < 0) return;
+  int64_t now = (esp_timer_get_time() / 1000);
+  if ((now - lock_until) < 0) return;
   if (ph == Ph::Over) {
     newMatch();
     deal();
@@ -382,8 +383,8 @@ void dealAction()
 // Knocks: on your turn one = stand, two = hit; between hands any knock deals.
 void knockAction(int n)
 {
-  uint32_t now = millis();
-  if ((int32_t)(now - lock_until) < 0) return;
+  int64_t now = (esp_timer_get_time() / 1000);
+  if ((now - lock_until) < 0) return;
   last_input_ms = now;
   if (ph == Ph::Player) {
     if (n >= 2) hit();
@@ -467,13 +468,13 @@ void drawFace(int c, int x, int y, const Pal &p)
 }
 
 // A card of a hand: slides in from the shoe at the top right.
-void drawCard(const Hand &h, int i, int tx, int ty, bool down, const Pal &p, uint32_t now)
+void drawCard(const Hand &h, int i, int tx, int ty, bool down, const Pal &p, int64_t now)
 {
-  int32_t age = (int32_t)(now - h.born[i]);
+  int64_t age = now - h.born[i];
   if (age < 0) return;
   int x = tx, y = ty;
   if (age < (int32_t)SLIDE_MS) {
-    float t = age / (float)SLIDE_MS, e = 1 - (1 - t) * (1 - t);
+    float t = (float)age / (float)SLIDE_MS, e = 1 - (1 - t) * (1 - t);
     x = tx + (int)((540 - tx) * (1 - e));
     y = ty + (int)((-80 - ty) * (1 - e));
   }
@@ -486,7 +487,7 @@ void drawCard(const Hand &h, int i, int tx, int ty, bool down, const Pal &p, uin
   frame(x, y, CW, CH, p.edge);
 }
 
-void drawHand(const Hand &h, int y, bool hole_down, const Pal &p, uint32_t now)
+void drawHand(const Hand &h, int y, bool hole_down, const Pal &p, int64_t now)
 {
   if (!h.n) return;
   int step = h.n > 1 ? min(CW + 6, (HAND_W - CW) / (h.n - 1)) : 0;
@@ -494,11 +495,11 @@ void drawHand(const Hand &h, int y, bool hole_down, const Pal &p, uint32_t now)
 }
 
 // Total of a hand: "17", soft "7/17", dealer with the hole card down: only the up card.
-void drawTotal(const Hand &h, int y, int shown, uint32_t now)
+void drawTotal(const Hand &h, int y, int shown, int64_t now)
 {
   int n = 0;
   for (int i = 0; i < h.n && i < shown; i++) {
-    if ((int32_t)(now - h.born[i]) >= (int32_t)SLIDE_MS / 2) n = i + 1;
+    if ((now - h.born[i]) >= (int32_t)SLIDE_MS / 2) n = i + 1;
   }
   if (!n) return;
   bool soft;
@@ -620,7 +621,7 @@ void drawWall(const Pal &p)
 const char *const POSE_NAMES[POSES] = { "idle", "blink", "talk", "smug", "sad", "shock" };
 
 // A stand-in until the sprites are in the asset pack: the same six poses from discs and rectangles.
-void drawPlaceholder(Pose ps, uint32_t now, const Pal &p)
+void drawPlaceholder(Pose ps, int64_t now, const Pal &p)
 {
   uint16_t line = theme::current() == theme::VFD ? LIT : px::rgb(24, 20, 40);
   uint16_t white = theme::current() == theme::VFD ? LIT : 0xFFFF;
@@ -675,7 +676,7 @@ const char *themeKey()
   }
 }
 
-void drawDealer(uint32_t now, const Pal &p)
+void drawDealer(int64_t now, const Pal &p)
 {
   Pose ps = poseNow(now);
   char name[24];
@@ -803,14 +804,14 @@ void drawPips()
   }
 }
 
-void drawSide(uint32_t now)
+void drawSide(int64_t now)
 {
   drawScore(SIDE_X + 6, 6, SIDE_W - 12, 4);
   const char *you = T("YOU"), *him = T("HOUSE");
   text(you, SIDE_X + 6, 37, 1, DIM_INK);
   text(him, SIDE_X + SIDE_W - 6 - textWidth(him, 1), 37, 1, DIM_INK);
   drawPips();
-  bool unlocked = (int32_t)(now - lock_until) >= 0;
+  bool unlocked = (now - lock_until) >= 0;
   int big = H - 4 - BTN_Y0;
   if (ph == Ph::Start || ph == Ph::Result || ph == Ph::Over) {
     const char *label = ph == Ph::Over ? T("AGAIN") : (hands_done >= HANDS ? T("RESULT") : T("DEAL"));
@@ -837,10 +838,10 @@ void drawStartScreen()
 }
 
 // After the tenth hand: who took the match, and the score.
-void drawOverScreen(uint32_t now)
+void drawOverScreen(int64_t now)
 {
   const char *r = p_wins > d_wins ? T("YOU WIN") : (p_wins < d_wins ? T("HOUSE WINS") : T("DRAW"));
-  bool flash = p_wins > d_wins && (int32_t)(now - result_ms) < 2400 && ((now - result_ms) / 200) % 2;
+  bool flash = p_wins > d_wins && (now - result_ms) < 2400 && ((now - result_ms) / 200) % 2;
   feltText(r, 112, 4, p_wins > d_wins ? (flash ? HOT_INK : LIT_INK) : (p_wins < d_wins ? HOT_INK : LIT_INK));
   int x0 = DLR_W + 2, w = SIDE_X - 6 - x0;
   drawScore(x0 + w / 2 - 90, 30, 180, 9);
@@ -848,7 +849,7 @@ void drawOverScreen(uint32_t now)
 
 void blackjackDraw(const DateTime &)
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   Pal p = pal();
   clear();
   drawWall(p);
@@ -867,7 +868,7 @@ void blackjackDraw(const DateTime &)
     if (ph == Ph::Result) {
       const char *r = resultText();
       bool won = res[hands_done - 1] > 0;
-      bool flash = won && (int32_t)(now - result_ms) < 1600 && ((now - result_ms) / 200) % 2;
+      bool flash = won && (now - result_ms) < 1600 && ((now - result_ms) / 200) % 2;
       int w = textWidth(r, 2);
       text(r, HAND_X + (HAND_W - w) / 2, ROW_D + CH + 2, 2, won ? (flash ? LIT_INK : HOT_INK) : LIT_INK);
     }
@@ -889,7 +890,7 @@ void blackjackDraw(const DateTime &)
 
 void blackjackEnter()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   for (int i = 0; i < EV_COUNT; i++) last_line[i] = -1;
   if (ph == Ph::Deal || ph == Ph::Player || ph == Ph::Dealer) {
     // back in the middle of a hand: the cards stay on the table, the dealer carries on
@@ -928,7 +929,7 @@ bool blackjackGesture(Gesture g, int x, int y)
   if (g == Gesture::LongPress) return true;
   // Tap, and an up/down swipe too: a sloppy tap. (Left/right swipes are the framework's: back to the Play menu.)
   if (g != Gesture::Tap && g != Gesture::SwipeUp && g != Gesture::SwipeDown) return false;
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   last_input_ms = now;
   nudge_ms = now;
   state.dirty = true;
@@ -938,7 +939,7 @@ bool blackjackGesture(Gesture g, int x, int y)
   }
   if (x < SIDE_X - 6) return true;
   if (y < BTN_Y0 - 2) return true;
-  if ((int32_t)(now - lock_until) < 0) return true;
+  if ((now - lock_until) < 0) return true;
   if (ph == Ph::Start || ph == Ph::Result || ph == Ph::Over) {
     dealAction();
   } else if (ph == Ph::Player) {
@@ -952,32 +953,32 @@ void blackjackTouch(bool down, int, int)
 {
   touching = down;
   if (down) {
-    last_down_ms = millis();
+    last_down_ms = (esp_timer_get_time() / 1000);
     knock_n = 0;  // a finger on the glass settles it: no knock action after a tap
   } else {
-    last_up_ms = millis();
+    last_up_ms = (esp_timer_get_time() / 1000);
   }
 }
 
 // Is the touch driver's last edge within 250 ms of t?
-bool touchNear(uint32_t t)
+bool touchNear(int64_t t)
 {
-  int32_t d = (int32_t)(last_down_ms - t), u = (int32_t)(last_up_ms - t);
+  int64_t d = last_down_ms - t, u = last_up_ms - t;
   return touching || (d > -250 && d < 250) || (u > -250 && u < 250);
 }
 
 void blackjackTick()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   // Knocks. One that comes while a beep shakes the case, while the cards are moving or between hands' phases is dropped
   // (a double knock on the betting screen deals once; its second knock lands in the deal and is gone). A knock lands
   // slightly before the touch driver reports the finger (30 ms polling): a knock is acted on KNOCK_TOUCH_MS late at the
   // earliest, so touchNear() can tell a real knock from a finger landing on the glass.
   if (Motion_TakeKnock()) {
-    bool listen = (int32_t)(now - beep_quiet_until) > 0 && (int32_t)(now - lock_until) >= 0 &&
+    bool listen = (now - beep_quiet_until) > 0 && (now - lock_until) >= 0 &&
                   (ph == Ph::Player || ph == Ph::Start || ph == Ph::Result || ph == Ph::Over);
     if (listen) {
-      if (knock_n == 1 && (int32_t)(now - knock_t[0]) <= (int32_t)KNOCK_PAIR_MS) {
+      if (knock_n == 1 && (now - knock_t[0]) <= (int32_t)KNOCK_PAIR_MS) {
         knock_t[1] = now;
         knock_n = 2;
       } else if (knock_n == 0) {
@@ -988,7 +989,7 @@ void blackjackTick()
     }
   }
   if (knock_n) {
-    uint32_t since0 = now - knock_t[0], last = knock_t[knock_n - 1];
+    int64_t since0 = now - knock_t[0], last = knock_t[knock_n - 1];
     bool finger = touchNear(knock_t[0]) || (knock_n == 2 && touchNear(knock_t[1]));
     int n = 0;
     if (ph != Ph::Player) n = since0 >= KNOCK_TOUCH_MS ? 1 : 0;            // betting / result: deal now
@@ -1001,7 +1002,7 @@ void blackjackTick()
     }
   }
 
-  if (ph == Ph::Deal && (int32_t)(now - phase_ms) >= 0) {
+  if (ph == Ph::Deal && (now - phase_ms) >= 0) {
     // the deal is down: a blackjack ends the hand at once, otherwise it is your turn
     if (natural(pl) || natural(dl)) {
       settle();
@@ -1010,11 +1011,11 @@ void blackjackTick()
     }
     state.dirty = true;
   }
-  if (ph == Ph::Dealer && (int32_t)(now - phase_ms) >= 0) {
+  if (ph == Ph::Dealer && (now - phase_ms) >= 0) {
     if (total(pl, pl.n) > 21) {  // the player busted: no draw, show it
       settle();
       state.dirty = true;
-    } else if (dealer_next_ms && (int32_t)(now - dealer_next_ms) >= 0) {
+    } else if (dealer_next_ms && (now - dealer_next_ms) >= 0) {
       if (!hole_up) {  // turn the hole card
         hole_up = true;
         beep(440, 18);
@@ -1030,16 +1031,16 @@ void blackjackTick()
       state.dirty = true;
     }
   }
-  if (ph == Ph::Result && hands_done >= HANDS && (int32_t)(now - result_ms) > (int32_t)OVER_MS) {  // the match is over
+  if (ph == Ph::Result && hands_done >= HANDS && (now - result_ms) > (int32_t)OVER_MS) {  // the match is over
     endMatch();
     state.dirty = true;
   }
   // the dealer gets bored
-  if ((ph == Ph::Start || ph == Ph::Player || (ph == Ph::Result && hands_done < HANDS)) && (int32_t)(now - last_input_ms) > 20000 && (int32_t)(now - nudge_ms) > 20000 && !bubbleOn(now)) {
+  if ((ph == Ph::Start || ph == Ph::Player || (ph == Ph::Result && hands_done < HANDS)) && (now - last_input_ms) > 20000 && (now - nudge_ms) > 20000 && !bubbleOn(now)) {
     say(EV_IDLE);
     state.dirty = true;
   }
-  if (jingle_n && jingle_i < jingle_n && (int32_t)(now - jingle_next) >= 0) {
+  if (jingle_n && jingle_i < jingle_n && (now - jingle_next) >= 0) {
     beep(jingle_hz[jingle_i], jingle_ms[jingle_i]);
     jingle_next = now + jingle_ms[jingle_i] + 35;
     jingle_i++;
@@ -1048,10 +1049,10 @@ void blackjackTick()
 
 uint32_t blackjackFrameMs()
 {
-  uint32_t now = millis();
-  bool anim = ph == Ph::Deal || ph == Ph::Dealer || bubbleOn(now) || ((ph == Ph::Result || ph == Ph::Over) && (int32_t)(now - result_ms) < 2500);
-  for (int i = 0; i < pl.n && !anim; i++) anim = (int32_t)(now - pl.born[i]) < (int32_t)SLIDE_MS + 50;
-  for (int i = 0; i < dl.n && !anim; i++) anim = (int32_t)(now - dl.born[i]) < (int32_t)SLIDE_MS + 50;
+  int64_t now = (esp_timer_get_time() / 1000);
+  bool anim = ph == Ph::Deal || ph == Ph::Dealer || bubbleOn(now) || ((ph == Ph::Result || ph == Ph::Over) && (now - result_ms) < 2500);
+  for (int i = 0; i < pl.n && !anim; i++) anim = (now - pl.born[i]) < (int32_t)SLIDE_MS + 50;
+  for (int i = 0; i < dl.n && !anim; i++) anim = (now - dl.born[i]) < (int32_t)SLIDE_MS + 50;
   return anim ? 40 : 70;  // 70: still fine enough for the 150 ms blink
 }
 

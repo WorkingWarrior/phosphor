@@ -16,7 +16,7 @@ struct WeatherDay {
 
 struct WeatherNow {
   bool valid = false;
-  uint32_t fetched_ms = 0;
+  int64_t fetched_ms = 0;
   int temp = 0;
   int humidity = 0;
   int wind = 0;  // km/h

@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "SettingsUi.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "../../../core/HttpGet.h"
 #include "../../../core/Prefs.h"
 #include "../../../core/Wifi.h"
@@ -124,12 +126,12 @@ static int cycle_min = -1;  // -1 = not read yet
 static int xmas = -1;       // holidays: 0 = by the date, 1 = always, 2 = never; -1 = not read yet
 
 static int city_idx = -1;          // city picked from the list, -1 = the saved one
-static uint32_t wifi_confirm_until = 0;  // "hold again to forget Wi-Fi" is waiting for the second hold until then
-static uint32_t city_save_at = 0;  // when to save it (stepping stopped), 0 = nothing pending
+static int64_t wifi_confirm_until = 0;  // "hold again to forget Wi-Fi" is waiting for the second hold until then
+static int64_t city_save_at = 0;  // when to save it (stepping stopped), 0 = nothing pending
 
 enum class Look : uint8_t { Idle, Running, Found, Failed };
 static volatile Look look = Look::Idle;
-static uint32_t look_done_ms = 0;
+static int64_t look_done_ms = 0;
 static bool look_saved = false;
 static String look_city;
 static float look_lat = 0, look_lon = 0;
@@ -162,7 +164,7 @@ static int xmasMode()
 
 void SettingsUi_SetHolidays(int mode)
 {
-  xmas = constrain(mode, 0, 2);
+  xmas = std::clamp(mode, 0, 2);
   openPrefs();
   prefs.putUChar("xmas", xmas);
 }
@@ -219,7 +221,7 @@ static void lookupTask(void *)
          jsonNumber(b, "lon", look_lon);
   }
   look_saved = false;
-  look_done_ms = millis();
+  look_done_ms = (esp_timer_get_time() / 1000);
   look = ok ? Look::Found : Look::Failed;
   state.dirty = true;
   vTaskDelete(nullptr);
@@ -230,7 +232,7 @@ static void startLookup()
   if (look == Look::Running) return;
   if (!Net_Connected()) {
     look = Look::Failed;
-    look_done_ms = millis();
+    look_done_ms = (esp_timer_get_time() / 1000);
     return;
   }
   city_save_at = 0;
@@ -261,7 +263,7 @@ static String cityLine(const char *name, float lat, float lon)
 
 void SettingsUi_Tick()
 {
-  if (city_save_at && (int32_t)(millis() - city_save_at) >= 0) {
+  if (city_save_at && ((esp_timer_get_time() / 1000) - city_save_at) >= 0) {
     city_save_at = 0;
     const City &c = CITIES[city_idx];
     apply(cityLine(c.name, c.lat, c.lon));
@@ -273,11 +275,11 @@ void SettingsUi_Tick()
   }
 }
 
-static bool wifiConfirming() { return wifi_confirm_until && (int32_t)(wifi_confirm_until - millis()) > 0; }
+static bool wifiConfirming() { return wifi_confirm_until && (wifi_confirm_until - (esp_timer_get_time() / 1000)) > 0; }
 
 bool SettingsUi_Busy()
 {
-  return wifiConfirming() || look == Look::Running || ((look == Look::Found || look == Look::Failed) && millis() - look_done_ms < NOTE_MS + 200);
+  return wifiConfirming() || look == Look::Running || ((look == Look::Found || look == Look::Failed) && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS + 200);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -299,13 +301,13 @@ static void change(int dir)
       int b = board().brightness();
       if (b < 0) break;
       int to = dir > 0 ? (b / 10 + 1) * 10 : ((b + 9) / 10 - 1) * 10;
-      board().setBrightness(constrain(to, 5, 100), false);  // the panel shows the level; no overlay
+      board().setBrightness(std::clamp(to, 5, 100), false);  // the panel shows the level; no overlay
       break;
     }
     case CITY:
       if (city_idx < 0) city_idx = nearestCity();
       city_idx = (city_idx + dir + CITY_COUNT) % CITY_COUNT;
-      city_save_at = millis() + 1500;  // save (and fetch the weather) once the stepping stops
+      city_save_at = (esp_timer_get_time() / 1000) + 1500;  // save (and fetch the weather) once the stepping stops
       look = Look::Idle;
       break;
     case CYCLE: {
@@ -336,7 +338,7 @@ static constexpr int VALUE_Y = 58;
 
 static const char *const ARROW[] = { "...#", "..##", ".###", "####", ".###", "..##", "...#" };
 
-static int listTop() { return constrain(sel - ROWS / 2, 0, ITEM_COUNT - ROWS); }
+static int listTop() { return std::clamp(sel - ROWS / 2, 0, ITEM_COUNT - ROWS); }
 
 static void drawList()
 {
@@ -402,8 +404,8 @@ static void drawValue()
     case CITY:
       value = city_idx >= 0 ? CITIES[city_idx].name : settings::city().c_str();
       if (look == Look::Running) note = T("LOOKING UP...");
-      else if (look == Look::Found && millis() - look_done_ms < NOTE_MS) note = T("FOUND BY YOUR IP");
-      else if (look == Look::Failed && millis() - look_done_ms < NOTE_MS) note = T("NOT FOUND, TRY THE LIST");
+      else if (look == Look::Found && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS) note = T("FOUND BY YOUR IP");
+      else if (look == Look::Failed && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS) note = T("NOT FOUND, TRY THE LIST");
       else note = T("TAP THE NAME: FIND ME BY IP");
       break;
     case CYCLE: {
@@ -412,7 +414,7 @@ static void drawValue()
       break;
     }
     case PAGES: {
-      page_sel = constrain(page_sel, 0, Gadget_PageCount() - 1);
+      page_sel = std::clamp(page_sel, 0, Gadget_PageCount() - 1);
       value = Gadget_PageName(page_sel);
       bool shown = Gadget_PageShown(page_sel);
       note_hot = !shown;
@@ -519,7 +521,7 @@ void SettingsUi_Draw()
 
 void SettingsUi_Step(int dir)
 {
-  sel = constrain(sel + dir, 0, ITEM_COUNT - 1);
+  sel = std::clamp(sel + dir, 0, ITEM_COUNT - 1);
 }
 
 // Same path as holding BOOT for 5 s: notice, then forget the network and open the setup portal.
@@ -527,26 +529,26 @@ void SettingsUi_Hold()
 {
   if (sel != WIFI) return;
   if (!wifiConfirming()) {
-    wifi_confirm_until = millis() + 5000;
+    wifi_confirm_until = (esp_timer_get_time() / 1000) + 5000;
     return;
   }
   wifi_confirm_until = 0;
   board().setDisplayOn(true);
   board().showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
-  delay(1500);
+  vTaskDelay(pdMS_TO_TICKS(1500));
   Net_ResetWifi();
 }
 
 void SettingsUi_Select(int item, int page)
 {
-  sel = constrain(item, 0, ITEM_COUNT - 1);
-  help_page = constrain(page, 0, HELP_COUNT - 1);
+  sel = std::clamp(item, 0, ITEM_COUNT - 1);
+  help_page = std::clamp(page, 0, HELP_COUNT - 1);
 }
 
 void SettingsUi_Tap(int x, int y)
 {
   if (x < DIV_X + 8) {
-    int r = constrain((y - ROW_Y + ROW_H / 4) / ROW_H, 0, ROWS - 1);
+    int r = std::clamp((y - ROW_Y + ROW_H / 4) / ROW_H, 0, ROWS - 1);
     sel = listTop() + r;
     return;
   }

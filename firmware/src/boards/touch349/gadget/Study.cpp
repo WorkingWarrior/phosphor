@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Study.h"
+#include <esp_timer.h>
 #include "Px.h"
 #include "ClockFaces.h"
 #include "MachineDigits.h"
@@ -21,7 +22,8 @@ using namespace px;
 static constexpr int WX = 12, WY = 6, WW = 84, WH = 44;  // window (inside the frame)
 
 static bool running = false, on_break = false;
-static uint32_t left_ms = 25 * 60000UL, last_ms = 0;
+static uint32_t left_ms = 25 * 60000UL;
+static int64_t last_ms = 0;
 static bool left_set = false;
 static int done_count = 0;
 static uint32_t frame_no = 0;
@@ -45,7 +47,7 @@ static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
 void Study_Tap()
 {
   running = !running;
-  last_ms = millis();
+  last_ms = (esp_timer_get_time() / 1000);
   Radio_Beep(running ? 1046 : 660, 40);
 }
 
@@ -71,8 +73,8 @@ void Study_Tick()
     left_set = true;
     seen_ver = settings::version();
   }
-  uint32_t now = millis();
-  uint32_t dt = now - last_ms;
+  int64_t now = (esp_timer_get_time() / 1000);
+  uint32_t dt = (uint32_t)(now - last_ms);
   last_ms = now;
   if (!running) return;
   if (dt >= left_ms) {

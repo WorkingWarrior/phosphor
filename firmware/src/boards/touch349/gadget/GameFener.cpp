@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameFener.h"
+#include <esp_timer.h>
 #include "../../../core/Prefs.h"
 #include <esp_random.h>
 #include "../../../core/state.h"
@@ -84,7 +85,8 @@ static int nships;
 static bool turned[LANES], wreck[LANES];
 static uint8_t wave_phase;
 static int8_t last_spawn_lane;
-static uint32_t next_tick, ph_t0, crash_until, last_input, pause_rem;
+static int64_t next_tick, ph_t0, crash_until, last_input;
+static uint32_t pause_rem;
 
 static Prefs prefs;
 static bool prefs_open = false;
@@ -106,7 +108,7 @@ struct Note {
 };
 static Note sq[8];
 static int sq_n = 0, sq_i = 0;
-static uint32_t sq_next = 0;
+static int64_t sq_next = 0;
 
 static void playSeq(const Note *n, int count)
 {
@@ -116,10 +118,10 @@ static void playSeq(const Note *n, int count)
   sq_i = 0;
   sq_next = 0;
 }
-static bool soundBusy(uint32_t now) { return sq_i < sq_n || (int32_t)(now - sq_next) < 0; }
-static void soundTick(uint32_t now)
+static bool soundBusy(int64_t now) { return sq_i < sq_n || (now - sq_next) < 0; }
+static void soundTick(int64_t now)
 {
-  if (sq_i >= sq_n || (int32_t)(now - sq_next) < 0) return;
+  if (sq_i >= sq_n || (now - sq_next) < 0) return;
   const Note &n = sq[sq_i++];
   if (n.hz) Radio_Beep(n.hz, n.ms);
   sq_next = now + n.ms + 15;
@@ -157,7 +159,7 @@ static void startGame(int g)
   last_spawn_lane = -1;
   new_hi = false;
   ph = Ph::Ready;
-  ph_t0 = millis();
+  ph_t0 = (esp_timer_get_time() / 1000);
   last_input = ph_t0;
   Radio_Beep(1760, 50, 2, 90);
   sq_n = sq_i = 0;
@@ -165,7 +167,7 @@ static void startGame(int g)
   state.dirty = true;
 }
 
-static void endGame(uint32_t now)
+static void endGame(int64_t now)
 {
   ph = Ph::Over;
   ph_t0 = now;
@@ -183,7 +185,7 @@ static void endGame(uint32_t now)
 
 // One tick. Same order as design/fener-bekcisi-mc.py: everybody one step left, the ship that reaches the rocks is
 // settled, then at most one new ship is born.
-static void step(uint32_t now)
+static void step(int64_t now)
 {
   memset(turned, 0, sizeof(turned));
   memset(wreck, 0, sizeof(wreck));
@@ -249,22 +251,22 @@ static void step(uint32_t now)
     ph = Ph::Crash;
     crash_until = now + CRASH_FREEZE_MS;
   } else {
-    next_tick = now + (uint32_t)T;
+    next_tick = now + (int64_t)T;
     if (tick_snd && !sound && !soundBusy(now)) Radio_Beep(1000, 6);
   }
   state.dirty = true;
 }
 
-static void pauseGame(uint32_t now)
+static void pauseGame(int64_t now)
 {
   if (ph != Ph::Run) return;
-  int32_t rem = (int32_t)(next_tick - now);
-  pause_rem = rem > 0 ? rem : 0;
+  int64_t rem = next_tick - now;
+  pause_rem = rem > 0 ? (uint32_t)rem : 0;
   ph = Ph::Pause;
   state.dirty = true;
 }
 
-static void resumeGame(uint32_t now)
+static void resumeGame(int64_t now)
 {
   ph = Ph::Run;
   next_tick = now + max(pause_rem, RESUME_DELAY_MS);
@@ -275,7 +277,7 @@ static void resumeGame(uint32_t now)
 static void moveKeeper(int y)
 {
   int l = y < LANE_SPLIT_Y[0] ? 0 : y < LANE_SPLIT_Y[1] ? 1 : 2;
-  last_input = millis();
+  last_input = (esp_timer_get_time() / 1000);
   if (l != keeper) {
     keeper = l;
     state.dirty = true;
@@ -300,7 +302,7 @@ static bool fenerSwipesLocked() { return playing(); }
 
 static bool fenerGesture(Gesture g, int x, int y)
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   last_input = now;
   if (playing()) {  // a release that was not consumed at touch-down (the /cmd touch test path), hold, or a vertical swipe
     if (g == Gesture::Tap && ph != Ph::Over) moveKeeper(y);
@@ -328,26 +330,26 @@ static bool fenerGesture(Gesture g, int x, int y)
 
 static void fenerTick()
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   soundTick(now);
   switch (ph) {
     case Ph::Ready:
       if (now - ph_t0 >= READY_MS) {
         ph = Ph::Run;
-        next_tick = now + (uint32_t)tickMs();
+        next_tick = now + (int64_t)tickMs();
         last_input = now;
         state.dirty = true;
       }
       break;
     case Ph::Run:
       if (now - last_input >= AUTO_PAUSE_MS) pauseGame(now);
-      else if ((int32_t)(now - next_tick) >= 0) step(now);
+      else if ((now - next_tick) >= 0) step(now);
       break;
     case Ph::Crash:
-      if ((int32_t)(now - crash_until) >= 0) {
+      if ((now - crash_until) >= 0) {
         memset(wreck, 0, sizeof(wreck));
         ph = Ph::Run;
-        next_tick = now + (uint32_t)tickMs();
+        next_tick = now + (int64_t)tickMs();
         last_input = now;
         state.dirty = true;
       }
@@ -438,7 +440,7 @@ static void litDigits(uint8_t base, int v, bool lead_zeros)
   }
 }
 
-static void litState(uint32_t now)
+static void litState(int64_t now)
 {
   using namespace fener_art;
   memset(lit, 0, sizeof(lit));
@@ -528,7 +530,7 @@ static void drawPause()
 
 static void fenerDraw(const DateTime &)
 {
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   litState(now);
   renderLcd();
   Style old = style(), st;  // same plain font and no VFD glow in every theme

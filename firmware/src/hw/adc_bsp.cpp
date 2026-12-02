@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_log.h>
@@ -66,7 +67,7 @@ static float curvePercent(float v) {
 static float smooth_v = 0;
 static bool charging = false;
 static float charge_ref_v = 0;
-static uint32_t charge_ref_ms = 0;
+static int64_t charge_ref_ms = 0;
 
 #define SMOOTH_ALPHA 0.1f           // one sample per 5 s: a time constant of about 50 s, so radio bursts do not move it
 #define CHARGE_CHECK_MS 120000      // compare the smoothed voltage with the one two minutes ago
@@ -88,7 +89,7 @@ void Adc_Update(void) {
   // This board has no charge-status pin (the TCA9554 only has the battery latch and the amp pin used, and the charger
   // IC is not wired to a GPIO), so "charging" is inferred from the voltage: at the top, or climbing over two minutes.
   // It holds its state in between, so it does not flicker; on USB with a full cell it reads true (the cell sits at the top).
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (!charge_ref_ms) {
     charge_ref_ms = now;
     charge_ref_v = smooth_v;

@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Fireplace.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "Motion.h"
 #include "Px.h"
 #include "RetroScene.h"
@@ -9,7 +11,8 @@
 using namespace px;
 
 static int FX = 54, FY = 36, FW = 92, FH = 36;  // the firebox opening (a theme's painted picture moves it)
-static uint32_t frame_no = 0, awake_until = 0, flick_at = 0;
+static uint32_t frame_no = 0;
+static int64_t awake_until = 0, flick_at = 0;
 static float glow = 0.6f;
 
 static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
@@ -61,11 +64,11 @@ static void sparksStep()
 void Fireplace_Tap(int sx, int sy)
 {
   if (sx >= 2 * FX - 8 && sx <= 2 * (FX + FW) + 8 && sy >= 2 * FY - 8 && sy <= 2 * (FY + FH) + 12) {  // on the fire: sparks
-    sparkBurst(14, constrain(sx / 2, FX + 8, FX + FW - 8), FY + FH - 8);
+    sparkBurst(14, std::clamp(sx / 2, FX + 8, FX + FW - 8), FY + FH - 8);
     RetroScene_Stir(0.9f);
     return;
   }
-  awake_until = millis() + 4500;
+  awake_until = (esp_timer_get_time() / 1000) + 4500;
   RetroScene_Stir(0.6f);  // with the theme's picture: the fire flares up
 }
 
@@ -104,14 +107,14 @@ static void logDraw()
 static bool yarn_on = false, kit_on = false, kit_leaving = false;
 static float yarn_x = 250, yarn_v = 0, kit_x = -20;
 static int kit_dir = 1;
-static uint32_t yarn_until = 0;
+static int64_t yarn_until = 0;
 
 static void yarnStep()
 {
   float gx = 0, gy = 1, gz = 0;
   if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
   float tilt = fabsf(gx) > 0.18f ? gx : 0;
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (tilt != 0) {
     if (!yarn_on) {
       yarn_on = true;
@@ -130,7 +133,7 @@ static void yarnStep()
     yarn_x += yarn_v;
     if (yarn_x < 5) yarn_x = 5, yarn_v = fabsf(yarn_v) * 0.5f;
     if (yarn_x > W - 6) yarn_x = W - 6, yarn_v = -fabsf(yarn_v) * 0.5f;
-    if ((int32_t)(now - yarn_until) > 0 && fabsf(yarn_v) < 0.05f) {
+    if ((now - yarn_until) > 0 && fabsf(yarn_v) < 0.05f) {
       yarn_on = false;
       kit_leaving = true;
     }
@@ -339,7 +342,7 @@ static void cat()
   memset(mask, 0, sizeof(mask));
   const int ox = 206, oy = 54;  // mask origin on screen
   float t = frame_no * 0.05f;
-  bool awake = millis() < awake_until;
+  bool awake = (esp_timer_get_time() / 1000) < awake_until;
   float breath = sinf(t * 1.6f) * 0.7f;
   auto paint = [&](int x, int y, uint8_t v) {
     if (x >= 0 && x < 70 && y >= 0 && y < 30) mask[y][x] = v;
@@ -363,9 +366,9 @@ static void cat()
     }
   }
   // tail: from the back around the front, the tip flicking now and then
-  uint32_t now = millis();
+  int64_t now = (esp_timer_get_time() / 1000);
   if (now > flick_at + 4000) flick_at = now + 2000 + esp_random() % 6000;
-  float flick = (now > flick_at && now < flick_at + 700) ? sinf((now - flick_at) * 0.02f) * 3 : 0;
+  float flick = (now > flick_at && now < flick_at + 700) ? sinf((float)(now - flick_at) * 0.02f) * 3 : 0;
   for (int k = 0; k < 40; k++) {
     float a = k / 40.0f;
     float x = 58 - a * 40, y = 24 + sinf(a * PI) * 1.5f;
@@ -389,7 +392,7 @@ static void cat()
   }
   // face
   set(ox + hx, oy + hy + 2, R3);  // nose
-  if (awake && (millis() / 120) % 25 != 0) {
+  if (awake && ((esp_timer_get_time() / 1000) / 120) % 25 != 0) {
     for (int e : { -4, 3 }) {
       set(ox + hx + e, oy + hy - 1, Y1), set(ox + hx + e + 1, oy + hy - 1, Y1);
       set(ox + hx + e, oy + hy, Y1), set(ox + hx + e + 1, oy + hy, N1);
@@ -453,7 +456,7 @@ void Fireplace_Draw(const char *corner_text)
   logDraw();
   sparksStep();
   // firelight on the floor and the hearth, breathing with the flames
-  float g = constrain(glow, 0.2f, 1.2f);
+  float g = std::clamp(glow, 0.2f, 1.2f);
   for (int y = 72; y < H; y++)
     for (int x = 16; x < 186; x++) {
       float d = fabsf(x - 100) / (60 + 30 * g) + (y - 72) / 22.0f;

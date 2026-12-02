@@ -18,10 +18,14 @@
 //   POST /wifi-reset  forget Wi-Fi, restarts to setup (X-Token header)
 
 #include <mdns.h>
+#include <esp_heap_caps.h>
+#include <esp_system.h>
+#include <esp_timer.h>
 #include <esp_ota_ops.h>
 #include "Prefs.h"
 #include <esp_mac.h>
 #include <esp_sntp.h>
+#include <time.h>
 #include <atomic>
 #include "net.h"
 #include "Board.h"
@@ -55,7 +59,7 @@ static const esp_partition_t *ota_part = nullptr;
 static esp_ota_handle_t ota_h = 0;
 static esp_err_t ota_err = ESP_OK;
 static bool services_started = false;
-static uint32_t time_synced_ms = 0;  // when the RTC last got NTP time; 0 before the first answer
+static int64_t time_synced_ms = 0;  // when the RTC last got NTP time; 0 before the first answer
 // Why the RTC should get the system time again, as bits: set by the SNTP callback (lwIP's task) or a new time zone,
 // taken all at once by syncTime() in the main loop with exchange(), so no request is lost or taken twice.
 enum : uint32_t { SYNC_NTP = 1, SYNC_ZONE = 2 };
@@ -119,10 +123,10 @@ static bool authorized(http::Req &r)
 static void setTimeout(http::Req &r)
 {
   uint32_t ttl = r.arg("ttl").toInt();
-  state.mode_until_ms = ttl ? millis() + ttl * 1000 : 0;
+  state.mode_until_ms = ttl ? (esp_timer_get_time() / 1000) + ttl * 1000 : 0;
 }
 
-static const char CONTROL_PAGE[] PROGMEM = R"HTML(<!doctype html>
+static const char CONTROL_PAGE[] = R"HTML(<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phosphor</title>
 <style>
@@ -170,7 +174,7 @@ static void sendStatus(http::Req &r)
            "\"model\":\"%s\",\"width\":%d,\"height\":%d,\"format\":\"%s\",\"speaker\":%s,\"volume\":%d,\"inverted\":%s,\"display\":%d,\"brightness\":%d,\"dim\":%d,\"reset\":\"%s\",\"board_rev\":\"%s\"%s}",
            state.name.c_str(), FW_VERSION, Net_Ip().c_str(), Net_Rssi(), mode,
            isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
-           (unsigned long)(millis() / 1000), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram(), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
+           (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
            Audio_Ready() ? "true" : "false", Audio_Volume(), state.inverted ? "true" : "false", board().displayOn(), board().brightness(), board().dimLevel(),
            Watchdog_ResetReason(), board().boardRevision(), knock);
@@ -180,8 +184,8 @@ static void sendStatus(http::Req &r)
 static void restartSoon(http::Req &r, const char *reply)
 {
   r.send(200, "text/plain", reply);
-  delay(300);
-  ESP.restart();
+  vTaskDelay(pdMS_TO_TICKS(300));
+  esp_restart();
 }
 
 static void setupRoutes()
@@ -197,7 +201,7 @@ static void setupRoutes()
     static uint8_t *shot = nullptr;
     if (!buf) {
       if (!shot) {
-        shot = (uint8_t *)ps_malloc(board().frameBytes());
+        shot = (uint8_t *)heap_caps_malloc(board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
       }
       if (shot && board().snapshot(shot)) {
         buf = shot;
@@ -240,7 +244,7 @@ static void setupRoutes()
       const size_t cap = board().frameBytes() + 512;
       if (up.status == http::UploadStatus::Start) {
         if (!upload_buf) {
-          upload_buf = (uint8_t *)ps_malloc(cap);
+          upload_buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         }
         upload_len = 0;
         upload_overflow = false;
@@ -451,7 +455,7 @@ static void setupRoutes()
       return;
     }
     r.send(200, "text/plain", "OK, opening setup portal\n");
-    delay(300);
+    vTaskDelay(pdMS_TO_TICKS(300));
     Net_ResetWifi();
   });
 
@@ -470,7 +474,13 @@ static void startServices()
   sntp_set_time_sync_notification_cb([](struct timeval *) {  // lwIP's task: no I2C, no printing, no waiting
     sync_wanted.fetch_or(SYNC_NTP);
   });
-  configTzTime(prefs.getString("tz", TZ_ISTANBUL).c_str(), "pool.ntp.org", "time.google.com");
+  setenv("TZ", prefs.getString("tz", TZ_ISTANBUL).c_str(), 1);
+  tzset();
+  if (esp_sntp_enabled()) esp_sntp_stop();
+  esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+  esp_sntp_setservername(0, "pool.ntp.org");
+  esp_sntp_setservername(1, "time.google.com");
+  esp_sntp_init();
   setupRoutes();
   if (!http::begin(80)) Serial.println("http: server did not start");
   services_started = true;
@@ -485,12 +495,14 @@ static void syncTime()
   if (!sync_wanted.exchange(0)) {
     return;
   }
+  time_t secs = time(nullptr);
   struct tm t;
-  if (!getLocalTime(&t, 0) || t.tm_year < 124) {
+  localtime_r(&secs, &t);
+  if (t.tm_year < 124) {
     return;
   }
   board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
-  time_synced_ms = millis() | 1;
+  time_synced_ms = (esp_timer_get_time() / 1000) | 1;
   Serial.printf("RTC synced from NTP: %02d:%02d:%02d\n", t.tm_hour, t.tm_min, t.tm_sec);
 }
 
@@ -500,7 +512,7 @@ void Net_Begin(bool force_portal)
   state.name = prefs.getString("name", defaultName().c_str()).c_str();
   state.home = Mode::Clock;
   state.mode = Mode::Clock;
-  state.image = (uint8_t *)ps_calloc(1, board().frameBytes());
+  state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
   Wifi_Begin(state.name.c_str());
   if (force_portal) {
@@ -540,8 +552,8 @@ void Net_Begin(bool force_portal)
   if (name != state.name.c_str()) {
     prefs.putString("name", name.c_str());
     board().showNotice("Saved", (name + ".local").c_str());
-    delay(1500);
-    ESP.restart();
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    esp_restart();
   }
   if (Net_Connected()) {
     startServices();
@@ -592,7 +604,7 @@ int Net_Rssi()
 void Net_ResetWifi()
 {
   Wifi_Disconnect(true);
-  ESP.restart();
+  esp_restart();
 }
 
 void Net_SetTimezone(const char *posix_tz)

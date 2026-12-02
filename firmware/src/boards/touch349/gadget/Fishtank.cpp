@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Fishtank.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include <time.h>
 #include "Motion.h"
 #include "Px.h"
@@ -82,7 +84,7 @@ static Dot bubbles[16];
 static Dot food[9];
 static uint32_t frame_no = 0;
 static float slope = 0, slope_v = 0, chop = 0;
-static uint32_t panic_until = 0;
+static int64_t panic_until = 0;
 
 static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
 static uint32_t hash32(uint32_t v)
@@ -199,14 +201,14 @@ static void updateWater()
   const float dt = 0.05f;
   float gx = 0, gy = 1, gz = 0;
   if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
-  float target = constrain(-gx / max(0.3f, gy), -0.1f, 0.1f);  // calm: the surface leans, it does not slosh much
+  float target = std::clamp(-gx / max(0.3f, gy), -0.1f, 0.1f);  // calm: the surface leans, it does not slosh much
   slope_v += ((target - slope) * 18 - slope_v * 4.5f) * dt;
   slope += slope_v * dt;
   float shake = Motion_Ok() ? Motion_Shake() : 0;
   chop = min(1.4f, max(chop * expf(-dt / 0.8f), shake * 1.2f));
   bool knock = Motion_Ok() && Motion_TakeKnock();
   if (shake > 0.3f || knock) {
-    panic_until = millis() + 2200;
+    panic_until = (esp_timer_get_time() / 1000) + 2200;
   }
 }
 
@@ -230,7 +232,7 @@ static void swim(Fish &f, int idx)
   const Kind &k = kindOf(f);
   float max_y = sandAt((int)f.x + k.w / 2) - k.n - 1;
   float min_y = min(max_y, surfaceAt(f.x + k.w / 2) + 2);
-  bool panic = millis() < panic_until;
+  bool panic = (esp_timer_get_time() / 1000) < panic_until;
   if (f.kind == K_TETRA && idx != SCHOOL_LEAD) {
     const Fish &lead = fish[SCHOOL_LEAD];
     int o = idx - SCHOOL_LEAD;
@@ -240,9 +242,9 @@ static void swim(Fish &f, int idx)
       ty += cosf(idx * 1.7f + frame_no * 0.2f) * 12;
     }
     float sp = panic ? 2.4f : 0.9f;
-    f.x += constrain(tx - f.x, -sp, sp);
-    f.y += constrain(ty - f.y, -sp * 0.5f, sp * 0.5f);
-    f.y = constrain(f.y, min_y, max_y);
+    f.x += std::clamp(tx - f.x, -sp, sp);
+    f.y += std::clamp(ty - f.y, -sp * 0.5f, sp * 0.5f);
+    f.y = std::clamp(f.y, min_y, max_y);
     if (fabsf(tx - f.x) > 1.5f) f.dir = tx > f.x ? 1 : -1;
     return;
   }
@@ -254,29 +256,29 @@ static void swim(Fish &f, int idx)
       f.ty = min_y + frand() * max(0.0f, max_y - min_y);
     }
     f.x += f.dir * k.speed * 3.6f;
-    f.y += constrain(f.ty - f.y, -0.9f, 0.9f);
+    f.y += std::clamp(f.ty - f.y, -0.9f, 0.9f);
   } else if (target >= 0) {
     Dot &p = food[target];
     float mouth = f.x + (f.dir > 0 ? k.w - 1 : 0);
     if (fabsf(p.x - mouth) > 1.5f) f.dir = p.x > mouth ? 1 : -1;
-    f.ty = constrain(p.y - k.n / 2.0f, min_y, max_y);
+    f.ty = std::clamp(p.y - k.n / 2.0f, min_y, max_y);
     if (fabsf(p.x - mouth) < 2 && fabsf(p.y - (f.y + k.n / 2.0f)) < 2.5f) p.life = 0;  // eaten
     f.x += f.dir * k.speed * 1.7f;
-    f.y += constrain(f.ty - f.y, -0.4f, 0.4f);
+    f.y += std::clamp(f.ty - f.y, -0.4f, 0.4f);
   } else {
     f.x += f.dir * k.speed * (night ? 0.6f : 1.0f);
     if (f.retarget-- == 0) {
       f.retarget = 50 + esp_random() % 160;
       f.ty = min_y + 2 + frand() * max(0.0f, max_y - min_y - 4);
       if (f.home >= 0) {  // clownfish keep close to the anemone
-        f.ty = constrain(46 + frand() * 14, min_y, max_y);
+        f.ty = std::clamp(46 + frand() * 14, min_y, max_y);
         f.dir = f.x < f.home ? 1 : -1;
         f.retarget = 30 + esp_random() % 60;
       } else if (frand() < 0.3f) {
         f.dir = -f.dir;
       }
     }
-    f.y += constrain(f.ty - f.y, -0.15f, 0.15f);
+    f.y += std::clamp(f.ty - f.y, -0.15f, 0.15f);
     f.y += sinf((frame_no + idx * 37) * 0.07f) * 0.05f;
   }
   if (f.x < 2) {
@@ -286,7 +288,7 @@ static void swim(Fish &f, int idx)
     f.x = W - k.w - 2;
     f.dir = -1;
   }
-  f.y = constrain(f.y, min_y, max_y);
+  f.y = std::clamp(f.y, min_y, max_y);
 }
 
 // A fish with its tail beating (the tail columns move up and down).
@@ -294,7 +296,7 @@ static void drawFish(const Fish &f, int idx)
 {
   const Kind &k = kindOf(f);
   bool flip = f.dir < 0;
-  bool panic = millis() < panic_until;
+  bool panic = (esp_timer_get_time() / 1000) < panic_until;
   float beat = sinf(frame_no * (panic ? 1.1f : 0.45f) + idx * 1.3f);
   int x0 = lroundf(f.x), y0 = lroundf(f.y);
   if (blk >= 4) {  // blocks on the grid; the tail flicks a block up or down
@@ -322,7 +324,7 @@ static void drawFish(const Fish &f, int idx)
 
 void Fishtank_Feed(int screen_x)
 {
-  float x = constrain(screen_x / 2, 8, W - 8);
+  float x = std::clamp(screen_x / 2, 8, W - 8);
   for (int n = 0, i = 0; i < 9 && n < 3; i++) {
     if (!food[i].life) {
       food[i] = { x + (n - 1) * 3.0f, surfaceAt(x) + 1 + n * 2.0f, 500 };

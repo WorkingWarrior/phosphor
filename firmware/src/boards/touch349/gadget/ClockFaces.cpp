@@ -1,5 +1,7 @@
 #ifdef BOARD_TOUCH349
 #include "ClockFaces.h"
+#include <algorithm>
+#include <esp_timer.h>
 #include "Theme.h"
 #include "ThemeFonts.h"
 #include "RadioFace.h"
@@ -171,7 +173,7 @@ void ClockFaces_Draw(const ClockFace &f)
           f.ringing && amiga ? 14 : 0);
     label(f.alarm_time, 492, 120, f.alarm_on ? hot : dim, amiga, 3);
     if (f.battery >= 0) {
-      int pct = constrain(f.battery, 0, 100);
+      int pct = std::clamp(f.battery, 0, 100);
       uint16_t ink = pct <= 15 ? hot : atari ? rgb(184, 252, 184) : GREEN;
       rect(412, 122, 34, 2, bright); rect(412, 138, 34, 2, bright);
       rect(412, 122, 2, 18, bright); rect(444, 122, 2, 18, bright);
@@ -330,7 +332,7 @@ void MachineTemperature(const String &s, int x, int y, bool amiga, bool atari)
 void MachineReading(const String &s, int x, int y, int w, uint16_t col, bool scroll, bool outline)
 {
   int width = textWidth(s.c_str(), 2);
-  int span = width + 48, off = scroll && width > w ? (millis()/35)%span : 0;
+  int span = width + 48, off = scroll && width > w ? (int)(((esp_timer_get_time() / 1000) / 35) % span) : 0;
   clip(x,y-4,x+w,y+20);
   auto draw = [&](int xx) {
     if (outline) {
@@ -404,7 +406,7 @@ void RadioFaces_Draw(const RadioFaceData &f)
     uint16_t ink = f.failed ? (atari ? rgb(224, 136, 136) : amiga ? ORANGE : rgb(154, 103, 89))
                             : atari ? peach : amiga ? WHITE : grey;
     int width = textWidth(f.line.c_str(), 2), box = right + 12 - 16;
-    int span = width + 60, off = width > box ? (millis() / 30) % span : 0;
+    int span = width + 60, off = width > box ? (int)(((esp_timer_get_time() / 1000) / 30) % span) : 0;
     clip(16, 70, right + 12, 100);
     int ly = amiga ? 74 : 80;  // the Amiga tracker rows start higher than the dial
     label(f.line, 16 - off, ly, ink, amiga);
@@ -417,8 +419,9 @@ void RadioFaces_Draw(const RadioFaceData &f)
   label(f.time, atari ? 568 : 549, 10, amiga ? WHITE : dim, amiga);
   noClip();
   if (amiga) {
-    static uint32_t tick = 0, last = 0;
-    uint32_t now = millis();
+    static uint32_t tick = 0;
+    static int64_t last = 0;
+    int64_t now = (esp_timer_get_time() / 1000);
     if (f.playing && last) tick += min(uint32_t(200), uint32_t(now - last));
     last = now;
     clip(16, 96, right + 12, 128);
@@ -477,9 +480,9 @@ void RadioFaces_Border()
     rgb(53,40,121), rgb(108,94,181), rgb(112,164,178), rgb(149,149,149),
     rgb(154,210,132), rgb(184,199,111), rgb(111,79,37), rgb(184,105,98)
   };
-  int b=theme::def().border_w, n=constrain(2+sum/20,2,8);
+  int b=theme::def().border_w, n=std::clamp(2+sum/20,2,8);
   for(int y=0;y<H;y+=4) {
-    uint16_t c=LOAD[(y/4+millis()/80)%n];
+    uint16_t c=LOAD[(y/4+(esp_timer_get_time() / 1000)/80)%n];
     rect(0,y,b,min(4,H-y),c); rect(W-b,y,b,min(4,H-y),c);
     if(y<b) rect(b,y,W-2*b,min(4,b-y),c);
     if(y+4>H-b) rect(b,max(y,H-b),W-2*b,min(4,H-y)-(max(y,H-b)-y),c);

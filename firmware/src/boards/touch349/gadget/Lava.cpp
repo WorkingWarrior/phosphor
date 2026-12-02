@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Lava.h"
+#include <algorithm>
 #include "Motion.h"
 #include "Px.h"
 #include "Theme.h"
@@ -61,11 +62,11 @@ static void physics()
     if (b.y < 30) b.temp = max(0.0f, b.temp - 0.004f);                   // cold at the top
     b.vy += -(b.temp - 0.5f) * 0.012f;
     b.vy *= 0.975f;
-    b.vy = constrain(b.vy, -0.75f, 0.75f);
+    b.vy = std::clamp(b.vy, -0.75f, 0.75f);
     b.y += b.vy;
     b.x += sinf(t * 0.23f + b.ph) * 0.06f;
-    b.y = constrain(b.y, -b.R * 0.2f, (float)PH + 4);
-    b.x = constrain(b.x, b.R * 0.45f, PW - b.R * 0.45f);
+    b.y = std::clamp(b.y, -b.R * 0.2f, (float)PH + 4);
+    b.x = std::clamp(b.x, b.R * 0.45f, PW - b.R * 0.45f);
   }
   nballs = 0;
   for (int k = 0; k < NPOOL; k++) {
@@ -194,11 +195,11 @@ static void machineLava(theme::Id id)
       if (id == theme::AMIGA) {
         float bay = BAYER[y & 3][x & 3] * (1.0f / 16);
         if (isWax) {
-          int lv = constrain((int)((f - T_IN) / (1.4f - T_IN) * (NL - 1) + bay), 0, NL - 1);
+          int lv = std::clamp((int)((f - T_IN) / (1.4f - T_IN) * (NL - 1) + bay), 0, NL - 1);
           // the rim toward the bulb (portrait bottom) catches the light
           c = (f < T_IN + 0.16f && b - a < -0.02f) ? rim[lv] : wax[lv];
         } else {
-          c = liq[constrain((int)(glow * (NL - 1) + bay), 0, NL - 1)];
+          c = liq[std::clamp((int)(glow * (NL - 1) + bay), 0, NL - 1)];
         }
       } else if (id == theme::C64) {
         bool odd = (cx + cy) & 1;
@@ -217,7 +218,7 @@ static void machineLava(theme::Id id)
         }
       } else {
         // flat: two wax colors, liquid steps by row only (like a background color register changed per scanline)
-        c = isWax ? A_WAX[scheme][f > 1.0f] : A_LIQ[scheme][constrain((int)(depth * 8), 0, 7)];
+        c = isWax ? A_WAX[scheme][f > 1.0f] : A_LIQ[scheme][std::clamp((int)(depth * 8), 0, 7)];
       }
       cell(x, y, cw, ch, c);
     }

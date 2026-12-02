@@ -4,6 +4,10 @@
 // Pin map and panel setup follow Waveshare's Arduino examples (Examples/Arduino/09_LVGL_V8_Test).
 
 #include "Touch349Board.h"
+#include <esp_heap_caps.h>
+#include <esp_system.h>
+#include <algorithm>
+#include <esp_timer.h>
 #include "gadget/Apps.h"
 #include "gadget/Settings.h"
 #include "gadget/Radio.h"
@@ -96,7 +100,7 @@ static bool onFlushDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t
 // Edges on the expander interrupt line (V2). The touch controller pulses TP_INT about 70 times a second while a finger
 // is down and not at all otherwise, so a new edge is the cue to read it.
 static volatile uint32_t exio_edges = 0;
-static void IRAM_ATTR exioIsr()
+static void IRAM_ATTR exioIsr(void *)
 {
   exio_edges = exio_edges + 1;
   Motion_ExpanderEdge();
@@ -104,26 +108,46 @@ static void IRAM_ATTR exioIsr()
 }
 
 // Either button changed: wake the main loop, which reads them (checkButtons).
-static void IRAM_ATTR buttonIsr()
+static void IRAM_ATTR buttonIsr(void *)
 {
   Board_WakeLoopFromIsr();
 }
 
+// An input with the pull-up; with an isr, it runs on the given edges.
+static void inputPullup(int pin, gpio_int_type_t edges = GPIO_INTR_DISABLE, gpio_isr_t isr = nullptr)
+{
+  gpio_config_t c = {};
+  c.pin_bit_mask = 1ULL << pin;
+  c.mode = GPIO_MODE_INPUT;
+  c.pull_up_en = GPIO_PULLUP_ENABLE;
+  c.intr_type = edges;
+  ESP_ERROR_CHECK(gpio_config(&c));
+  if (isr) {
+    static bool service = false;  // installed once; a second install only logs an error
+    if (!service) {
+      esp_err_t err = gpio_install_isr_service(0);
+      if (err != ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(err);  // INVALID_STATE: someone else installed it already
+      service = true;
+    }
+    ESP_ERROR_CHECK(gpio_isr_handler_add((gpio_num_t)pin, isr, nullptr));
+  }
+}
+
+static bool pinLow(int pin) { return gpio_get_level((gpio_num_t)pin) == 0; }
+
 void Touch349Board::begin()
 {
-  pinMode(BOOT_PIN, INPUT_PULLUP);
-  pinMode(PWR_PIN, INPUT_PULLUP);
-  pwr_armed_ = digitalRead(PWR_PIN) == HIGH;
-  attachInterrupt(BOOT_PIN, buttonIsr, CHANGE);
-  attachInterrupt(PWR_PIN, buttonIsr, CHANGE);
+  inputPullup(BOOT_PIN, GPIO_INTR_ANYEDGE, buttonIsr);
+  inputPullup(PWR_PIN, GPIO_INTR_ANYEDGE, buttonIsr);
+  pwr_armed_ = !pinLow(PWR_PIN);
   initExpander();
   Rtc_Setup(&i2c_, RTC_ADDR);
   Adc_PortInit();
   initTouch();
 
-  canvas_ = (uint16_t *)ps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t));
-  scratch_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));
-  anim_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));
+  canvas_ = (uint16_t *)heap_caps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  scratch_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  anim_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   for (auto &buf : dma_) {
     buf = (uint16_t *)heap_caps_malloc(NATIVE_W * CHUNK_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);
   }
@@ -168,10 +192,10 @@ void Touch349Board::initExpander()
 void Touch349Board::detectRevision()
 {
   const int PIN = V1_LCD_RST_PIN;
-  int edges = 0, last = digitalRead(PIN);
-  const uint32_t t0 = micros();
-  while (micros() - t0 < 150000) {
-    int v = digitalRead(PIN);
+  int edges = 0, last = gpio_get_level((gpio_num_t)PIN);
+  const int64_t t0 = esp_timer_get_time();
+  while (esp_timer_get_time() - t0 < 150000) {
+    int v = gpio_get_level((gpio_num_t)PIN);
     if (v != last) edges++;
     last = v;
   }
@@ -220,7 +244,7 @@ void Touch349Board::initPanel()
   // Counts finished transfers; up to two chunks can be in flight (one per DMA buffer).
   flush_done_ = xSemaphoreCreateCounting(2, 0);
 
-  pinMode(V1_LCD_RST_PIN, INPUT_PULLUP);  // TE on V2; driven only once V1 is known
+  inputPullup(V1_LCD_RST_PIN);  // TE on V2; driven only once V1 is known
 
   spi_bus_config_t bus = {};
   bus.data0_io_num = LCD_D0_PIN;
@@ -268,8 +292,7 @@ void Touch349Board::initPanel()
   if (v2_) {
     // Reset is on the expander there and not needed; the backlight enable is too.
     setExpanderBit(TCA_EXIO_V2_BL_EN, true);
-    pinMode(V2_EXIO_INT_PIN, INPUT_PULLUP);
-    attachInterrupt(V2_EXIO_INT_PIN, exioIsr, FALLING);
+    inputPullup(V2_EXIO_INT_PIN, GPIO_INTR_NEGEDGE, exioIsr);
     touch_irq_ = true;
     if (expander_) {
       uint8_t config = 0xff;
@@ -281,15 +304,14 @@ void Touch349Board::initPanel()
   }
   // Pin and timing as in Waveshare's V1 demo (09_LVGL_V8_Test).
   const gpio_num_t rst = (gpio_num_t)V1_LCD_RST_PIN;
-  digitalWrite(rst, HIGH);
-  pinMode(rst, OUTPUT);
   gpio_set_level(rst, 1);
+  gpio_set_direction(rst, GPIO_MODE_OUTPUT);
   vTaskDelay(pdMS_TO_TICKS(30));
   gpio_set_level(rst, 0);
   vTaskDelay(pdMS_TO_TICKS(250));
   gpio_set_level(rst, 1);
   vTaskDelay(pdMS_TO_TICKS(30));
-  pinMode(rst, INPUT_PULLUP);  // let go: harmless on V1, and no fight with TE should a V2 ever be missed
+  inputPullup(rst);  // let go: harmless on V1, and no fight with TE should a V2 ever be missed
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
 }
 
@@ -311,7 +333,7 @@ void Touch349Board::initBacklight()
   channel.timer_sel = LEDC_TIMER_3;
   Prefs prefs;
   prefs.begin("rlcd", true);
-  brightness_pct_ = constrain(prefs.getUChar("bright", brightness_pct_), BRIGHTNESS_MIN_PCT, 100);
+  brightness_pct_ = std::clamp<int>(prefs.getUChar("bright", brightness_pct_), BRIGHTNESS_MIN_PCT, 100);
   prefs.end();
   channel.duty = 256;  // dark (active low) until the first picture comes in with the power-on transition
   channel.hpoint = 0;
@@ -321,7 +343,7 @@ void Touch349Board::initBacklight()
 void Touch349Board::setDuty(int pct)
 {
   // The backlight driver is active low (as in Waveshare's demo): full duty (256 of 8 bits) is dark, 0 is full light.
-  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, (100 - constrain(pct, 0, 100)) * 256 / 100);
+  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, (100 - std::clamp(pct, 0, 100)) * 256 / 100);
   ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
@@ -332,7 +354,7 @@ void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms)
   for (int i = 1; i <= steps; i++) {
     float t = 1 - powf(1 - (float)i / steps, 3);
     setDuty(from_pct + (int)lroundf((to_pct - from_pct) * t));
-    delay(10);
+    vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 
@@ -342,10 +364,10 @@ void Touch349Board::setBrightness(int pct, bool show_level)
 {
   int from = lightPct();
   dim_pct_ = -1;  // a hand on the brightness wins over night mode / low-battery dimming
-  brightness_pct_ = constrain(pct, BRIGHTNESS_MIN_PCT, 100);
+  brightness_pct_ = std::clamp(pct, BRIGHTNESS_MIN_PCT, 100);
   if (display_on_) {
     if (show_level) {
-      level_until_ms_ = millis() + LEVEL_SHOW_MS;
+      level_until_ms_ = (esp_timer_get_time() / 1000) + LEVEL_SHOW_MS;
       render(now());
     }
     fadeBacklight(from, lightPct(), 90);
@@ -360,7 +382,7 @@ void Touch349Board::setBrightness(int pct, bool show_level)
 void Touch349Board::setDim(int pct)
 {
   int from = lightPct();
-  dim_pct_ = pct < 0 ? -1 : constrain(pct, BRIGHTNESS_MIN_PCT, 100);
+  dim_pct_ = pct < 0 ? -1 : std::clamp(pct, BRIGHTNESS_MIN_PCT, 100);
   if (display_on_) fadeBacklight(from, lightPct(), 400);
 }
 
@@ -431,11 +453,11 @@ static float easeOutQuart(float t)
 
 void Touch349Board::pushAnim(const uint16_t *frame)
 {
-  uint32_t t0 = millis();
+  int64_t t0 = (esp_timer_get_time() / 1000);
   push(frame);
-  uint32_t spent = millis() - t0;
+  int64_t spent = (esp_timer_get_time() / 1000) - t0;
   if (spent < ANIM_PUSH_MS) {
-    delay(ANIM_PUSH_MS - spent);
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)(ANIM_PUSH_MS - spent)));
   }
 }
 
@@ -578,8 +600,8 @@ bool Touch349Board::waitFlush()
   Serial.printf("display: flush timeout (%d)\n", flush_fails_);
   if (flush_fails_ >= FLUSH_MAX_FAILS) {
     Serial.println("display: stuck, restarting");
-    delay(50);
-    ESP.restart();
+    vTaskDelay(pdMS_TO_TICKS(50));
+    esp_restart();
   }
   return false;
 }
@@ -598,7 +620,7 @@ bool Touch349Board::acceptFrame(const uint8_t *buf, size_t len, uint8_t *out) co
 // is never early); until a read shows the next second, every call reads again.
 DateTime Touch349Board::now()
 {
-  uint32_t ms = millis();
+  int64_t ms = (esp_timer_get_time() / 1000);
   if (rtc_valid_ && ms - sec_ms_ < 1000) return rtc_now_;
   rtcTimeStruct_t t;
   Rtc_GetTime(&t);
@@ -621,15 +643,15 @@ void Touch349Board::setTime(const DateTime &t)
 // brightness overlay goes, at most LOOP_IDLE_MS. Touches and buttons wake the loop through their interrupts.
 uint32_t Touch349Board::idleMs()
 {
-  uint32_t now_ms = millis();
+  int64_t now_ms = (esp_timer_get_time() / 1000);
   uint32_t wait = LOOP_IDLE_MS;
-  if (!touch_irq_ || touching_ || exio_edges != edges_seen_ || digitalRead(V2_EXIO_INT_PIN) == LOW) {
-    uint32_t since = now_ms - last_poll_ms_;
-    wait = since >= TOUCH_POLL_MS ? 0 : TOUCH_POLL_MS - since;
+  if (!touch_irq_ || touching_ || exio_edges != edges_seen_ || pinLow(V2_EXIO_INT_PIN)) {
+    int64_t since = now_ms - last_poll_ms_;
+    wait = since >= TOUCH_POLL_MS ? 0 : (uint32_t)(TOUCH_POLL_MS - since);
   }
   if (level_until_ms_) {
-    int32_t left = (int32_t)(level_until_ms_ - now_ms);
-    wait = min(wait, left > 0 ? (uint32_t)left : 0u);
+    int64_t left = level_until_ms_ - now_ms;
+    wait = min(wait, left > 0 ? (uint32_t)std::min<int64_t>(left, wait) : 0u);
   }
   return wait;
 }
@@ -669,7 +691,7 @@ bool Touch349Board::touchWanted()
   uint32_t n = exio_edges;
   bool fresh = n != edges_seen_;
   edges_seen_ = n;
-  if (digitalRead(V2_EXIO_INT_PIN) == LOW && expander_) {
+  if (pinLow(V2_EXIO_INT_PIN) && expander_) {
     clearExpanderIrq();
     return true;
   }
@@ -693,7 +715,7 @@ void Touch349Board::clearExpanderIrq()
 void Touch349Board::sleepIfDue()
 {
   if (!touch_irq_ || !expander_) return;
-  if (millis() - last_input_ms_ < (uint32_t)settings::sleepAfterS() * 1000 || touching_ || pwr_down_ms_ || boot_down_ms_) return;
+  if ((esp_timer_get_time() / 1000) - last_input_ms_ < settings::sleepAfterS() * 1000LL || touching_ || pwr_down_ms_ || boot_down_ms_) return;
   if ((settings::sleepMode() < 2 && (state.charging || HWCDC::isPlugged())) || !Gadget_MaySleep(now())) return;
 
   Serial.println("sleep: night, on battery");
@@ -712,7 +734,7 @@ void Touch349Board::sleepIfDue()
   bool by_hand = false;
   for (;;) {
     clearExpanderIrq();  // a latched input would wake the chip at once
-    if (digitalRead(BOOT_PIN) == LOW || digitalRead(PWR_PIN) == LOW) {
+    if (pinLow(BOOT_PIN) || pinLow(PWR_PIN)) {
       by_hand = true;
       break;
     }
@@ -720,7 +742,7 @@ void Touch349Board::sleepIfDue()
     Watchdog_Feed();
     if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
       int x, y;
-      if (digitalRead(BOOT_PIN) == LOW || digitalRead(PWR_PIN) == LOW || readTouch(x, y)) {
+      if (pinLow(BOOT_PIN) || pinLow(PWR_PIN) || readTouch(x, y)) {
         by_hand = true;
         break;
       }
@@ -739,13 +761,13 @@ void Touch349Board::sleepIfDue()
   Net_Sleep(false);
   Motion_Sleep(false);
   rtc_valid_ = false;
-  last_input_ms_ = millis();
+  last_input_ms_ = (esp_timer_get_time() / 1000);
   if (by_hand) {  // the touch or press that woke it does nothing else
     touching_ = true;
     touch_x0_ = touch_x_ = -1000;
-    pwr_armed_ = digitalRead(PWR_PIN) == HIGH;
-    if (digitalRead(BOOT_PIN) == LOW) {
-      boot_down_ms_ = millis();
+    pwr_armed_ = !pinLow(PWR_PIN);
+    if (pinLow(BOOT_PIN)) {
+      boot_down_ms_ = (esp_timer_get_time() / 1000);
       boot_held_ = true;
     }
   }
@@ -771,13 +793,13 @@ bool Touch349Board::readTouch(int &x, int &y)
   // the landscape strip (the same mapping as Waveshare's own demo, whose rotation matches push()).
   int along = ((buf[2] & 0x0f) << 8) | buf[3];
   int across = ((buf[4] & 0x0f) << 8) | buf[5];
-  x = constrain(WIDTH - 1 - along, 0, WIDTH - 1);
-  y = constrain(NATIVE_W - 1 - across, 0, HEIGHT - 1);
+  x = std::clamp(WIDTH - 1 - along, 0, WIDTH - 1);
+  y = std::clamp(NATIVE_W - 1 - across, 0, HEIGHT - 1);
   return true;
 }
 
 // Touch down/up into gestures for the gadget: horizontal swipe, vertical swipe, long press (fires while held), tap.
-void Touch349Board::trackGesture(bool down, int x, int y, uint32_t now_ms)
+void Touch349Board::trackGesture(bool down, int x, int y, int64_t now_ms)
 {
   if (down && !touching_) {
     touch_x0_ = touch_x_ = x;
@@ -813,10 +835,10 @@ void Touch349Board::trackGesture(bool down, int x, int y, uint32_t now_ms)
 // PWR: tap = screen off/on, hold = power off. BOOT: tap = next brightness level (or wake), hold = Wi-Fi reset.
 // Both act on release, so a hold never also counts as a tap. A PWR press still down from switching the board on is
 // ignored until it is let go.
-void Touch349Board::checkButtons(uint32_t now_ms)
+void Touch349Board::checkButtons(int64_t now_ms)
 {
-  bool pwr = digitalRead(PWR_PIN) == LOW;
-  if (pwr || digitalRead(BOOT_PIN) == LOW) last_input_ms_ = now_ms;
+  bool pwr = pinLow(PWR_PIN);
+  if (pwr || pinLow(BOOT_PIN)) last_input_ms_ = now_ms;
   if (!pwr_armed_) {
     pwr_armed_ = !pwr;
   } else if (pwr) {
@@ -838,7 +860,7 @@ void Touch349Board::checkButtons(uint32_t now_ms)
     }
   }
 
-  bool boot = digitalRead(BOOT_PIN) == LOW;
+  bool boot = pinLow(BOOT_PIN);
   if (boot) {
     if (!boot_down_ms_) {
       boot_down_ms_ = now_ms;
@@ -848,7 +870,7 @@ void Touch349Board::checkButtons(uint32_t now_ms)
       boot_held_ = true;
       setDisplayOn(true);
       showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
-      delay(1500);
+      vTaskDelay(pdMS_TO_TICKS(1500));
       Net_ResetWifi();
     }
   } else if (boot_down_ms_) {
@@ -867,9 +889,9 @@ void Touch349Board::checkButtons(uint32_t now_ms)
 // A tap on the glass is reported as a short key press; with the screen off the glass does nothing.
 bool Touch349Board::keyDown()
 {
-  uint32_t now_ms = millis();
+  int64_t now_ms = (esp_timer_get_time() / 1000);
   checkButtons(now_ms);
-  if (level_until_ms_ && (int32_t)(now_ms - level_until_ms_) > 0) {
+  if (level_until_ms_ && now_ms - level_until_ms_ > 0) {
     level_until_ms_ = 0;
     state.dirty = true;  // overlay gone: redraw what is under it
   }

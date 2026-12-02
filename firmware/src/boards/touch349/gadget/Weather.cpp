@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Weather.h"
+#include <esp_timer.h>
 #include "../../../core/HttpGet.h"
 #include "../../../core/net.h"
 
@@ -130,7 +131,7 @@ static bool fetch()
     w.next[i - 1].sky = skyFromCode(codes[i].toInt());
   }
   w.valid = true;
-  w.fetched_ms = millis();
+  w.fetched_ms = (esp_timer_get_time() / 1000);
   xSemaphoreTake(mx, portMAX_DELAY);
   current = w;
   xSemaphoreGive(mx);
@@ -142,12 +143,13 @@ static void weatherTask(void *)
 {
   for (;;) {
     if (!Net_Connected()) {
-      delay(5000);
+      vTaskDelay(pdMS_TO_TICKS(5000));
       continue;
     }
     uint32_t ver = settings::version();
-    uint32_t wait = fetch() ? REFRESH_MS : RETRY_MS, t0 = millis();
-    while (millis() - t0 < wait && settings::version() == ver) delay(1000);  // a new city fetches at once
+    uint32_t wait = fetch() ? REFRESH_MS : RETRY_MS;
+    int64_t t0 = (esp_timer_get_time() / 1000);
+    while ((esp_timer_get_time() / 1000) - t0 < wait && settings::version() == ver) vTaskDelay(pdMS_TO_TICKS(1000));  // a new city fetches at once
   }
 }
 

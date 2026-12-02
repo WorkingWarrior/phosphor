@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "RetroScene.h"
+#include <algorithm>
 #include <esp_heap_caps.h>
 #include "Motion.h"
 #include "Px.h"
@@ -198,7 +199,7 @@ void firePainted(const Entry &e)
   const int16_t *p = e.p;
   // the room breathes with the fire: the lit surfaces around the hearth warm up and cool down
   float pulse = 0.5f + 0.3f * sinf(frame_no * 0.31f) + 0.2f * sinf(frame_no * 0.83f + 1) + burst * 0.4f;
-  int amt = (int)(constrain(pulse, 0.0f, 1.0f) * 70);
+  int amt = (int)(std::clamp(pulse, 0.0f, 1.0f) * 70);
   for (int y = p[7]; y < p[9]; y++)  // no rect (C64, 2600): blending would make colors the machine never had
     for (int x = p[6]; x < p[8]; x++) {
       uint16_t b = bg[y * vfd::W + x];
