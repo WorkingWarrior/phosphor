@@ -116,7 +116,6 @@ uint8_t currentState()
 
 // ---- Wi-Fi join and scan ----------------------------------------------------------------------------------------
 
-// The network saved in the Wi-Fi driver, whether or not it is connected right now.
 // Wifi_Connect saves the network in NVS, the same place the setup portal saves to.
 void startConnect(const std::string &ssid, const std::string &pass)
 {

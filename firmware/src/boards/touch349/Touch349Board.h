@@ -72,7 +72,6 @@ class Touch349Board : public Board {
   void setDisplayOn(bool on) override;
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out) override;
-  bool ownsPages() const override { return true; }
   void tick(const DateTime &now) override;
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
   uint32_t idleMs() override;

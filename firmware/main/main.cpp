@@ -35,7 +35,7 @@ Board &board()
 
 #define SENSOR_INTERVAL_MS 5000
 
-// Seconds between compile and the sketch running on the board (USB upload).
+// Seconds between compile and the firmware running on the board (USB upload).
 #define UPLOAD_DELAY_S 25
 
 DeviceState state;

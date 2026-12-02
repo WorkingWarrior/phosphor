@@ -349,37 +349,6 @@ void MachineReading(const std::string &s, int x, int y, int w, uint16_t col, boo
   noClip();
 }
 
-// Timer glyphs reuse the clock's chrome and 2600 scanline colors at a smaller pitch.
-void MachineTimerDigits(const std::string &s, bool hot)
-{
-  if (theme::current() == theme::C64) {
-    MachineWashText(s, 24, 12, hot ? rgb(184,105,98) : 0);
-    return;
-  }
-  bool atari = theme::current() == theme::ATARI;
-  for (int pass = 0; pass < 3; pass++) {
-    int x = 24;
-    for (unsigned i = 0; i < s.length(); i++) {
-      char ch = s[i];
-      const uint8_t *rows = AMIGA_FONT.rows(ch);
-      int sx = atari ? 20 : 8, sy = atari ? 14 : 8;
-      for (int r = 0; r < (atari ? 5 : 8); r++) for (int c = 0; c < (atari ? 3 : 8); c++) {
-        bool on = atari ? (ch == ':' ? c == 0 && (r == 1 || r == 3) :
-                         ch >= '0' && ch <= '9' && (DIGITS[ch-'0'][r] & (4 >> c))) :
-                         rows && (MachineGlyphRow(rows, ch, r) & (0x80 >> c));
-        if (!on) continue;
-        int xx = (ch == ':' && !atari ? x - 2*sx : x) + c*sx, yy = 12 + r*sy;  // the font's colon sits in columns 2..3
-        if (pass == 0) rect(xx+4, yy+4, sx, sy, 0);
-        else if (pass == 1) rect(xx-2, yy-2, sx+4, sy+4, 0);
-        else for (int j=0;j<sy;j+=2)
-          rect(xx, yy+j, sx, std::min(2,sy-j), hot ? (atari ? (r < 3 ? rgb(252,188,148) : rgb(208,128,92)) : ORANGE) :
-               atari ? rgb(164-r*15,224-r*17,252-r*15) : CHROME[std::min((r*sy+j)/2,35)]);
-      }
-      x += ch == ':' ? (atari ? 24 : 32) : (atari ? 72 : 64);
-    }
-  }
-}
-
 void RadioFaces_Draw(const RadioFaceData &f)
 {
   Style saved = style();

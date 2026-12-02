@@ -62,10 +62,8 @@ class Board {
   virtual void setDisplayOn(bool on) {}
   virtual int displayOn() const { return -1; }
 
-  // A board that runs its own pages with touch navigation (the 3.49 bar as a desk gadget): home is the clock, the
-  // board reads its touch and buttons and turns them into page changes in tick(), which runs every loop, and animated pages
-  // ask for a redraw every frameIntervalMs().
-  virtual bool ownsPages() const { return false; }
+  // The board runs its own pages: tick() runs every loop round (touch, buttons, page changes), and an animated page
+  // asks for a redraw every frameIntervalMs().
   virtual void tick(const DateTime &now) {}
   virtual uint32_t frameIntervalMs() const { return 0; }
   // How long the main loop may sleep before the board needs it again (polling buttons or touch). An interrupt can

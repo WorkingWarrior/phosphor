@@ -1,6 +1,6 @@
 #pragma once
 
-// The retro desk gadget on the 3.49 bar (design/retro, direction A): its own pages, swiped left/right, each drawn in
+// The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
 // the VFD look: clock + alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
 // Vertical swipes change the volume everywhere. The board feeds it gestures and button presses.
 

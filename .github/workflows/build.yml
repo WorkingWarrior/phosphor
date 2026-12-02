@@ -6,7 +6,8 @@ name: Build
 # device reports over Improv Serial) and into the installer manifest, and the two must match for the installer to tell
 # "same version" from "update".
 # The binaries get a SHA256SUMS.txt and a signed build provenance attestation (Sigstore, stored by GitHub): anyone can
-# check that a .bin was built here from this repository with `gh attestation verify phosphor.bin -R melihkoray/phosphor`.
+# check that a .bin was built here from this repository with `gh attestation verify phosphor.bin -R <owner>/phosphor` (the repository that ran
+# this workflow).
 on:
   push:
     branches: [main]
