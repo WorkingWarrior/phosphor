@@ -1,9 +1,9 @@
-#include <WiFi.h>
 #include <time.h>
 #include <esp_heap_caps.h>
 #include "UpdateCheck.h"
 #include "state.h"
 #include "HttpGet.h"
+#include "net.h"
 
 #define MANIFEST_URL "https://melihkoray.github.io/phosphor/manifest.json"
 #define SITE "melihkoray.github.io/phosphor"
@@ -108,7 +108,7 @@ static void updateTask(void *)
   delay(FIRST_DELAY_MS);
   for (;;) {
     struct tm t;
-    bool ready = WiFi.status() == WL_CONNECTED && getLocalTime(&t, 0) && t.tm_year >= 124;
+    bool ready = Net_Connected() && getLocalTime(&t, 0) && t.tm_year >= 124;
     if (!ready) {
       delay(POLL_MS);
       continue;

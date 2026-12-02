@@ -9,7 +9,7 @@
 # else `git describe --tags --always` (v1.0.2, or v1.0.2-3-g1a2b3c4 between releases), else "dev".
 #
 # Needs arduino-cli with the esp32:esp32 core installed (arduino-cli core install esp32:esp32).
-# Libraries U8g2, WiFiManager and SensorLib are installed from the Library Manager; ESP32-audioI2S is vendored in libraries/.
+# Libraries U8g2 and SensorLib are installed from the Library Manager; ESP32-audioI2S is vendored in libraries/.
 # Besides the app image, build/phosphor-full.bin is written: bootloader + partitions + boot_app0 + app merged into one
 # file that is flashed at offset 0x0 (for web installers or `esptool write_flash 0x0 build/phosphor-full.bin`).
 # The flash layout is firmware/partitions.csv (it overrides the scheme in FQBN): 4.5 MB app slots and an "assets"
@@ -28,7 +28,6 @@ ASSETS_OFFSET=0x910000 # the assets partition
 DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS"
 U8G2_VERSION="2.36.18"
 SENSORLIB_VERSION="0.3.1"
-WIFIMANAGER_VERSION="2.0.17"
 
 VERSION="${PHOSPHOR_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
 
@@ -38,7 +37,7 @@ python3 tools/check_i18n.py
 
 command -v arduino-cli >/dev/null || { echo "arduino-cli not found: https://arduino.github.io/arduino-cli/"; exit 1; }
 
-arduino-cli lib install "U8g2@${U8G2_VERSION}" "WiFiManager@${WIFIMANAGER_VERSION}" "SensorLib@${SENSORLIB_VERSION}"
+arduino-cli lib install "U8g2@${U8G2_VERSION}" "SensorLib@${SENSORLIB_VERSION}"
 
 arduino-cli compile --fqbn "$FQBN" \
   --libraries libraries \

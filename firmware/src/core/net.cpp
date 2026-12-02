@@ -17,8 +17,6 @@
 //   POST /name     name=phosphor-desk, restarts          (X-Token header)
 //   POST /wifi-reset  forget Wi-Fi, restarts to setup (X-Token header)
 
-#include <WiFi.h>
-#include <WiFiManager.h>
 #include <mdns.h>
 #include <esp_ota_ops.h>
 #include "Prefs.h"
@@ -31,6 +29,8 @@
 #include "Assets.h"
 #include "Audio.h"
 #include "Improv.h"
+#include "Portal.h"
+#include "Wifi.h"
 #include "Watchdog.h"
 #include "state.h"
 #include "UpdateCheck.h"
@@ -46,6 +46,8 @@
 
 #define TZ_ISTANBUL "<+03>-3"
 #define WIFI_RETRY_MS 30000
+#define CONNECT_TIMEOUT_MS 20000
+#define PORTAL_TIMEOUT_MS 180000
 
 static Prefs prefs;
 // The firmware upload in progress (POST /update): the slot it goes to, its handle, and the first error, if any.
@@ -498,49 +500,48 @@ void Net_Begin(bool force_portal)
   state.mode = Mode::Clock;
   state.image = (uint8_t *)ps_calloc(1, board().frameBytes());
 
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(state.name.c_str());
-  WiFi.setAutoReconnect(true);
-
-  WiFiManager wm;
+  Wifi_Begin(state.name.c_str());
   if (force_portal) {
-    wm.resetSettings();
+    Wifi_Disconnect(true);
   }
-  WiFiManagerParameter name_param("name", "Device name (e.g. desk)", state.name.c_str(), 31);
-  wm.addParameter(&name_param);
-  wm.setTitle("Setup");
-  wm.setHostname(state.name.c_str());
-  wm.setConnectTimeout(20);
-  // Never configured: keep the portal open until someone sets it up.
-  // Configured but the network is down: give up after 3 minutes and keep retrying in the background.
-  wm.setConfigPortalTimeout(wm.getWiFiIsSaved() ? 180 : 0);
-  wm.setAPCallback([](WiFiManager *) {
-    board().showSetup(apName().c_str());
-  });
-  // The portal does not block: autoConnect returns as soon as it is up and the loop below serves it, so the web
-  // installer can still set the Wi-Fi over USB (Improv) while the portal is open.
-  wm.setConfigPortalBlocking(false);
-
-  bool connected = wm.autoConnect(apName().c_str());
-  while (!connected && wm.getConfigPortalActive()) {  // ends on a save, a timeout, or when Improv got us online
-    wm.process();
-    Improv_Poll();
-    if (Net_Connected() && !Improv_Busy()) {
-      wm.stopConfigPortal();
-      break;
+  bool saved = Wifi_HasSaved();
+  if (saved) {  // the saved network first; the portal only when it does not answer
+    Wifi_Reconnect();
+    for (TickType_t t0 = xTaskGetTickCount();
+         xTaskGetTickCount() - t0 < pdMS_TO_TICKS(CONNECT_TIMEOUT_MS) && Wifi_State() == WifiState::Connecting;) {
+      Improv_Poll();
+      vTaskDelay(pdMS_TO_TICKS(20));
     }
-    delay(5);
   }
-  connected = Net_Connected();
 
-  String name = sanitizeName(name_param.getValue());
-  if (name != state.name) {
-    prefs.putString("name", name);
+  std::string name = state.name.c_str();
+  if (!Net_Connected()) {
+    // Never configured: keep the portal open until someone sets it up.
+    // Configured but the network is down: give up after 3 minutes and keep retrying in the background.
+    // The web installer can still set the Wi-Fi over USB (Improv) while the portal is open.
+    Portal_Start(apName().c_str(), state.name.c_str());
+    board().showSetup(apName().c_str());
+    TickType_t t0 = xTaskGetTickCount();
+    while (!(Net_Connected() && !Improv_Busy()) && !(saved && xTaskGetTickCount() - t0 > pdMS_TO_TICKS(PORTAL_TIMEOUT_MS))) {
+      std::string ssid, pass, form_name;
+      if (Portal_Saved(ssid, pass, form_name)) {
+        name = sanitizeName(form_name.c_str()).c_str();
+        Wifi_Connect(ssid, pass);  // a failed join leaves the portal open for another try
+      }
+      Improv_Poll();
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    Portal_Stop();
+    last_retry_ms = millis();
+  }
+
+  if (name != state.name.c_str()) {
+    prefs.putString("name", name.c_str());
     board().showNotice("Saved", (name + ".local").c_str());
     delay(1500);
     ESP.restart();
   }
-  if (connected) {
+  if (Net_Connected()) {
     startServices();
   }
   state.dirty = true;
@@ -549,48 +550,45 @@ void Net_Begin(bool force_portal)
 void Net_Loop()
 {
   Improv_Poll();
-  if (WiFi.status() == WL_CONNECTED) {
+  if (Net_Connected()) {
     if (!services_started) {
       startServices();
     }
     syncTime();
-  } else if (!Improv_Busy() && millis() - last_retry_ms > WIFI_RETRY_MS) {
+  } else if (!Improv_Busy() && Wifi_State() != WifiState::Connecting && Wifi_State() != WifiState::Off && millis() - last_retry_ms > WIFI_RETRY_MS) {
     last_retry_ms = millis();
-    WiFi.begin();  // retries the saved network
+    Wifi_Reconnect();  // retries the saved network
   }
 }
 
 void Net_Sleep(bool asleep)
 {
   if (asleep) {
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_OFF);
+    Wifi_Stop();
   } else {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin();
+    Wifi_Start();
     last_retry_ms = millis();
   }
 }
 
 bool Net_Connected()
 {
-  return WiFi.status() == WL_CONNECTED;
+  return Wifi_Connected();
 }
 
 String Net_Ip()
 {
-  return WiFi.localIP().toString();
+  return Wifi_Ip().c_str();
 }
 
 int Net_Rssi()
 {
-  return WiFi.RSSI();
+  return Wifi_Rssi();
 }
 
 void Net_ResetWifi()
 {
-  WiFiManager wm;
-  wm.resetSettings();
+  Wifi_Disconnect(true);
   ESP.restart();
 }
 

@@ -6,8 +6,7 @@
 // Commands handled: 1 send Wi-Fi settings, 2 current state, 3 device info, 4 scan networks.
 
 #include "Improv.h"
-#include <WiFi.h>
-#include <esp_wifi.h>
+#include "Wifi.h"
 #include "net.h"
 #include "state.h"
 
@@ -111,33 +110,17 @@ uint8_t currentState()
 // ---- Wi-Fi join and scan ----------------------------------------------------------------------------------------
 
 // The network saved in the Wi-Fi driver, whether or not it is connected right now.
-void savedNetwork(String &ssid, String &pass)
-{
-  wifi_config_t conf;
-  memset(&conf, 0, sizeof(conf));
-  if (esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK) {
-    ssid = String(reinterpret_cast<char *>(conf.sta.ssid));
-    pass = String(reinterpret_cast<char *>(conf.sta.password));
-  } else {
-    ssid = "";
-    pass = "";
-  }
-}
-
-// The esp32 core keeps the network in NVS on every begin() (storage is chosen once, when Wi-Fi first starts, and
-// Net_Begin starts it with persistence on), so this is the same place the setup portal saves to.
+// Wifi_Connect saves the network in NVS, the same place the setup portal saves to.
 void startConnect(const String &ssid, const String &pass)
 {
-  savedNetwork(old_ssid, old_pass);
+  old_ssid = Wifi_SavedSsid().c_str();
+  old_pass = Wifi_SavedPass().c_str();
   want_ssid = ssid;
   job = Job::Connect;
   job_ms = millis();
   sendError(ERR_NONE);
   sendState(STATE_PROVISIONING);
-  if (Net_Connected()) {
-    WiFi.disconnect(false, false);  // a fresh attempt, even for the network we are on (new password, same name)
-  }
-  WiFi.begin(ssid.c_str(), pass.length() ? pass.c_str() : nullptr);
+  Wifi_Connect(ssid.c_str(), pass.c_str());  // a fresh attempt, even for the network we are on (new password, same name)
 }
 
 void finishConnect(bool ok)
@@ -153,9 +136,9 @@ void finishConnect(bool ok)
   }
   // Put the previous network back (or forget the bad one) so a typo does not cost the working setup.
   if (old_ssid.length()) {
-    WiFi.begin(old_ssid.c_str(), old_pass.length() ? old_pass.c_str() : nullptr);
+    Wifi_Connect(old_ssid.c_str(), old_pass.c_str());
   } else {
-    WiFi.disconnect(false, true);
+    Wifi_Disconnect(true);
   }
   sendState(STATE_AUTHORIZED);
   sendError(ERR_UNABLE_TO_CONNECT);
@@ -164,18 +147,18 @@ void finishConnect(bool ok)
 
 void pollConnect()
 {
-  wl_status_t status = WiFi.status();
+  WifiState status = Wifi_State();
   uint32_t waited = millis() - job_ms;
-  if (status == WL_CONNECTED && WiFi.SSID() == want_ssid) {
+  if (status == WifiState::Connected && want_ssid == Wifi_Ssid().c_str()) {
     finishConnect(true);
-  } else if (waited > CONNECT_TIMEOUT_MS || (status == WL_CONNECT_FAILED && waited > FAST_FAIL_AFTER_MS)) {
+  } else if (waited > CONNECT_TIMEOUT_MS || (status == WifiState::Failed && waited > FAST_FAIL_AFTER_MS)) {
     finishConnect(false);
   }
 }
 
 void startScan()
 {
-  if (WiFi.scanNetworks(true, false) == WIFI_SCAN_FAILED) {
+  if (!Wifi_ScanStart()) {
     sendResult(CMD_SCAN, nullptr, 0);
     return;
   }
@@ -185,41 +168,26 @@ void startScan()
 
 // One result per network (ssid, rssi, "YES" if it needs a password), then an empty one. The installer waits for the
 // empty one, so every way out of a scan ends here.
-void finishScan(int found)
+void finishScan(const std::vector<WifiNet> &found)
 {
   job = Job::None;
-  size_t sent = 0;
-  for (int i = 0; i < found && sent < MAX_SCAN_RESULTS; i++) {
-    String ssid = WiFi.SSID(i);
-    bool dup = false;
-    for (int j = 0; j < i && !dup; j++) {
-      dup = WiFi.SSID(j) == ssid;
-    }
-    if (!ssid.length() || dup) {
-      continue;
-    }
+  for (size_t i = 0; i < found.size() && i < MAX_SCAN_RESULTS; i++) {
     char rssi[8];
-    snprintf(rssi, sizeof(rssi), "%d", (int)WiFi.RSSI(i));
-    const char *strings[] = { ssid.c_str(), rssi, WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "NO" : "YES" };
+    snprintf(rssi, sizeof(rssi), "%d", found[i].rssi);
+    const char *strings[] = { found[i].ssid.c_str(), rssi, found[i].open ? "NO" : "YES" };
     sendResult(CMD_SCAN, strings, 3);
-    sent++;
   }
-  WiFi.scanDelete();
   sendResult(CMD_SCAN, nullptr, 0);
 }
 
 void pollScan()
 {
-  int found = WiFi.scanComplete();
-  if (found == WIFI_SCAN_RUNNING) {
-    if (millis() - job_ms > SCAN_TIMEOUT_MS) {
-      WiFi.scanDelete();
-      job = Job::None;
-      sendResult(CMD_SCAN, nullptr, 0);
-    }
-    return;
+  std::vector<WifiNet> found;
+  if (Wifi_ScanResults(found)) {
+    finishScan(found);
+  } else if (millis() - job_ms > SCAN_TIMEOUT_MS) {
+    finishScan({});  // the scan's results, if they come, are taken by the next one
   }
-  finishScan(found < 0 ? 0 : found);
 }
 
 // ---- receiving --------------------------------------------------------------------------------------------------

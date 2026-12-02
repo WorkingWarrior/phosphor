@@ -3,7 +3,7 @@
 #include "SettingsUi.h"
 #include "../../../core/HttpGet.h"
 #include "../../../core/Prefs.h"
-#include <WiFi.h>
+#include "../../../core/Wifi.h"
 #include <ricmoo_qrcode.h>
 #include "ClockFaces.h"
 #include "../../../core/net.h"
@@ -227,7 +227,7 @@ static void lookupTask(void *)
 static void startLookup()
 {
   if (look == Look::Running) return;
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!Net_Connected()) {
     look = Look::Failed;
     look_done_ms = millis();
     return;
@@ -483,11 +483,11 @@ void SettingsUi_Draw()
     drawLines(T(h.title), lines, 4, false, corner);
   } else if (sel == WIFI) {
     String l[4];
-    bool up = WiFi.status() == WL_CONNECTED;
-    l[0] = up ? WiFi.SSID() : String(T("NOT CONNECTED"));
+    bool up = Net_Connected();
+    l[0] = up ? String(Wifi_Ssid().c_str()) : String(T("NOT CONNECTED"));
     if (up && l[0].length() > 17) l[0] = l[0].substring(0, 17);  // the QR code takes the right side
-    l[1] = up ? WiFi.localIP().toString() : String();
-    l[2] = up ? String(T("SIGNAL ")) + WiFi.RSSI() + " DBM" : String();
+    l[1] = up ? Net_Ip() : String();
+    l[2] = up ? String(T("SIGNAL ")) + Net_Rssi() + " DBM" : String();
     l[3] = T("HOLD: NEW WI-FI");
     const char *p[4] = { l[0].c_str(), l[1].c_str(), l[2].c_str(), l[3].c_str() };
     drawLines(up ? T("SCAN FOR SETTINGS") : T("NETWORK"), p, 4, true);

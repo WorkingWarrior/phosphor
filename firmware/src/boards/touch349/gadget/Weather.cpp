@@ -2,7 +2,7 @@
 
 #include "Weather.h"
 #include "../../../core/HttpGet.h"
-#include <WiFi.h>
+#include "../../../core/net.h"
 
 #include "Settings.h"
 
@@ -139,7 +139,7 @@ static bool fetch()
 static void weatherTask(void *)
 {
   for (;;) {
-    if (WiFi.status() != WL_CONNECTED) {
+    if (!Net_Connected()) {
       delay(5000);
       continue;
     }
