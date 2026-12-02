@@ -1,9 +1,9 @@
 #include <stdio.h>
+#include <string.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include "i2c_equipment.h"
 #include "i2c_bsp.h"
-#include "SensorPCF85063.hpp"
 
 Shtc3Port::Shtc3Port(I2cMasterBus &i2cbus)
   : i2cbus_(i2cbus) {
@@ -168,29 +168,25 @@ uint8_t Shtc3Port::Shtc3_ReadTempHumi(float *t, float *h) {
   return 1;
 }
 
-static i2c_master_dev_handle_t I2cRTCdev = NULL;
-static uint8_t I2cRTCAddress;
-static I2cMasterBus *I2cbus_ = NULL;
-SensorPCF85063 rtc;
+// PCF85063 real-time clock (datasheet registers): Control_1 at 0x00, seconds to years at 0x04..0x0A in BCD.
+static constexpr uint8_t RTC_CTRL1 = 0x00, RTC_SECONDS = 0x04;
+static constexpr uint8_t CTRL1_STOP = 0x20, CTRL1_12H = 0x02, SECONDS_OS = 0x80;  // OS: the oscillator stopped, time lost
 
-static bool I2cDevCallback(uint8_t address, uint8_t reg, uint8_t *buf, size_t len, bool writeReg, bool isWrite) {
-  int ret;
-  i2c_master_dev_handle_t dev_handle = NULL;
-  dev_handle = I2cRTCdev;
-  if (isWrite) {
-    if (writeReg) {
-      ret = I2cbus_->i2c_write_buff(dev_handle, reg, buf, len);
-    } else {
-      ret = I2cbus_->i2c_write_buff(dev_handle, -1, buf, len);
-    }
-  } else {
-    if (writeReg) {
-      ret = I2cbus_->i2c_read_buff(dev_handle, reg, buf, len);
-    } else {
-      ret = I2cbus_->i2c_read_buff(dev_handle, -1, buf, len);
-    }
-  }
-  return (ret == ESP_OK) ? true : false;
+static i2c_master_dev_handle_t I2cRTCdev = NULL;
+static I2cMasterBus *I2cbus_ = NULL;
+
+static uint8_t toBcd(int v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
+static int fromBcd(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
+
+static bool rtcRead(uint8_t reg, uint8_t *buf, uint8_t len) { return I2cRTCdev && I2cbus_->i2c_read_buff(I2cRTCdev, reg, buf, len) == ESP_OK; }
+static bool rtcWrite(uint8_t reg, uint8_t *buf, uint8_t len) { return I2cRTCdev && I2cbus_->i2c_write_buff(I2cRTCdev, reg, buf, len) == ESP_OK; }
+
+// 0 = Sunday, as the weekday register counts.
+static int weekday(int y, int m, int d)
+{
+  static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+  if (m < 3) y--;
+  return (y + y / 4 - y / 100 + y / 400 + t[(m - 1) % 12] + d) % 7;
 }
 
 void Rtc_Setup(I2cMasterBus *i2cbus, uint8_t dev_addr) {
@@ -204,26 +200,44 @@ void Rtc_Setup(I2cMasterBus *i2cbus, uint8_t dev_addr) {
     dev_cfg.scl_speed_hz = 300000;
     dev_cfg.device_address = dev_addr;
     ESP_ERROR_CHECK(i2c_master_bus_add_device(BusHandle, &dev_cfg, &I2cRTCdev));
-    I2cRTCAddress = dev_addr;
   }
-  if (rtc.begin(I2cDevCallback)) {
-    ESP_LOGI("rtc", "InitWill");
-  } else {
-    ESP_LOGE("rtc", "InitFailure");
+  // Running, in 24-hour mode; the rest of Control_1 is kept.
+  uint8_t ctrl1 = 0, sec = 0;
+  if (!rtcRead(RTC_CTRL1, &ctrl1, 1) || !rtcRead(RTC_SECONDS, &sec, 1)) {
+    ESP_LOGE("rtc", "not responding");
+    return;
   }
+  uint8_t want = ctrl1 & ~(CTRL1_STOP | CTRL1_12H);
+  if (want != ctrl1 && !rtcWrite(RTC_CTRL1, &want, 1)) {
+    ESP_LOGE("rtc", "cannot start");
+    return;
+  }
+  ESP_LOGI("rtc", "ready%s", (sec & SECONDS_OS) ? ", time lost (oscillator stopped)" : "");
 }
 
 void Rtc_SetTime(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint8_t second) {
-  rtc.setDateTime(year, month, day, hour, minute, second);
+  uint8_t buf[7] = {
+    toBcd(second),  // OS cleared: the time is valid from here on
+    toBcd(minute),
+    toBcd(hour),
+    toBcd(day),
+    (uint8_t)weekday(year, month, day),
+    toBcd(month),
+    toBcd(year % 100),
+  };
+  if (!rtcWrite(RTC_SECONDS, buf, sizeof(buf))) ESP_LOGW("rtc", "write failed");
 }
 
+// After a failed read the last time read is returned again.
 void Rtc_GetTime(rtcTimeStruct_t *time) {
-  RTC_DateTime datetime = rtc.getDateTime();
-  time->year = datetime.getYear();
-  time->month = datetime.getMonth();
-  time->day = datetime.getDay();
-  time->hour = datetime.getHour();
-  time->minute = datetime.getMinute();
-  time->second = datetime.getSecond();
-  time->week = datetime.getWeek();
+  static uint8_t buf[7] = { 0, 0, 0, 0x01, 0, 0x01, 0 };  // 2000-01-01 00:00:00 until the first read
+  uint8_t fresh[7];
+  if (rtcRead(RTC_SECONDS, fresh, sizeof(fresh))) memcpy(buf, fresh, sizeof(buf));
+  time->second = fromBcd(buf[0] & 0x7F);
+  time->minute = fromBcd(buf[1] & 0x7F);
+  time->hour = fromBcd(buf[2] & 0x3F);
+  time->day = fromBcd(buf[3] & 0x3F);
+  time->week = buf[4] & 0x07;
+  time->month = fromBcd(buf[5] & 0x1F);
+  time->year = 2000 + fromBcd(buf[6]);
 }

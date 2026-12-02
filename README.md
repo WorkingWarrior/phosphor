@@ -223,7 +223,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 GPL-3.0, see [LICENSE](LICENSE). Uses [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) (GPL-3.0,
 vendored in `libraries/`), [QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `libraries/`),
 [U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause),
-[SensorLib](https://github.com/lewisxhe/SensorLib) (MIT), the Espressif AXS15231B display and touch drivers
+the Espressif AXS15231B display and touch drivers
 (Apache-2.0) and [ESP Web Tools](https://esphome.github.io/esp-web-tools/) for the installer.
 
 The pictures behind the scenes in the C64-style, Amiga-style and 2600-style looks were generated with an AI image
