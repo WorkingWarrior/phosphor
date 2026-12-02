@@ -1,16 +1,19 @@
 #ifdef BOARD_TOUCH349
 
 #include "Settings.h"
-#include <LittleFS.h>
 #include "../../../core/Prefs.h"
 #include <esp_littlefs.h>
 #include <esp_partition.h>
+#include <stdio.h>
+#include <sys/stat.h>
 #include "Stations.h"
 #include "../../../core/net.h"
 
 namespace settings {
 
-static const char *PATH = "/settings.txt";
+// LittleFS on the "ffat" partition, mounted at /fs.
+static const char *PATH = "/fs/settings.txt";
+static const char *TMP_PATH = "/fs/settings.tmp";
 
 struct Values {
   String city = "Istanbul";
@@ -180,14 +183,14 @@ static bool parse(const String &body, Values &v, String &err)
 static bool save(const Values &v)
 {
   if (!fs_ok) return false;
-  File f = LittleFS.open("/settings.tmp", "w");
+  FILE *f = fopen(TMP_PATH, "w");
   if (!f) return false;
   String s = serialize(v);
-  bool ok = f.print(s) == s.length();
-  f.close();
+  bool ok = fwrite(s.c_str(), 1, s.length(), f) == s.length();
+  ok = fclose(f) == 0 && ok;
   if (!ok) return false;
-  LittleFS.remove(PATH);
-  return LittleFS.rename("/settings.tmp", PATH);
+  ::remove(PATH);
+  return ::rename(TMP_PATH, PATH) == 0;
 }
 
 // v1.1 moved "ffat" (partitions.csv). The first boot on the new table reads settings.txt from where the old 9.9 MB
@@ -239,22 +242,32 @@ void begin()
 {
   defaults(cur);
   String rescued = rescueOldSettings();  // before the new "ffat" is mounted (and maybe formatted)
-  fs_ok = LittleFS.begin(true, "/fs", 5, "ffat");
-  if (fs_ok && rescued.length() && !LittleFS.exists(PATH)) {
-    File f = LittleFS.open(PATH, "w");
+  esp_vfs_littlefs_conf_t conf = {};
+  conf.base_path = "/fs";
+  conf.partition_label = "ffat";
+  conf.grow_on_mount = true;
+  esp_err_t e = esp_vfs_littlefs_register(&conf);
+  if (e == ESP_FAIL && esp_littlefs_format("ffat") == ESP_OK) e = esp_vfs_littlefs_register(&conf);  // unreadable: start empty
+  fs_ok = e == ESP_OK;
+  struct stat st;
+  if (fs_ok && rescued.length() && stat(PATH, &st) != 0) {
+    FILE *f = fopen(PATH, "w");
     if (f) {
-      f.print(rescued);
-      f.close();
+      fwrite(rescued.c_str(), 1, rescued.length(), f);
+      fclose(f);
     }
   }
   if (!fs_ok) {
     Serial.println("settings: no file system, using defaults");
     return;
   }
-  File f = LittleFS.open(PATH, "r");
+  FILE *f = fopen(PATH, "r");
   if (!f) return;
-  String body = f.readString();
-  f.close();
+  String body;
+  char buf[256];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.concat(buf, n);
+  fclose(f);
   Values v;
   defaults(v);
   String err;

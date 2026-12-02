@@ -19,8 +19,8 @@
 
 #include <WiFi.h>
 #include <WiFiManager.h>
-#include <ESPmDNS.h>
-#include <Update.h>
+#include <mdns.h>
+#include <esp_ota_ops.h>
 #include "Prefs.h"
 #include <esp_mac.h>
 #include <esp_sntp.h>
@@ -48,6 +48,10 @@
 #define WIFI_RETRY_MS 30000
 
 static Prefs prefs;
+// The firmware upload in progress (POST /update): the slot it goes to, its handle, and the first error, if any.
+static const esp_partition_t *ota_part = nullptr;
+static esp_ota_handle_t ota_h = 0;
+static esp_err_t ota_err = ESP_OK;
 static bool services_started = false;
 static uint32_t time_synced_ms = 0;  // when the RTC last got NTP time; 0 before the first answer
 // Why the RTC should get the system time again, as bits: set by the SNTP callback (lwIP's task) or a new time zone,
@@ -359,8 +363,8 @@ static void setupRoutes()
         r.send(400, "text/plain", "no firmware file\n");
         return;
       }
-      if (Update.hasError()) {
-        r.send(500, "text/plain", String(Update.errorString()) + "\n");
+      if (ota_err != ESP_OK) {
+        r.send(500, "text/plain", String(esp_err_to_name(ota_err)) + "\n");
         state.dirty = true;
         return;
       }
@@ -372,14 +376,26 @@ static void setupRoutes()
       }
       if (up.status == http::UploadStatus::Start) {
         board().showNotice("Updating", "Installing new firmware...");
-        if (Update.isRunning()) Update.abort();  // begin() refuses while an earlier image is open
-        Update.begin(UPDATE_SIZE_UNKNOWN);
+        if (ota_h) esp_ota_abort(ota_h);  // an earlier upload left open
+        ota_h = 0;
+        ota_part = esp_ota_get_next_update_partition(nullptr);
+        // Sequential writes: each sector is erased just before it is written, as Arduino's Update did, instead of
+        // erasing the whole 4.5 MB slot up front while the request stands still.
+        ota_err = ota_part ? esp_ota_begin(ota_part, OTA_WITH_SEQUENTIAL_WRITES, &ota_h) : ESP_ERR_NOT_FOUND;
+        if (ota_err != ESP_OK) ota_h = 0;
       } else if (up.status == http::UploadStatus::Write) {
-        Update.write(up.buf, up.currentSize);
+        if (ota_h && ota_err == ESP_OK) ota_err = esp_ota_write(ota_h, up.buf, up.currentSize);
       } else if (up.status == http::UploadStatus::End) {
-        Update.end(true);
+        if (ota_h && ota_err == ESP_OK) {
+          ota_err = esp_ota_end(ota_h);  // checks the image (header, length, hash)
+          if (ota_err == ESP_OK) ota_err = esp_ota_set_boot_partition(ota_part);
+        } else if (ota_h) {
+          esp_ota_abort(ota_h);
+        }
+        ota_h = 0;
       } else if (up.status == http::UploadStatus::Aborted) {
-        Update.abort();  // the connection broke: drop the half image, the next upload starts afresh
+        if (ota_h) esp_ota_abort(ota_h);  // the connection broke: drop the half image, the next upload starts afresh
+        ota_h = 0;
       }
     });
 
@@ -442,9 +458,11 @@ static void setupRoutes()
 
 static void startServices()
 {
-  MDNS.begin(state.name.c_str());
-  MDNS.addService("http", "tcp", 80);
-  MDNS.addServiceTxt("http", "tcp", "device", "phosphor");
+  if (mdns_init() == ESP_OK) {
+    mdns_hostname_set(state.name.c_str());
+    mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+    mdns_service_txt_item_set("_http", "_tcp", "device", "phosphor");
+  }
   sntp_set_time_sync_notification_cb([](struct timeval *) {  // lwIP's task: no I2C, no printing, no waiting
     sync_wanted.fetch_or(SYNC_NTP);
   });

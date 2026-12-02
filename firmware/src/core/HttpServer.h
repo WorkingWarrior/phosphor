@@ -18,7 +18,7 @@ enum class UploadStatus { Start, Write, End, Aborted };
 struct Upload {
   UploadStatus status;
   String filename;
-  uint8_t *buf = nullptr;  // writable, as WebServer gave it (Update.write takes it so)
+  const uint8_t *buf = nullptr;
   size_t currentSize = 0;
 };
 
