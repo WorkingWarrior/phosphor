@@ -70,7 +70,7 @@ static std::string clean(std::string s, int max_len)
 
 static std::string hhmm(int min)
 {
-  char t[8];
+  char t[24];
   snprintf(t, sizeof(t), "%02d:%02d", min / 60, min % 60);
   return t;
 }

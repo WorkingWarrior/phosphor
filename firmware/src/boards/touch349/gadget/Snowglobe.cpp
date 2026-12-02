@@ -279,7 +279,7 @@ static const uint8_t BULBS[] = { R3, Y1, G3, U1 };
 static uint8_t bulb(uint32_t i)
 {
   uint32_t beat = frame_no / 14 + hash32(i * 13 + 5) % 9;
-  return beat % 9 == 0 ? N3 : BULBS[i % 4];
+  return beat % 9 == 0 ? (uint8_t)N3 : BULBS[i % 4];
 }
 
 static void holidayCabin(int base)

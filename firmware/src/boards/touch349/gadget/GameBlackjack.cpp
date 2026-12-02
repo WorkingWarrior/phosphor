@@ -507,7 +507,7 @@ void drawTotal(const Hand &h, int y, int shown, int64_t now)
   if (!n) return;
   bool soft;
   int t = total(h, n, &soft);
-  char b[12];
+  char b[24];
   if (soft && t < 21) snprintf(b, sizeof(b), "%d/%d", t - 10, t);
   else snprintf(b, sizeof(b), "%d", t);
   Ink ink = t > 21 ? HOT_INK : (t == 21 ? HOT_INK : LIT_INK);

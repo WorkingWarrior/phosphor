@@ -40,7 +40,7 @@ inline void set(int x, int y, uint8_t c)
 {
   if ((unsigned)x < (unsigned)W && (unsigned)y < (unsigned)H) buf[y][x] = c;
 }
-inline uint8_t get(int x, int y) { return (unsigned)x < (unsigned)W && (unsigned)y < (unsigned)H ? buf[y][x] : CLR; }
+inline uint8_t get(int x, int y) { return (unsigned)x < (unsigned)W && (unsigned)y < (unsigned)H ? buf[y][x] : (uint8_t)CLR; }
 void rect(int x, int y, int w, int h, uint8_t c);
 void disc(int cx, int cy, int r, uint8_t c);
 // Vertical bands from top to bottom (a sky or water gradient) with a 2x2 ordered dither between neighbours.

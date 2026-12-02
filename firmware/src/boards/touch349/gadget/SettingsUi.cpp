@@ -442,7 +442,7 @@ static void drawValue()
       if (!settings::nightWindow(settings::nightMode(), a, b)) {
         value = T("OFF");
       } else {
-        char w[16];
+        char w[48];
         snprintf(w, sizeof(w), "%02d:%02d-%02d:%02d", a / 60, a % 60, b / 60, b % 60);
         value = w;
         char n[32];
@@ -490,7 +490,7 @@ void SettingsUi_Draw()
   clip(PX0 - 4, 0, W, H);
   if (sel == HELP) {
     const HelpPage &h = HELP_PAGES[help_page];
-    char corner[8];
+    char corner[24];
     snprintf(corner, sizeof(corner), "%d/%d", help_page + 1, HELP_COUNT);
     const char *lines[4] = { T(h.en[0]), T(h.en[1]), T(h.en[2]), T(h.en[3]) };
     drawLines(T(h.title), lines, 4, false, corner);

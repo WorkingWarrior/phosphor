@@ -196,25 +196,6 @@ static void vrect(int x0, int y0, int x1, int y1, const int *c0, const int *c1)
       tx(x, y, lerpi(c0[0], c1[0], y - y0, y1 - y0), lerpi(c0[1], c1[1], y - y0, y1 - y0),
          lerpi(c0[2], c1[2], y - y0, y1 - y0));
 }
-// Rectangle with a horizontal 3-band shading (lit left, body, shadow right), for round funnels
-static void funnel(int x0, int x1, int y0, int y1)
-{
-  int w = x1 - x0 + 1;
-  for (int y = y0; y <= y1; y++)
-    for (int x = x0; x <= x1; x++) {
-      int k = (x - x0) * 6 / w;  // 0..5
-      int r = k == 0 ? 236 : (k <= 3 ? 208 : (k == 4 ? 168 : 128));
-      int g = k == 0 ? 104 : (k <= 3 ? 70 : (k == 4 ? 50 : 38));
-      int b = k == 0 ? 72 : (k <= 3 ? 46 : (k == 4 ? 38 : 32));
-      tx(x, y, r, g, b);
-    }
-  for (int x = x0; x <= x1; x++) {  // black cap
-    for (int y = y0; y < y0 + 3; y++) tx(x, y, 24 + (x - x0) * 2, 26 + (x - x0) * 2, 34 + (x - x0) * 2);
-    tx(x, y0 + 5, 236, 238, 240);  // white band
-    tx(x, y0 + 6, 214, 218, 224);
-  }
-}
-
 // A four-funnel ocean liner, bow to the right: long black hull with a gold line, red below the waterline, white
 // decks, buff funnels with black tops raked aft, two masts with the aerial strung between them.
 static int hullTop(int x) { return x > 124 ? 20 : (x < 18 ? 21 : 22); }

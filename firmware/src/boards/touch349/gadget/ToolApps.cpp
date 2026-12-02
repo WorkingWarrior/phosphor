@@ -564,7 +564,7 @@ static void breatheDraw(const DateTime &)
     text(T("BOX BREATHING 4-4-4-4"), X0, 90, 2, DIM_INK);
   } else {
     text(T(EN[br_phase]), X0, 24, 5, br_phase % 2 ? HOT_INK : LIT_INK);
-    char n[4];
+    char n[12];
     snprintf(n, sizeof(n), "%d", 4 - (int)(br_elapsed / 1000));
     text(n, X0, 84, 8, br_running ? LIT_INK : DIM_INK);
     if (!br_running) text(TCTX("breathe", "PAUSED"), X0 + 70, 100, 2, DIM_INK);

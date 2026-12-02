@@ -280,7 +280,7 @@ static void lighthouse(Light l)
   for (int y = top; y < base - 6; y++) {  // tower, red and white bands, a little wider at the foot
     int hw = 4 + (y - top) / 9;
     uint8_t c = ((y - top) / 6) % 2 ? R2 : N6;
-    for (int x = cx - hw; x <= cx + hw; x++) set(x, y, x == cx + hw ? (c == N6 ? N4 : R1) : c);
+    for (int x = cx - hw; x <= cx + hw; x++) set(x, y, x == cx + hw ? (uint8_t)(c == N6 ? N4 : R1) : c);
   }
   rect(cx - 6, top - 1, 13, 1, N3);  // gallery
   rect(cx - 4, top - 7, 9, 6, N2);   // lantern room
@@ -439,7 +439,7 @@ static void palm(Light l)
     float a = k / 44.0f;
     tx = 30 + (int)(a * a * 14 + a * sway * 2);
     ty = 82 - k;
-    rect(tx - 1, ty, 3, 1, (k % 4 == 0 && l != Light::Night) ? D1 : trunk);
+    rect(tx - 1, ty, 3, 1, (k % 4 == 0 && l != Light::Night) ? (uint8_t)D1 : trunk);
   }
   static const float ANG[] = { -2.7f, -2.2f, -1.6f, -0.9f, -0.4f, 0.1f };
   for (int f = 0; f < 6; f++) {

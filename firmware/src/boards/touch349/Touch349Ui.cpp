@@ -51,7 +51,7 @@ static void drawBattery(int x, int y)
   u8g2_DrawFrame(u8g2, x, y, 34, 16);
   u8g2_DrawBox(u8g2, x + 34, y + 4, 3, 8);
   u8g2_DrawBox(u8g2, x + 2, y + 2, (30 * level) / 100, 12);
-  char text[8];
+  char text[16];
   snprintf(text, sizeof(text), "%d%%", level);
   u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
   u8g2_DrawUTF8(u8g2, x - u8g2_GetUTF8Width(u8g2, text) - 6, y + 14, text);
@@ -92,7 +92,7 @@ static void drawStatus(int y)
 {
   drawBattery(W - MARGIN - 38, y);
   u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
-  char pct[8];
+  char pct[16];
   snprintf(pct, sizeof(pct), "%d%%", std::max(state.batt_pct, 0));
   int battery_left = W - MARGIN - 38 - u8g2_GetUTF8Width(u8g2, pct) - 6;
   drawWifi(battery_left - 12, y - 1);

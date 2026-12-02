@@ -431,7 +431,7 @@ void panelC64(const char *corner)
     vfd::rect(lx + 10, 10, 4, 14, C(149, 149, 149)), vfd::rect(lx + 18, 10, 4, 14, C(149, 149, 149));
   }
   cornerText(corner, 630, 10, C(149, 149, 149));
-  char digits[8];
+  char digits[24];
   clockText(digits, sizeof(digits));
   MachineDigits_Draw(digits, 448, 36, 34, 56, 3);
   const int pw = 184, fill = progressFill(pw) / 4 * 4;
@@ -460,7 +460,7 @@ void panelAmiga(const char *corner)
     vfd::rect(lx + 10, 6, 4, 14, white), vfd::rect(lx + 18, 6, 4, 14, white);
   }
   cornerText(corner, 626, 6, white);
-  char digits[8];
+  char digits[24];
   clockText(digits, sizeof(digits));
   MachineDigits_Draw(digits, 450, 36, 32, 56, 4);
   // progress: a sunken trough with a copper gradient (orange to yellow, 12-bit steps)
@@ -498,7 +498,7 @@ void panelAtari(const char *corner)
     vfd::rect(lx + 8, 8, 8, 16, grey), vfd::rect(lx + 24, 8, 8, 16, grey);
   }
   cornerText(corner, 632, 10, warm);
-  char digits[8];
+  char digits[24];
   clockText(digits, sizeof(digits));
   MachineDigits_Draw(digits, 456, 36, 24, 60, 8);
   const int pw = 176, fill = progressFill(pw) / 8 * 8;
@@ -553,7 +553,7 @@ void Study_Draw(const char *corner_text)
     rect(lx + 10, 10, 4, 14, DIM), rect(lx + 18, 10, 4, 14, DIM);
   }
   cornerText(corner_text, vfd::W - 12, 10, DIM);
-  char digits[8];
+  char digits[24];
   clockText(digits, sizeof(digits));
   Ink big = running ? Ink{ LIT, HALO, GHOST } : Ink{ LIT, NONE, GHOST };
   seg(digits, px0 + 2, 36, 32, 56, 7, 7, big);

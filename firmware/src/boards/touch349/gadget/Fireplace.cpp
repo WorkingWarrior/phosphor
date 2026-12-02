@@ -237,8 +237,8 @@ static void lights()
     if (x % 10 == 5) {
       int i = (x / 10) % 4;
       bool on = ((frame_no / 14) + x / 10) % 5 != 0;
-      set(x, y + 1, on ? BULB[i] : N2);
-      set(x, y + 2, on ? BULB[i] : N2);
+      set(x, y + 1, on ? BULB[i] : (uint8_t)N2);
+      set(x, y + 2, on ? BULB[i] : (uint8_t)N2);
     }
   }
 }

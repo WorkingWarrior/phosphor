@@ -20,7 +20,7 @@
 #define MIN_FREE_HEAP 38000           // a TLS handshake wants most of the internal RAM that is left (about 47 KB idle); below it, wait
 
 static bool (*busy_fn)() = nullptr;
-static char newer[16] = "";
+static char newer[24] = "";
 static uint32_t heap_before = 0, heap_after = 0;
 static int last_code = 0;  // HTTP status (or the negative esp_err_t) of the last request, for /status
 
