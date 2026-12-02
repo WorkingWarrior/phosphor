@@ -2,7 +2,7 @@
 
 // Istanbul weather from Open-Meteo (no key), fetched in a background task every 20 minutes.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 enum class Sky { Unknown, Clear, PartCloud, Cloud, Fog, Drizzle, Rain, Shower, Snow, Storm };
 

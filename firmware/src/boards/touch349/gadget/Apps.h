@@ -6,7 +6,7 @@
 // To add an app: define an App (ToolApps.cpp has five) and list it in TOOLS or PLAY in Apps.cpp. A menu page is in the
 // page ring only while it lists at least one app.
 
-#include <Arduino.h>
+#include <stdint.h>
 #include "Gadget.h"
 
 struct App {

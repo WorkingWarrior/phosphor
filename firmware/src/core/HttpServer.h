@@ -7,8 +7,9 @@
 // (urlencoded or the plain fields of a multipart one), and "plain" for any other body. A multipart file goes to the
 // route's upload callback piece by piece (Start, Write..., End, or Aborted if the connection breaks), as WebServer did.
 
-#include <Arduino.h>
 #include <esp_http_server.h>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace http {
@@ -17,7 +18,7 @@ enum class UploadStatus { Start, Write, End, Aborted };
 
 struct Upload {
   UploadStatus status;
-  String filename;
+  std::string filename;
   const uint8_t *buf = nullptr;
   size_t currentSize = 0;
 };
@@ -26,16 +27,16 @@ class Req {
  public:
   explicit Req(httpd_req_t *r) : raw(r) {}
   bool hasArg(const char *key) const;
-  String arg(const char *key) const;  // "" when missing
+  std::string arg(const char *key) const;  // "" when missing
   bool hasHeader(const char *key) const;
-  String header(const char *key) const;
-  void send(int code, const char *type, const String &body) { send(code, type, body.c_str(), body.length()); }
+  std::string header(const char *key) const;
+  void send(int code, const char *type, const std::string &body) { send(code, type, body.c_str(), body.size()); }
   void send(int code, const char *type, const char *body, size_t len);
   // The request carried a file and it arrived whole.
   bool uploadDone() const { return upload_end; }
 
   httpd_req_t *raw;
-  std::vector<std::pair<String, String>> args;
+  std::vector<std::pair<std::string, std::string>> args;
   bool upload_end = false;
   bool sent = false;
 };

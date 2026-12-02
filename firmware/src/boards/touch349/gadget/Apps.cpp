@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "Apps.h"
+#include <math.h>
+#include <string.h>
 #include <algorithm>
 #include "../../../core/state.h"
 #include "Radio.h"
@@ -50,7 +52,7 @@ static constexpr int TILE_Y = 14, TILE_H = 144, TILE_GAP = 8, EDGE = 18, TILE_MA
 
 static void tileSpan(int i, int n, int &x, int &w)
 {
-  w = min(TILE_MAX_W, (W - 2 * EDGE - TILE_GAP * (n - 1)) / n);
+  w = std::min(TILE_MAX_W, (W - 2 * EDGE - TILE_GAP * (n - 1)) / n);
   x = (W - (n * w + (n - 1) * TILE_GAP)) / 2 + i * (w + TILE_GAP);
 }
 
@@ -66,7 +68,7 @@ void Apps_DrawMenu(Mode menu)
 {
   int n;
   const App *const *list = menuList(menu, n);
-  n = min(n, MAX_TILES);
+  n = std::min(n, MAX_TILES);
   clear();
   bool c64 = theme::current() == theme::C64;
   uint16_t fill = c64 ? HALO : GHOST;
@@ -95,7 +97,7 @@ void Apps_TapMenu(Mode menu, int x, int y)
 {
   int n;
   const App *const *list = menuList(menu, n);
-  n = min(n, MAX_TILES);
+  n = std::min(n, MAX_TILES);
   if (n <= 0) return;
   int x0, w;
   tileSpan(0, n, x0, w);

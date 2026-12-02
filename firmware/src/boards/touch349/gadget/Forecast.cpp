@@ -54,11 +54,11 @@ void Forecast_Draw(const WeatherNow &w, const char *const days[3])
     }
     centered(days[i], cx, 12, 3, DIM_INK);
     bigIcon(d.sky, cx, 52);
-    centered((String(d.t_max) + "°").c_str(), cx - 36, 100, 4, LIT_INK);
-    centered((String(d.t_min) + "°").c_str(), cx + 56, 108, 3, DIM_INK);
+    centered((std::to_string(d.t_max) + "°").c_str(), cx - 36, 100, 4, LIT_INK);
+    centered((std::to_string(d.t_min) + "°").c_str(), cx + 56, 108, 3, DIM_INK);
     if (d.rain >= 0) {
-      String r = Percent(d.rain);
-      centered((String(T("RAIN ")) + r).c_str(), cx, 142, 2, d.rain >= 50 ? HOT_INK : DIM_INK);
+      std::string r = Percent(d.rain);
+      centered((std::string(T("RAIN ")) + r).c_str(), cx, 142, 2, d.rain >= 50 ? HOT_INK : DIM_INK);
     }
   }
 }

@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "Fireplace.h"
+#include <esp_random.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include "Motion.h"
@@ -95,7 +99,7 @@ static void logDraw()
 {
   if (log_t < 0) return;
   int rest = FY + FH - 12, ly = log_t < LOG_FALL ? rest - 20 + log_t * 20 / LOG_FALL : rest;
-  int lw = min(34, FW * 6 / 10), lx = FX + (FW - lw) / 2;
+  int lw = std::min(34, FW * 6 / 10), lx = FX + (FW - lw) / 2;
   rect(lx, ly, lw, 5, D2);
   rect(lx, ly, lw, 1, D3);
   rect(lx, ly + 4, lw, 1, D1);
@@ -141,7 +145,7 @@ static void yarnStep()
   if (kit_on) {
     float dx = kit_leaving ? (kit_x < W / 2 ? -100 : 100) : yarn_x - kit_x;
     if (fabsf(dx) > (kit_leaving ? 0 : 9)) {
-      float sp = kit_leaving ? 1.1f : min(1.3f, 0.25f + fabsf(dx) * 0.04f);
+      float sp = kit_leaving ? 1.1f : std::min(1.3f, 0.25f + fabsf(dx) * 0.04f);
       kit_dir = dx > 0 ? 1 : -1;
       kit_x += kit_dir * sp;
     }
@@ -228,7 +232,7 @@ static void lights()
   static const uint8_t BULB[] = { F4, M2, C3, G3 };
   for (int x = 0; x < W; x++) {
     int seg = x % 80;
-    int y = 2 + (int)(sinf(seg / 80.0f * PI) * 4);
+    int y = 2 + (int)(sinf(seg / 80.0f * M_PI) * 4);
     set(x, y, N3);
     if (x % 10 == 5) {
       int i = (x / 10) % 4;
@@ -260,7 +264,7 @@ static void bigWindow()
     int px0 = x0 + p[0], base = y0 + h - 7;
     for (int y = 0; y < p[1]; y++) {
       int hw = y * 5 / p[1] + (y % 4 == 3);
-      for (int x = -hw; x <= hw; x++) set(px0 + x, base - p[1] + y, (y % 4 == 0 && abs(x) == hw) ? N5 : G1);
+      for (int x = -hw; x <= hw; x++) set(px0 + x, base - p[1] + y, (y % 4 == 0 && std::abs(x) == hw) ? N5 : G1);
     }
     rect(px0, base, 1, 2, D1);
   }
@@ -371,7 +375,7 @@ static void cat()
   float flick = (now > flick_at && now < flick_at + 700) ? sinf((float)(now - flick_at) * 0.02f) * 3 : 0;
   for (int k = 0; k < 40; k++) {
     float a = k / 40.0f;
-    float x = 58 - a * 40, y = 24 + sinf(a * PI) * 1.5f;
+    float x = 58 - a * 40, y = 24 + sinf(a * M_PI) * 1.5f;
     if (k > 32) y -= (k - 32) * 0.5f + flick * (k - 32) / 8.0f;
     for (int d = -1; d <= 1; d++) paint(lroundf(x), lroundf(y) + d, k > 35 ? 3 : 1);
   }

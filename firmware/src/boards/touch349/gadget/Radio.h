@@ -4,7 +4,8 @@
 // a small spectrum analyzer on the decoded samples, and beeps mixed into whatever plays (or played alone).
 // All calls are safe from the UI loop; the stream work happens in the radio task on core 0.
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 #include "../../../hw/i2c_bsp.h"
 #include "Settings.h"
 
@@ -21,7 +22,7 @@ void Radio_Toggle();
 RadioState Radio_State();
 bool Radio_On();               // playing or trying to
 int Radio_Station();           // the station playing or last played
-String Radio_Title();          // "ARTIST - SONG" from the stream, empty if none yet
+std::string Radio_Title();          // "ARTIST - SONG" from the stream, empty if none yet
 
 int Radio_Volume();            // 0..100
 void Radio_SetVolume(int pct);

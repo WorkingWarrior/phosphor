@@ -4,7 +4,8 @@
 // the VFD look: clock + alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
 // Vertical swipes change the volume everywhere. The board feeds it gestures and button presses.
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 #include "../../../core/Board.h"
 #include "../../../hw/i2c_bsp.h"
 
@@ -37,4 +38,4 @@ bool Gadget_MaySleep(const DateTime &now);
 // HTTP /cmd: radio (station index | next | stop | toggle), vol (0..100), alarm (HH:MM | on | off), timer (start |
 // reset | +N / -N minutes | seconds), sky (preview a Sky index, "n" suffix = night, -1 = the real one). Answers with
 // the gadget state as JSON; empty for an unknown command.
-String Gadget_Command(const String &name, const String &arg);
+std::string Gadget_Command(const std::string &name, const std::string &arg);

@@ -1,10 +1,13 @@
 #ifdef BOARD_TOUCH349
 
 #include "Motion.h"
+#include <math.h>
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #define QMI_ADDR 0x6b
 #define REG_WHO_AM_I 0x00  // 0x05
@@ -119,7 +122,7 @@ static void sampleTask(void *)
       reads_n = 0;
     }
     reads_n = reads_n + 1;
-    float dt = min(0.05f, max(0.001f, (float)(now - last) / 1000.0f));
+    float dt = std::min(0.05f, std::max(0.001f, (float)(now - last) / 1000.0f));
     last = now;
     float s[3];
     for (int i = 0; i < 3; i++) s[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8)) / 16384.0f;
@@ -137,7 +140,7 @@ static void sampleTask(void *)
     float dev = fabsf(mag - base);
     base += (mag - base) * kb;
     float dev_g = fabsf(mag - 1);
-    sh = max(sh * expf(-dt / 0.35f), std::clamp((dev_g - 0.35f) / 0.9f, 0.0f, 1.0f));
+    sh = std::max(sh * expf(-dt / 0.35f), std::clamp((dev_g - 0.35f) / 0.9f, 0.0f, 1.0f));
     shake = sh;
 
     int bi = sec & 3;

@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Px.h"
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
 #include "Vfd.h"
@@ -40,8 +43,8 @@ void clear(uint8_t c)
 
 void rect(int x, int y, int w, int h, uint8_t c)
 {
-  int x0 = max(0, x), y0 = max(0, y), x1 = min(W, x + w), y1 = min(H, y + h);
-  for (int yy = y0; yy < y1; yy++) memset(&buf[yy][x0], c, max(0, x1 - x0));
+  int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(W, x + w), y1 = std::min(H, y + h);
+  for (int yy = y0; yy < y1; yy++) memset(&buf[yy][x0], c, std::max(0, x1 - x0));
 }
 
 void disc(int cx, int cy, int r, uint8_t c)
@@ -165,7 +168,7 @@ static void buildPairs()
     for (int i = 0; i < COLORS; i++) {
       Rgb c = unpack(PALETTE[i]);
       auto q = [](float v) { return (int)((int)(v + 8) / 17) * 17; };
-      pair_a[i] = pair_b[i] = rgb(min(255, q(c.r)), min(255, q(c.g)), min(255, q(c.b)));
+      pair_a[i] = pair_b[i] = rgb(std::min(255, q(c.r)), std::min(255, q(c.g)), std::min(255, q(c.b)));
     }
     return;
   }
@@ -188,7 +191,7 @@ static void buildPairs()
     float f = std::clamp(powf(lum, 0.8f) * 1.15f, 0.0f, 1.0f) * (n - 1);
     int k = (int)f;
     float fr = f - k;
-    Rgb lo = unpack(ramp[k]), hi = unpack(ramp[min(k + 1, n - 1)]);
+    Rgb lo = unpack(ramp[k]), hi = unpack(ramp[std::min(k + 1, n - 1)]);
     Rgb want = { lo.r + (hi.r - lo.r) * fr, lo.g + (hi.g - lo.g) * fr, lo.b + (hi.b - lo.b) * fr };
     bestPair(want, set, all565, 13, pair_a[i], pair_b[i]);
   }
@@ -240,7 +243,7 @@ void overlay(int bw, int bh, uint16_t solid)
   if (!pairs_ready) setTheme(cur);
   if (!buf) begin();
   uint16_t *cv = vfd::canvas();
-  int mx = ~(max(1, bw) - 1), my = ~(max(1, bh) - 1);
+  int mx = ~(std::max(1, bw) - 1), my = ~(std::max(1, bh) - 1);
   bool flat = bw > 2;  // a 2600 block is one flat color: no checker between two
   for (int y = 0; y < H; y++) {
     uint16_t *r0 = cv + (2 * y) * vfd::W, *r1 = r0 + vfd::W;

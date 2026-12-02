@@ -1,5 +1,8 @@
 #ifdef BOARD_TOUCH349
 #include "ClockFaces.h"
+#include <math.h>
+#include <stdio.h>
+#include "../../../core/Str.h"
 #include <algorithm>
 #include <esp_timer.h>
 #include "Theme.h"
@@ -50,7 +53,7 @@ uint32_t codepoint(const char *&s)
   return cp;
 }
 
-void label(const String &s, int x, int y, uint16_t color, bool shadow = false, int pitch = 2, int advance = 0)
+void label(const std::string &s, int x, int y, uint16_t color, bool shadow = false, int pitch = 2, int advance = 0)
 {
   const Font &font = *style().font;
   if (&font == &VFD_FONT) {
@@ -73,7 +76,7 @@ void label(const String &s, int x, int y, uint16_t color, bool shadow = false, i
   draw(0, 0, color);
 }
 
-void bigTime(const String &s)
+void bigTime(const std::string &s)
 {
   const Font &font = AMIGA_FONT;
   int sx = 11, y = 24;
@@ -94,7 +97,7 @@ void bigTime(const String &s)
           else if (pass == 1) rect(xx - 2, yy - 2, sx + 4, sy + 4, 0);
           else for (int j = 0; j < sy; j += 2) {
             int row = (yy + j - y) / 2;
-            rect(xx, yy + j, sx, min(2, sy - j), CHROME[min(row * 36 / 62, 35)]);
+            rect(xx, yy + j, sx, std::min(2, sy - j), CHROME[std::min(row * 36 / 62, 35)]);
           }
         }
       }
@@ -118,7 +121,7 @@ void panel(int x0, int y0, int w, int h)
   rect(x0 + w - 2, y0, 2, h, 0);
 }
 
-void atariTime(const String &s)
+void atariTime(const std::string &s)
 {
   // Cool rows over the warm sunset bands, one color per block row like the 2600 changed colors per line.
   static const uint16_t COLORS[] = { rgb(236, 236, 236), rgb(164, 224, 252), rgb(144, 204, 232),
@@ -158,7 +161,7 @@ void ClockFaces_Draw(const ClockFace &f)
     clip(400, 14, 632, 166);
     label("AL", 412, 26, f.alarm_on ? hot : dim, amiga);
     label(f.period, 412, 48, dim, amiga);
-    String day = textWidth(f.weekday.c_str(), 3) <= 138 ? f.weekday : f.short_weekday;
+    std::string day = textWidth(f.weekday.c_str(), 3) <= 138 ? f.weekday : f.short_weekday;
     label(day, 492, 26, bright, amiga, 3);
     // Keep full Turkish months inside the right column.
     label(f.calendar_date, 492, 54, bright, amiga, 2,
@@ -179,7 +182,7 @@ void ClockFaces_Draw(const ClockFace &f)
       rect(412, 122, 2, 18, bright); rect(444, 122, 2, 18, bright);
       rect(446, 128, 4, 8, bright);
       rect(416, 126, (26 * pct / 100) / (atari ? 4 : 1) * (atari ? 4 : 1), 10, ink);
-      label(String(pct) + "%", 412, 148, bright, amiga);
+      label(std::to_string(pct) + "%", 412, 148, bright, amiga);
       if (f.charging) sprite(BOLT, 5, 456, 126, 2, hot);
     }
     noClip();
@@ -196,17 +199,17 @@ void ClockFaces_Draw(const ClockFace &f)
   } else {
     label("READY.", 30, 16, BASIC);
     if (f.update.length()) {  // top right, where the cursor line is empty
-      String u = String(T("NEW ")) + f.update;
+      std::string u = std::string(T("NEW ")) + f.update;
       label(u, W - theme::def().border_w - 24 - MachineTextWidth(u), 16, BASIC_DIM);
     }
     if (f.cursor) rect(30, 32, 16, 16, BASIC);
     MachineBlockText(f.time, (W - MachineBlockText(f.time, 0, 0, false)) / 2, 56);
-    String date = f.date, alarm = f.ringing ? f.alarm : "ALARM " + f.alarm;
-    String batt = f.battery >= 0 ? "   " + String(T("BATT ")) + String(f.battery) + "%" : "";
+    std::string date = f.date, alarm = f.ringing ? f.alarm : "ALARM " + f.alarm;
+    std::string batt = f.battery >= 0 ? "   " + std::string(T("BATT ")) + std::to_string(f.battery) + "%" : "";
     int available = W - 2 * (theme::def().border_w + 24);
     if (MachineTextWidth(date + "   " + alarm + batt) > available) batt = "";
     if (MachineTextWidth(date + "   " + alarm) > available)
-      date = MachineFit(date, max(0, available / 16 - MachineTextWidth(alarm) / 16 - 3));
+      date = MachineFit(date, std::max(0, available / 16 - MachineTextWidth(alarm) / 16 - 3));
     int x = (W - MachineTextWidth(date + "   " + alarm + batt)) / 2;
     label(date, x, 128, BASIC); x += MachineTextWidth(date + "   ");
     if (!f.ringing || f.alarm_lit) label(alarm, x, 128, f.alarm_lit ? BASIC_DIM : BASIC_OFF);
@@ -219,7 +222,7 @@ void ClockFaces_Draw(const ClockFace &f)
   }
   setStyle(saved);
 }
-void ClockFaces_Banner(const String &line)
+void ClockFaces_Banner(const std::string &line)
 {
   Style saved = style();
   theme::Id t = theme::current();
@@ -227,7 +230,7 @@ void ClockFaces_Banner(const String &line)
   bool vfdFont = style().font == &VFD_FONT && t == theme::VFD;
   int pitch = 2, w = vfdFont ? textWidth(line.c_str(), 2) : MachineTextWidth(line);
   if (!vfdFont && w > W - 80) pitch = 1, w /= 2;  // a long line in the machine fonts: half-size glyphs
-  int bw = min(W - 40, w + 40), bx = (W - bw) / 2, by = 128, bh = 32;
+  int bw = std::min(W - 40, w + 40), bx = (W - bw) / 2, by = 128, bh = 32;
   uint16_t ink;
   noClip();
   if (t == theme::VFD) {
@@ -249,7 +252,7 @@ void ClockFaces_Banner(const String &line)
   label(line, bx + (bw - w) / 2, by + (pitch == 1 ? 12 : 9), ink, t == theme::AMIGA && pitch == 2, pitch);
   setStyle(saved);
 }
-void MachineLabel(const String &s, int x, int y, uint16_t color, bool shadow) { label(s, x, y, color, shadow); }
+void MachineLabel(const std::string &s, int x, int y, uint16_t color, bool shadow) { label(s, x, y, color, shadow); }
 void MachinePanel(int x, int y, int w, int h) { panel(x, y, w, h); }
 
 void MachineShade(int x0, int y0, int w, int h)
@@ -261,14 +264,14 @@ void MachineShade(int x0, int y0, int w, int h)
   }
 }
 
-String MachineFit(const String &s, int cells)
+std::string MachineFit(const std::string &s, int cells)
 {
   const char *p = s.c_str(), *begin = p;
   while (*p && cells-- > 0) codepoint(p);
-  return s.substring(0, p - begin);
+  return str::sub(s, 0, p - begin);
 }
 
-int MachineTextWidth(const String &s)
+int MachineTextWidth(const std::string &s)
 {
   const char *p = s.c_str(); int n = 0;
   while (*p) { codepoint(p); n++; }
@@ -277,7 +280,7 @@ int MachineTextWidth(const String &s)
 
 uint8_t MachineGlyphRow(const uint8_t *rows, uint32_t ch, int r) { return ch == '0' && r >= 2 && r <= 5 ? rows[1] : rows[r]; }
 
-int MachineBlockText(const String &s, int x, int y, bool draw)
+int MachineBlockText(const std::string &s, int x, int y, bool draw)
 {
   const char *p = s.c_str(); int advance = 0, right = 0;
   while (*p) {
@@ -287,7 +290,7 @@ int MachineBlockText(const String &s, int x, int y, bool draw)
     if (rows) for (int r = 0; r < 7; r++) {
       uint8_t bits = MachineGlyphRow(rows, ch, r);
       for (int c = 0; c < 8; c++) if (bits & (0x80 >> c)) {
-        right = max(right, advance + shift + (c + 1) * 8);
+        right = std::max(right, advance + shift + (c + 1) * 8);
         if (draw) rect(x + advance + shift + c * 8, y + r * 8, 8, 8, BASIC);
       }
     }
@@ -296,7 +299,7 @@ int MachineBlockText(const String &s, int x, int y, bool draw)
   return right;
 }
 
-void MachineTemperature(const String &s, int x, int y, bool amiga, bool atari)
+void MachineTemperature(const std::string &s, int x, int y, bool amiga, bool atari)
 {
   int sx = atari ? 16 : 8, sy = atari ? 14 : 8;
   const Font &font = amiga ? AMIGA_FONT : C64_FONT;
@@ -313,7 +316,7 @@ void MachineTemperature(const String &s, int x, int y, bool amiga, bool atari)
         if (pass == 0) rect(xx+4, yy+4, sx, sy, 0);
         else if (pass == 1) rect(xx-2, yy-2, sx+4, sy+4, 0);
         else if (pass == 2) for (int j=0;j<sy;j+=2)
-          rect(xx, yy+j, sx, 2, atari ? rgb(164-r*15,224-r*17,252-r*15) : CHROME[min((r*sy+j)/2,35)]);
+          rect(xx, yy+j, sx, 2, atari ? rgb(164-r*15,224-r*17,252-r*15) : CHROME[std::min((r*sy+j)/2,35)]);
       }
       cx += 64;
     }
@@ -329,7 +332,7 @@ void MachineTemperature(const String &s, int x, int y, bool amiga, bool atari)
 }
 
 // One bounded text path for all machine HUDs, including UTF-8 titles and weather readings.
-void MachineReading(const String &s, int x, int y, int w, uint16_t col, bool scroll, bool outline)
+void MachineReading(const std::string &s, int x, int y, int w, uint16_t col, bool scroll, bool outline)
 {
   int width = textWidth(s.c_str(), 2);
   int span = width + 48, off = scroll && width > w ? (int)(((esp_timer_get_time() / 1000) / 35) % span) : 0;
@@ -347,7 +350,7 @@ void MachineReading(const String &s, int x, int y, int w, uint16_t col, bool scr
 }
 
 // Timer glyphs reuse the clock's chrome and 2600 scanline colors at a smaller pitch.
-void MachineTimerDigits(const String &s, bool hot)
+void MachineTimerDigits(const std::string &s, bool hot)
 {
   if (theme::current() == theme::C64) {
     MachineWashText(s, 24, 12, hot ? rgb(184,105,98) : 0);
@@ -369,8 +372,8 @@ void MachineTimerDigits(const String &s, bool hot)
         if (pass == 0) rect(xx+4, yy+4, sx, sy, 0);
         else if (pass == 1) rect(xx-2, yy-2, sx+4, sy+4, 0);
         else for (int j=0;j<sy;j+=2)
-          rect(xx, yy+j, sx, min(2,sy-j), hot ? (atari ? (r < 3 ? rgb(252,188,148) : rgb(208,128,92)) : ORANGE) :
-               atari ? rgb(164-r*15,224-r*17,252-r*15) : CHROME[min((r*sy+j)/2,35)]);
+          rect(xx, yy+j, sx, std::min(2,sy-j), hot ? (atari ? (r < 3 ? rgb(252,188,148) : rgb(208,128,92)) : ORANGE) :
+               atari ? rgb(164-r*15,224-r*17,252-r*15) : CHROME[std::min((r*sy+j)/2,35)]);
       }
       x += ch == ':' ? (atari ? 24 : 32) : (atari ? 72 : 64);
     }
@@ -395,7 +398,7 @@ void RadioFaces_Draw(const RadioFaceData &f)
   }
   clip(16, 4, right + 12, 130);
   label(f.channel, 16, 10, amiga ? ORANGE : dim, amiga);
-  label(f.genre, max(96, 16 + textWidth(f.channel.c_str(), 2) + 14), 10, accent, amiga);  // 8 px fonts run longer
+  label(f.genre, std::max(96, 16 + textWidth(f.channel.c_str(), 2) + 14), 10, accent, amiga);  // 8 px fonts run longer
   label(MachineFit(f.station, slot ? 13 : 16), 16, 38, bright, amiga, 3);
   if (f.show_volume) {
     label(f.volume_label, 16, 78, bright, amiga);
@@ -422,7 +425,7 @@ void RadioFaces_Draw(const RadioFaceData &f)
     static uint32_t tick = 0;
     static int64_t last = 0;
     int64_t now = (esp_timer_get_time() / 1000);
-    if (f.playing && last) tick += min(uint32_t(200), uint32_t(now - last));
+    if (f.playing && last) tick += std::min(uint32_t(200), uint32_t(now - last));
     last = now;
     clip(16, 96, right + 12, 128);
     for (int k = 0; k < 2; k++) {
@@ -445,7 +448,7 @@ void RadioFaces_Draw(const RadioFaceData &f)
       rect(x, major ? 106 : 110, atari ? 4 : major ? 2 : 1, major ? 10 : 6,
            atari ? (major ? rgb(144, 144, 144) : rgb(68, 68, 68)) : major ? WHITE : BASIC_DIM);
     }
-    int nx = 16 + f.station_index * (right - 16) / max(f.station_count - 1, 1);
+    int nx = 16 + f.station_index * (right - 16) / std::max(f.station_count - 1, 1);
     if (atari) rect(nx / 4 * 4 - 4, 100, 8, 22, rgb(252, 252, 104));
     else { rect(nx - 3, 100, 6, 22, 0); rect(nx - 1, 102, 2, 18, WHITE); }
   }
@@ -464,7 +467,7 @@ void RadioFaces_Draw(const RadioFaceData &f)
       if (cur) rect(x, 136, 83, 28, fill);
       if (!atari) frame(x, 136, 83, 28, BASIC);
     }
-    String key = MachineFit(f.genres[i], 5);
+    std::string key = MachineFit(f.genres[i], 5);
     int width = textWidth(key.c_str(), 2);
     label(key, x + (83 - width) / 2, 143, cur ? 0 : atari || amiga ? bright : BASIC, amiga && !cur);
   }
@@ -483,9 +486,9 @@ void RadioFaces_Border()
   int b=theme::def().border_w, n=std::clamp(2+sum/20,2,8);
   for(int y=0;y<H;y+=4) {
     uint16_t c=LOAD[(y/4+(esp_timer_get_time() / 1000)/80)%n];
-    rect(0,y,b,min(4,H-y),c); rect(W-b,y,b,min(4,H-y),c);
-    if(y<b) rect(b,y,W-2*b,min(4,b-y),c);
-    if(y+4>H-b) rect(b,max(y,H-b),W-2*b,min(4,H-y)-(max(y,H-b)-y),c);
+    rect(0,y,b,std::min(4,H-y),c); rect(W-b,y,b,std::min(4,H-y),c);
+    if(y<b) rect(b,y,W-2*b,std::min(4,b-y),c);
+    if(y+4>H-b) rect(b,std::max(y,H-b),W-2*b,std::min(4,H-y)-(std::max(y,H-b)-y),c);
   }
 }
 #endif

@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "ToolApps.h"
+#include <math.h>
+#include <stdio.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include "../../../core/Prefs.h"
@@ -418,7 +420,7 @@ static void coinDraw(const DateTime &)
     face = c >= 0 ? 0 : 1;
     hop = sinf(3.14159265f * t) * 30.0f;
   }
-  int ry = max(3, (int)(R * fabsf(c)));
+  int ry = std::max(3, (int)(R * fabsf(c)));
   int cy = CY - (int)hop;
   if (machine()) return coinMachine(CX, cy - 6, R, ry, face);
   if (style().glow) ellipse(CX, cy, R + 3, ry + 3, HALO);
@@ -532,7 +534,7 @@ static void breatheMachine(int CX, int CY, int big, int sz)
   } else {
     static const char *const EN[4] = { N_("BREATHE IN"), N_("HOLD"), N_("BREATHE OUT"), N_("HOLD") };
     mtext(T(EN[br_phase]), X0, 18, 4, br_phase % 2 ? k.hot : k.bright, 424);
-    MachineDigits_Draw(String(4 - (int)(br_elapsed / 1000)), X0, 64, 56, 84, 0, br_phase % 2);
+    MachineDigits_Draw(std::to_string(4 - (int)(br_elapsed / 1000)), X0, 64, 56, 84, 0, br_phase % 2);
     char buf[24];
     snprintf(buf, sizeof(buf), "%s %d", T("CYCLES"), br_cycles);
     mtext(buf, 290, 84, 3, k.bright, 330);
@@ -646,7 +648,7 @@ static void scoreMachine(bool armed)
     mbands(mid, 0, W - mid, H, am ? RAM : RAT, am ? 5 : 4);
   }
   for (int y = 44; y < H; y += 16) rect(mid - 4, y, 8, 8, k.bright);  // the net
-  for (int h = 0; h < 2; h++) MachineDigits_Draw(String(score[h]), (h ? W * 3 / 4 : W / 4) - (score[h] > 9 ? 78 : 35), 40, 70, 104, 16, h && t != theme::C64);  // the C64's red would sink into the red court
+  for (int h = 0; h < 2; h++) MachineDigits_Draw(std::to_string(score[h]), (h ? W * 3 / 4 : W / 4) - (score[h] > 9 ? 78 : 35), 40, 70, 104, 16, h && t != theme::C64);  // the C64's red would sink into the red court
   uint16_t face = armed ? k.hot : 0;
   rect(RESET_X, RESET_Y, RESET_W, RESET_H, face);
   if (t == theme::AMIGA && !armed) {
@@ -728,10 +730,10 @@ static bool lampGesture(Gesture g, int, int)
       lamp_name_until = (esp_timer_get_time() / 1000) + 1500;
       return true;
     case Gesture::SwipeUp:
-      if (b >= 0) board().setBrightness(min(100, (b / 10 + 1) * 10), true);
+      if (b >= 0) board().setBrightness(std::min(100, (b / 10 + 1) * 10), true);
       return true;
     case Gesture::SwipeDown:
-      if (b >= 0) board().setBrightness(max(5, (b + 9) / 10 * 10 - 10), true);
+      if (b >= 0) board().setBrightness(std::max(5, (b + 9) / 10 * 10 - 10), true);
       return true;
     default: return true;
   }

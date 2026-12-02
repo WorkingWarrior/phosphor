@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "RadioFace.h"
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "../../../core/Str.h"
 #include <algorithm>
 #include <esp_timer.h>
 #include "../../../core/Prefs.h"
@@ -332,7 +336,7 @@ static void cassette()
   for (int r = 0; r < 2; r++) {
     cells.disc(cx[r] + 0.5f, cy + 0.5f, pack[r], 3);
     for (int k = 0; k < 8; k++) {  // the hub: alternate dots chase round while it turns
-      float a = k * PI / 4;
+      float a = k * M_PI / 4;
       cells.set(cx[r] + cosf(a) * 1.4f, cy + sinf(a) * 1.4f, (k + step) % 2 ? 1 : 0);
     }
     cells.set(cx[r], cy, 1);
@@ -497,7 +501,7 @@ static void eqScope()
     for (int i = 1; i < RADIO_TRACE; i++) {
       int x0 = EQ_X + 2 + (i - 1) * (EQ_W - 5) / (RADIO_TRACE - 1), x1 = EQ_X + 2 + i * (EQ_W - 5) / (RADIO_TRACE - 1);
       int y = mid - tr[i] * 40 / 100;
-      int ya = min(prev_y, y), yb = max(prev_y, y);
+      int ya = std::min(prev_y, y), yb = std::max(prev_y, y);
       if (pass == 0) rect(x0 - 1, ya - 1, x1 - x0 + 3, yb - ya + 4, HALO);
       else rect(x0, ya, x1 - x0 + 1, yb - ya + 2, LIT);
       prev_y = y;
@@ -540,18 +544,18 @@ bool RadioFace_Hold(int x, int y)
   return true;
 }
 
-void RadioFace_Command(const String &arg)
+void RadioFace_Command(const std::string &arg)
 {
   load();
   if (arg == "eq") eq = (eq + 1) % EQ_COUNT;
   else if (arg == "comp") slot = (slot + 1) % SLOT_COUNT;
-  else if (arg.startsWith("eq")) eq = std::clamp<long>(arg.substring(2).toInt(), 0, EQ_COUNT - 1);
-  else if (arg.startsWith("comp")) slot = std::clamp<long>(arg.substring(4).toInt(), 0, SLOT_COUNT - 1);
+  else if (arg.starts_with("eq")) eq = std::clamp<long>(atol(str::sub(arg, 2).c_str()), 0, EQ_COUNT - 1);
+  else if (arg.starts_with("comp")) slot = std::clamp<long>(atol(str::sub(arg, 4).c_str()), 0, SLOT_COUNT - 1);
   else return;
   save();
 }
 
-String RadioFace_Status()
+std::string RadioFace_Status()
 {
   load();
   RadioBeat b = Radio_Beat();

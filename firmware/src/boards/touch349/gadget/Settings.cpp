@@ -1,8 +1,13 @@
 #ifdef BOARD_TOUCH349
 
 #include "Settings.h"
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include "../../../core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
+#include <memory>
 #include "../../../core/Prefs.h"
 #include <esp_littlefs.h>
 #include <esp_partition.h>
@@ -18,7 +23,7 @@ static const char *PATH = "/fs/settings.txt";
 static const char *TMP_PATH = "/fs/settings.tmp";
 
 struct Values {
-  String city = "Istanbul";
+  std::string city = "Istanbul";
   float lat = 41.01f, lon = 28.98f;
   lang::Id language = lang::Id::EN;
   bool h24 = true;
@@ -29,13 +34,14 @@ struct Values {
   int night_dim = 15;
   int sleep = 1, sleep_after = 60;
   int lowbatt = 20, lowbatt_dim = 20;
-  String hide;    // comma list of hidden page keys
+  std::string hide;    // comma list of hidden page keys
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
   RadioStation stations[MAX_STATIONS];
   int n_stations = 0;
 };
 
+// About 3.5 KB (60 stations of std::string): every other Values lives on the heap, not on a task's stack.
 static Values cur;
 static bool fs_ok = false;
 static uint32_t ver = 1;
@@ -44,25 +50,25 @@ static int applied_off = 0x7fffffff;
 
 static void defaults(Values &v)
 {
-  v = Values();
+  v = std::move(*std::make_unique<Values>());
   v.n_groups = DEFAULT_GROUP_COUNT;
   for (int i = 0; i < v.n_groups; i++) v.groups[i] = { DEFAULT_GROUPS[i].key, DEFAULT_GROUPS[i].name };
-  v.n_stations = min(DEFAULT_STATION_COUNT, MAX_STATIONS);
+  v.n_stations = std::min(DEFAULT_STATION_COUNT, MAX_STATIONS);
   for (int i = 0; i < v.n_stations; i++)
     v.stations[i] = { DEFAULT_STATIONS[i].genre, DEFAULT_STATIONS[i].name, DEFAULT_STATIONS[i].url };
 }
 
-static String clean(String s, int max_len)
+static std::string clean(std::string s, int max_len)
 {
-  s.replace("\r", "");
-  s.replace("\n", " ");
-  s.replace("|", "/");
-  s.trim();
-  if ((int)s.length() > max_len) s = s.substring(0, max_len);
+  str::replaceAll(s, "\r", "");
+  str::replaceAll(s, "\n", " ");
+  str::replaceAll(s, "|", "/");
+  str::trim(s);
+  if ((int)s.length() > max_len) s = str::sub(s, 0, max_len);
   return s;
 }
 
-static String hhmm(int min)
+static std::string hhmm(int min)
 {
   char t[8];
   snprintf(t, sizeof(t), "%02d:%02d", min / 60, min % 60);
@@ -70,100 +76,100 @@ static String hhmm(int min)
 }
 
 // "HH:MM" into minutes of the day; -1 when it is not a time.
-static int minutesOf(String s)
+static int minutesOf(std::string s)
 {
-  s.trim();
-  int colon = s.indexOf(':');
-  if (colon < 1) return -1;
-  int h = s.substring(0, colon).toInt(), m = s.substring(colon + 1).toInt();
+  str::trim(s);
+  size_t colon = s.find(':');
+  if (colon == std::string::npos || colon < 1) return -1;
+  int h = atol(str::sub(s, 0, colon).c_str()), m = atol(str::sub(s, colon + 1).c_str());
   if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
   return h * 60 + m;
 }
 
-static String serialize(const Values &v)
+static std::string serialize(const Values &v)
 {
-  String out;
+  std::string out;
   out.reserve(256 + v.n_stations * 96);
   out += "city=" + v.city + "\n";
-  out += "lat=" + String(v.lat, 4) + "\n";
-  out += "lon=" + String(v.lon, 4) + "\n";
-  out += String("lang=") + lang::data(v.language).code + "\n";
-  out += String("h24=") + (v.h24 ? "1" : "0") + "\n";
-  out += String("unit=") + (v.fahr ? "f" : "c") + "\n";
-  out += "night=" + String(v.night) + "\n";
+  out += "lat=" + str::fmt("%.4f", v.lat) + "\n";
+  out += "lon=" + str::fmt("%.4f", v.lon) + "\n";
+  out += std::string("lang=") + lang::data(v.language).code + "\n";
+  out += std::string("h24=") + (v.h24 ? "1" : "0") + "\n";
+  out += std::string("unit=") + (v.fahr ? "f" : "c") + "\n";
+  out += "night=" + std::to_string(v.night) + "\n";
   out += "night_from=" + hhmm(v.night_from) + "\n";
   out += "night_to=" + hhmm(v.night_to) + "\n";
-  out += "night_dim=" + String(v.night_dim) + "\n";
-  out += "sleep=" + String(v.sleep) + "\n";
-  out += "sleep_after=" + String(v.sleep_after) + "\n";
-  out += "lowbatt=" + String(v.lowbatt) + "\n";
-  out += "lowbatt_dim=" + String(v.lowbatt_dim) + "\n";
+  out += "night_dim=" + std::to_string(v.night_dim) + "\n";
+  out += "sleep=" + std::to_string(v.sleep) + "\n";
+  out += "sleep_after=" + std::to_string(v.sleep_after) + "\n";
+  out += "lowbatt=" + std::to_string(v.lowbatt) + "\n";
+  out += "lowbatt_dim=" + std::to_string(v.lowbatt_dim) + "\n";
   out += "hide=" + v.hide + "\n";
-  out += "focus=" + String(v.focus) + "\n";
-  out += "short=" + String(v.short_b) + "\n";
-  out += "long=" + String(v.long_b) + "\n";
+  out += "focus=" + std::to_string(v.focus) + "\n";
+  out += "short=" + std::to_string(v.short_b) + "\n";
+  out += "long=" + std::to_string(v.long_b) + "\n";
   for (int i = 0; i < v.n_groups; i++) out += "group=" + v.groups[i].key + "|" + v.groups[i].name + "\n";
   for (int i = 0; i < v.n_stations; i++)
-    out += "station=" + String(v.stations[i].group) + "|" + v.stations[i].name + "|" + v.stations[i].url + "\n";
+    out += "station=" + std::to_string(v.stations[i].group) + "|" + v.stations[i].name + "|" + v.stations[i].url + "\n";
   return out;
 }
 
 // Parses the file format into v. Unknown keys are skipped; groups and stations replace the lists when present.
-static bool parse(const String &body, Values &v, String &err)
+static bool parse(const std::string &body, Values &v, std::string &err)
 {
   bool any_group = false, any_station = false;
-  int start = 0;
-  while (start < (int)body.length()) {
-    int end = body.indexOf('\n', start);
-    if (end < 0) end = body.length();
-    String line = body.substring(start, end);
+  size_t start = 0;
+  while (start < body.size()) {
+    size_t end = body.find('\n', start);
+    if (end == std::string::npos) end = body.size();
+    std::string line = str::sub(body, start, end);
     start = end + 1;
-    line.replace("\r", "");
-    int eq = line.indexOf('=');
-    if (eq <= 0) continue;
-    String k = line.substring(0, eq), val = line.substring(eq + 1);
-    k.trim();
+    str::replaceAll(line, "\r", "");
+    size_t eq = line.find('=');
+    if (eq == std::string::npos || eq == 0) continue;
+    std::string k = str::sub(line, 0, eq), val = str::sub(line, eq + 1);
+    str::trim(k);
     if (k == "city") v.city = clean(val, 48);
-    else if (k == "lat") v.lat = val.toFloat();
-    else if (k == "lon") v.lon = val.toFloat();
+    else if (k == "lat") v.lat = (float)atof(val.c_str());
+    else if (k == "lon") v.lon = (float)atof(val.c_str());
     else if (k == "lang" && !lang::fromCode(val.c_str(), v.language)) v.language = lang::Id::EN;  // unknown: English, as before
-    else if (k == "h24") v.h24 = val.toInt() != 0;
-    else if (k == "unit") v.fahr = val.startsWith("f");
-    else if (k == "night") v.night = std::clamp<long>(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "h24") v.h24 = atol(val.c_str()) != 0;
+    else if (k == "unit") v.fahr = val.starts_with("f");
+    else if (k == "night") v.night = std::clamp<long>(atol(val.c_str()), 0, NIGHT_MODES - 1);
     else if (k == "night_from" || k == "night_to") {
       int m = minutesOf(val);
       if (m < 0) { err = k + " must be a time like 22:30"; return false; }
       (k == "night_from" ? v.night_from : v.night_to) = m;
     }
-    else if (k == "night_dim") v.night_dim = val.toInt();
-    else if (k == "sleep") v.sleep = val.toInt();
-    else if (k == "sleep_after") v.sleep_after = val.toInt();
-    else if (k == "lowbatt") v.lowbatt = val.toInt();
-    else if (k == "lowbatt_dim") v.lowbatt_dim = val.toInt();
+    else if (k == "night_dim") v.night_dim = atol(val.c_str());
+    else if (k == "sleep") v.sleep = atol(val.c_str());
+    else if (k == "sleep_after") v.sleep_after = atol(val.c_str());
+    else if (k == "lowbatt") v.lowbatt = atol(val.c_str());
+    else if (k == "lowbatt_dim") v.lowbatt_dim = atol(val.c_str());
     else if (k == "hide") {
-      val.trim();
-      val.toLowerCase();
+      str::trim(val);
+      str::lower(val);
       v.hide = clean(val, 120);
     }
-    else if (k == "focus") v.focus = val.toInt();
-    else if (k == "short") v.short_b = val.toInt();
-    else if (k == "long") v.long_b = val.toInt();
+    else if (k == "focus") v.focus = atol(val.c_str());
+    else if (k == "short") v.short_b = atol(val.c_str());
+    else if (k == "long") v.long_b = atol(val.c_str());
     else if (k == "group") {
       if (!any_group) v.n_groups = 0, any_group = true;
       if (v.n_groups >= MAX_GROUPS) { err = "at most 7 radio groups"; return false; }
-      int bar = val.indexOf('|');
-      String key = clean(bar < 0 ? val : val.substring(0, bar), 6), name = clean(bar < 0 ? val : val.substring(bar + 1), 16);
+      size_t bar = val.find('|');
+      std::string key = clean(bar == std::string::npos ? val : str::sub(val, 0, bar), 6), name = clean(bar == std::string::npos ? val : str::sub(val, bar + 1), 16);
       if (!key.length()) { err = "a radio group has no label"; return false; }
       v.groups[v.n_groups++] = { key, name.length() ? name : key };
     } else if (k == "station") {
       if (!any_station) v.n_stations = 0, any_station = true;
       if (v.n_stations >= MAX_STATIONS) { err = "at most 60 stations"; return false; }
-      int b1 = val.indexOf('|'), b2 = b1 < 0 ? -1 : val.indexOf('|', b1 + 1);
-      if (b2 < 0) { err = "station line needs group|name|url"; return false; }
-      int g = val.substring(0, b1).toInt();
-      String name = clean(val.substring(b1 + 1, b2), 16), url = clean(val.substring(b2 + 1), 240);
-      if (!url.startsWith("http://") && !url.startsWith("https://")) { err = "station URL must start with http"; return false; }
-      v.stations[v.n_stations++] = { (uint8_t)max(g, 0), name.length() ? name : String("STATION"), url };
+      size_t b1 = val.find('|'), b2 = b1 == std::string::npos ? std::string::npos : val.find('|', b1 + 1);
+      if (b2 == std::string::npos) { err = "station line needs group|name|url"; return false; }
+      int g = atol(str::sub(val, 0, b1).c_str());
+      std::string name = clean(str::sub(val, b1 + 1, b2), 16), url = clean(str::sub(val, b2 + 1), 240);
+      if (!url.starts_with("http://") && !url.starts_with("https://")) { err = "station URL must start with http"; return false; }
+      v.stations[v.n_stations++] = { (uint8_t)std::max(g, 0), name.length() ? name : std::string("STATION"), url };
     }
   }
   if (v.lat < -90 || v.lat > 90 || v.lon < -180 || v.lon > 180) { err = "latitude/longitude out of range"; return false; }
@@ -187,7 +193,7 @@ static bool save(const Values &v)
   if (!fs_ok) return false;
   FILE *f = fopen(TMP_PATH, "w");
   if (!f) return false;
-  String s = serialize(v);
+  std::string s = serialize(v);
   bool ok = fwrite(s.c_str(), 1, s.length(), f) == s.length();
   ok = fclose(f) == 0 && ok;
   if (!ok) return false;
@@ -198,7 +204,7 @@ static bool save(const Values &v)
 // v1.1 moved "ffat" (partitions.csv). The first boot on the new table reads settings.txt from where the old 9.9 MB
 // LittleFS was (0x610000), read-only, before anything writes there; the installer leaves most of that flash as it was.
 // Done once (NVS flag); a file the old table never had, or one the installer overwrote, just leaves the defaults.
-static String rescueOldSettings()
+static std::string rescueOldSettings()
 {
   static const uint32_t OLD_ADDR = 0x610000, OLD_SIZE = 0x9E0000;
   const esp_partition_t *now = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "ffat");
@@ -225,13 +231,13 @@ static String rescueOldSettings()
   conf.partition = &old;
   conf.format_if_mount_failed = false;
   conf.read_only = true;
-  String body;
+  std::string body;
   if (esp_vfs_littlefs_register(&conf) == ESP_OK) {
     FILE *f = fopen("/old/settings.txt", "r");
     if (f) {
       char buf[256];
       size_t n;
-      while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.concat(buf, n);
+      while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
       fclose(f);
     }
     esp_vfs_littlefs_unregister_partition(&old);
@@ -243,7 +249,7 @@ static String rescueOldSettings()
 void begin()
 {
   defaults(cur);
-  String rescued = rescueOldSettings();  // before the new "ffat" is mounted (and maybe formatted)
+  std::string rescued = rescueOldSettings();  // before the new "ffat" is mounted (and maybe formatted)
   esp_vfs_littlefs_conf_t conf = {};
   conf.base_path = "/fs";
   conf.partition_label = "ffat";
@@ -270,21 +276,21 @@ void begin()
   size_t n;
   while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
   fclose(f);
-  Values v;
-  defaults(v);
-  String err;
-  if (parse(String(body.c_str()), v, err)) cur = v;
+  auto v = std::make_unique<Values>();
+  defaults(*v);
+  std::string err;
+  if (parse(body, *v, err)) cur = std::move(*v);
   else ESP_LOGW("settings", "bad file (%s), using defaults", err.c_str());
 }
 
-String text() { return serialize(cur); }
+std::string text() { return serialize(cur); }
 
-bool apply(const String &body, String &err)
+bool apply(const std::string &body, std::string &err)
 {
-  Values v = cur;
-  if (!parse(body, v, err)) return false;
-  bool moved = fabsf(v.lat - cur.lat) > 0.0001f || fabsf(v.lon - cur.lon) > 0.0001f;
-  cur = v;
+  auto v = std::make_unique<Values>(cur);
+  if (!parse(body, *v, err)) return false;
+  bool moved = fabsf(v->lat - cur.lat) > 0.0001f || fabsf(v->lon - cur.lon) > 0.0001f;
+  cur = std::move(*v);
   if (!save(cur)) {
     err = "could not write the settings file";
     return false;
@@ -318,14 +324,14 @@ int sleepMode() { return cur.sleep; }
 int sleepAfterS() { return cur.sleep_after; }
 int lowBattPct() { return cur.lowbatt; }
 int lowBattDimPct() { return cur.lowbatt_dim; }
-String city() { return cur.city; }
-String hiddenPages() { return cur.hide; }
+std::string city() { return cur.city; }
+std::string hiddenPages() { return cur.hide; }
 bool pageHidden(const char *key)
 {
-  int n = strlen(key), i = 0;
-  while (i < (int)cur.hide.length()) {  // whole words of the comma list
-    int j = cur.hide.indexOf(',', i);
-    if (j < 0) j = cur.hide.length();
+  size_t n = strlen(key), i = 0;
+  while (i < cur.hide.size()) {  // whole words of the comma list
+    size_t j = cur.hide.find(',', i);
+    if (j == std::string::npos) j = cur.hide.size();
     if (j - i == n && !strncmp(cur.hide.c_str() + i, key, n)) return true;
     i = j + 1;
   }
@@ -349,7 +355,7 @@ void tick()
   if (off == 0x7fffffff || off == applied_off) return;
   applied_off = off;
   // POSIX TZ counts the other way: UTC+3 is "<+03>-3", UTC+5:30 is "<+0530>-5:30"
-  int a = abs(off) / 60, h = a / 60, m = a % 60;
+  int a = std::abs(off) / 60, h = a / 60, m = a % 60;
   char tz[32];
   const char *sign = off >= 0 ? "+" : "-", *posix_sign = off >= 0 ? "-" : "";
   if (m) snprintf(tz, sizeof(tz), "<%s%02d%02d>%s%d:%02d", sign, h, m, posix_sign, h, m);

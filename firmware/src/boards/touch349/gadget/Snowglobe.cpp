@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "Snowglobe.h"
+#include <esp_random.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -62,7 +66,7 @@ static void pine(int cx, int base, int h)
     int d = y - top, tier_d = d % 7 + d / 7 * 2;
     int hw = 1 + tier_d * 2 / 3 + d / 6;
     for (int x = -hw; x <= hw + 1; x++) {
-      bool snow = (d % 7 == 0 && abs(x) < hw) || (x == -hw && d % 7 < 2);
+      bool snow = (d % 7 == 0 && std::abs(x) < hw) || (x == -hw && d % 7 < 2);
       put(cx + x, y, snow ? N5 : ((x + d) % 5 == 0 ? G2 : G1), true);
     }
   }
@@ -160,7 +164,7 @@ void Snowglobe_Stir(float strength)
   for (auto &f : flakes) {
     if (f.state != 2 || frand() > strength) continue;
     f.state = 1;
-    float a = frand() * 2 * PI, v = (6 + frand() * 22) * strength;
+    float a = frand() * 2 * M_PI, v = (6 + frand() * 22) * strength;
     f.vx = cosf(a) * v;
     f.vy = sinf(a) * v - 14 * strength;
   }
@@ -465,7 +469,7 @@ static constexpr int CANDLE_X = 238, MUG_X = 258;
 
 static bool inPane(int x, int y)
 {
-  return x >= WX0 && x <= WX1 && y >= WY0 && y <= WY1 && abs(x - (WX0 + WX1) / 2) > 1 && abs(y - (WY0 + WY1) / 2) > 1;
+  return x >= WX0 && x <= WX1 && y >= WY0 && y <= WY1 && std::abs(x - (WX0 + WX1) / 2) > 1 && std::abs(y - (WY0 + WY1) / 2) > 1;
 }
 
 static float outsideHill(int x) { return WY1 - 7 - 3.5f * sinf(x * 0.09f + 0.5f); }
@@ -524,7 +528,7 @@ static void drawRoom(bool holidays)
   int fy = TABLE - 16;
   for (int y = fy - 12; y <= fy + 8; y++)
     for (int x = CANDLE_X - 14; x <= CANDLE_X + 14; x++) {
-      if (y >= TABLE - 15 && abs(x - CANDLE_X) <= 2) continue;
+      if (y >= TABLE - 15 && std::abs(x - CANDLE_X) <= 2) continue;
       int d2 = (x - CANDLE_X) * (x - CANDLE_X) + (y - fy) * (y - fy) * 2;
       if (get(x, y) != NIGHT && get(x, y) != N1) continue;
       if (d2 < 30 + fl * 6) set(x, y, D2);
@@ -545,7 +549,7 @@ static void drawRoom(bool holidays)
   // a string of bulbs across the window, and a small present by the globe
   uint32_t i = 200;
   for (int x = WX0 - 2; x <= WX1 + 2; x += 4)
-    set(x, WY0 - 1 + lroundf(4 * sinf(PI * (x - WX0 + 2) / (WX1 - WX0 + 4))), bulb(i++));
+    set(x, WY0 - 1 + lroundf(4 * sinf(M_PI * (x - WX0 + 2) / (WX1 - WX0 + 4))), bulb(i++));
   px::rect(204, TABLE - 7, 11, 7, R2);
   px::rect(204, TABLE - 7, 11, 1, R3);
   px::rect(209, TABLE - 7, 2, 7, F5);
@@ -609,8 +613,8 @@ static void buildGlobe()
     int y = GBASE + r, hw = r < 3 ? 25 : r < 5 ? 27 : 27 + (r - 5) * 3 / 13;
     for (int x = GCX - hw; x <= GCX + hw; x++) {
       int dx = x - GCX;
-      uint8_t c = (r == 0 || r == 3) ? D3 : (r == TABLE - GBASE - 1 || abs(dx) >= hw - 1) ? D1 : D2;
-      if (c == D2 && abs(dx + hw / 2) <= 1) c = D3;                // the light on the turned wood
+      uint8_t c = (r == 0 || r == 3) ? D3 : (r == TABLE - GBASE - 1 || std::abs(dx) >= hw - 1) ? D1 : D2;
+      if (c == D2 && std::abs(dx + hw / 2) <= 1) c = D3;                // the light on the turned wood
       if (c == D2 && hash32(x * 5 + r * 977) % 13 == 0) c = D1;  // grain
       put(x, y, c, true);
     }
@@ -633,14 +637,14 @@ static void globeStir(float s)
 {
   if (!globe_ready) return;
   float dir = fabsf(spin) < 0.2f ? ((esp_random() & 1) ? 1.0f : -1.0f) : (spin > 0 ? 1.0f : -1.0f);
-  spin = dir * min(2.0f, max(fabsf(spin), 0.6f + s));
+  spin = dir * std::min(2.0f, std::max(fabsf(spin), 0.6f + s));
   for (auto &f : gfl) {
     if (f.state == 2) {
       if (frand() > s) continue;
       gsolid[(int)f.y * W + (int)f.x] = 0;
       f.state = 1;
     }
-    float a = frand() * 2 * PI, v = (8 + frand() * 26) * s;
+    float a = frand() * 2 * M_PI, v = (8 + frand() * 26) * s;
     f.vx += cosf(a) * v;
     f.vy += sinf(a) * v - 20 * s;
   }

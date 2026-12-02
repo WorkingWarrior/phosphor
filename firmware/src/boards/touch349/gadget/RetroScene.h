@@ -7,7 +7,7 @@
 // fish) draw them into the Px layer between RetroScene_Begin and RetroScene_End. Without the asset pack (an old partition
 // table, or nothing written yet) RetroScene_Begin returns false and the scene draws itself the plain way.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 enum class RetroArt : uint8_t { Snow, Aquarium, Fire, Sea, World };
 

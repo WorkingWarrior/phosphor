@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameRunner.h"
+#include <string.h>
+#include <stdio.h>
 #include <esp_timer.h>
 #include "../../../core/Prefs.h"
 #include <esp_random.h>

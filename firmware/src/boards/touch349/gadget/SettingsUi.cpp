@@ -1,6 +1,15 @@
 #ifdef BOARD_TOUCH349
 
 #include "SettingsUi.h"
+#include <math.h>
+#include <string.h>
+#include <strings.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <time.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include "../../../core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -134,7 +143,7 @@ enum class Look : uint8_t { Idle, Running, Found, Failed };
 static volatile Look look = Look::Idle;
 static int64_t look_done_ms = 0;
 static bool look_saved = false;
-static String look_city;
+static std::string look_city;
 static float look_lat = 0, look_lon = 0;
 static constexpr uint32_t NOTE_MS = 4000;  // "found" / "not found" stays this long
 
@@ -181,9 +190,9 @@ bool SettingsUi_Holidays()
   return tm.tm_mon == 11 || (tm.tm_mon == 0 && tm.tm_mday <= 6);  // Dec 1 - Jan 6
 }
 
-static void apply(const String &lines)
+static void apply(const std::string &lines)
 {
-  String err;
+  std::string err;
   if (!settings::apply(lines, err)) ESP_LOGW("settings", "%s", err.c_str());
 }
 
@@ -191,24 +200,24 @@ static void apply(const String &lines)
 // City: from the list, or found by the IP address (ip-api.com, plain HTTP, no key)
 // ---------------------------------------------------------------------------------------------------------------------
 
-static bool jsonText(const String &b, const char *key, String &out)
+static bool jsonText(const std::string &b, const char *key, std::string &out)
 {
-  String k = String("\"") + key + "\":\"";
-  int i = b.indexOf(k);
-  if (i < 0) return false;
-  i += k.length();
-  int j = b.indexOf('"', i);
-  if (j < 0) return false;
-  out = b.substring(i, j);
+  std::string k = std::string("\"") + key + "\":\"";
+  size_t i = b.find(k);
+  if (i == std::string::npos) return false;
+  i += k.size();
+  size_t j = b.find('"', i);
+  if (j == std::string::npos) return false;
+  out = str::sub(b, i, j);
   return out.length() > 0;
 }
 
-static bool jsonNumber(const String &b, const char *key, float &out)
+static bool jsonNumber(const std::string &b, const char *key, float &out)
 {
-  String k = String("\"") + key + "\":";
-  int i = b.indexOf(k);
-  if (i < 0) return false;
-  out = b.substring(i + k.length()).toFloat();
+  std::string k = std::string("\"") + key + "\":";
+  size_t i = b.find(k);
+  if (i == std::string::npos) return false;
+  out = (float)atof(b.c_str() + i + k.size());
   return true;
 }
 
@@ -217,8 +226,8 @@ static void lookupTask(void *)
   bool ok = false;
   std::string raw;
   if (Http_Get("http://ip-api.com/json/?fields=status,city,lat,lon", raw, 6000) == 200) {
-    String b(raw.c_str());
-    ok = b.indexOf("\"success\"") >= 0 && jsonText(b, "city", look_city) && jsonNumber(b, "lat", look_lat) &&
+    const std::string &b = raw;
+    ok = b.find("\"success\"") != std::string::npos && jsonText(b, "city", look_city) && jsonNumber(b, "lat", look_lat) &&
          jsonNumber(b, "lon", look_lon);
   }
   look_saved = false;
@@ -244,9 +253,9 @@ static void startLookup()
 
 static int nearestCity()
 {
-  String cur = settings::city();
+  std::string cur = settings::city();
   for (int i = 0; i < CITY_COUNT; i++) {
-    if (cur.equalsIgnoreCase(CITIES[i].name)) return i;
+    if (!strcasecmp(cur.c_str(), CITIES[i].name)) return i;
   }
   float lon = settings::lon(), lat = settings::lat(), best = 1e9;
   int bi = 0;
@@ -257,9 +266,9 @@ static int nearestCity()
   return bi;
 }
 
-static String cityLine(const char *name, float lat, float lon)
+static std::string cityLine(const char *name, float lat, float lon)
 {
-  return String("city=") + name + "\nlat=" + String(lat, 4) + "\nlon=" + String(lon, 4) + "\n";
+  return std::string("city=") + name + "\nlat=" + str::fmt("%.4f", lat) + "\nlon=" + str::fmt("%.4f", lon) + "\n";
 }
 
 void SettingsUi_Tick()
@@ -295,7 +304,7 @@ static void change(int dir)
     case UNITS: apply(settings::fahrenheit() ? "unit=c\n" : "unit=f\n"); break;
     case LANG: {
       const int n = (int)lang::Id::COUNT;
-      apply((String("lang=") + lang::data((lang::Id)(((int)settings::language() + dir + n) % n)).code + "\n").c_str());
+      apply((std::string("lang=") + lang::data((lang::Id)(((int)settings::language() + dir + n) % n)).code + "\n").c_str());
       break;
     }
     case BRIGHT: {
@@ -320,7 +329,7 @@ static void change(int dir)
       break;
     }
     case HOLIDAYS: SettingsUi_SetHolidays((xmasMode() + dir + 3) % 3); break;
-    case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
+    case NIGHT: apply(("night=" + std::to_string((settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES) + "\n").c_str()); break;
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
@@ -387,7 +396,7 @@ static void drawValue()
   sprite(ARROW, 7, PX0, VALUE_Y + 3, 3, HOT);
   sprite(ARROW, 7, PX1 - 12, VALUE_Y + 3, 3, HOT, true);
 
-  String value, note;
+  std::string value, note;
   bool note_hot = false;
   switch (sel) {
     case THEME: value = theme::def().name; break;
@@ -399,7 +408,7 @@ static void drawValue()
     case LANG: value = Lang().name; break;
     case BRIGHT: {
       int b = board().brightness();
-      value = b < 0 ? String("-") : String(b) + "%";
+      value = b < 0 ? std::string("-") : std::to_string(b) + "%";
       break;
     }
     case CITY:
@@ -411,7 +420,7 @@ static void drawValue()
       break;
     case CYCLE: {
       int m = SettingsUi_CycleMin();
-      value = m ? String(m) + T(" MIN") : String(T("OFF"));
+      value = m ? std::to_string(m) + T(" MIN") : std::string(T("OFF"));
       break;
     }
     case PAGES: {
@@ -460,7 +469,7 @@ static void drawValue()
 
 // A QR code of the text at the right end of the panel: dark modules on a light square even in the dark themes, 5 px per
 // module (a phone camera reads that off this panel from arm's length), with a quiet zone of the rest of the 172 px.
-static void drawQr(const String &url)
+static void drawQr(const std::string &url)
 {
   QRCode qr;
   static uint8_t modules[160];
@@ -486,19 +495,19 @@ void SettingsUi_Draw()
     const char *lines[4] = { T(h.en[0]), T(h.en[1]), T(h.en[2]), T(h.en[3]) };
     drawLines(T(h.title), lines, 4, false, corner);
   } else if (sel == WIFI) {
-    String l[4];
+    std::string l[4];
     bool up = Net_Connected();
-    l[0] = up ? String(Wifi_Ssid().c_str()) : String(T("NOT CONNECTED"));
-    if (up && l[0].length() > 17) l[0] = l[0].substring(0, 17);  // the QR code takes the right side
-    l[1] = up ? Net_Ip() : String();
-    l[2] = up ? String(T("SIGNAL ")) + Net_Rssi() + " DBM" : String();
+    l[0] = up ? std::string(Wifi_Ssid().c_str()) : std::string(T("NOT CONNECTED"));
+    if (up && l[0].length() > 17) l[0] = str::sub(l[0], 0, 17);  // the QR code takes the right side
+    l[1] = up ? Net_Ip() : std::string();
+    l[2] = up ? T("SIGNAL ") + std::to_string(Net_Rssi()) + " DBM" : std::string();
     l[3] = T("HOLD: NEW WI-FI");
     const char *p[4] = { l[0].c_str(), l[1].c_str(), l[2].c_str(), l[3].c_str() };
     drawLines(up ? T("SCAN FOR SETTINGS") : T("NETWORK"), p, 4, true);
     if (up) drawQr("http://" + l[1] + "/settings");  // the IP: Android often cannot resolve .local
   } else if (sel == ABOUT) {
-    String host = state.name + ".local/settings";
-    String news = String(T("NEW: ")) + UpdateCheck_Newer();
+    std::string host = state.name + ".local/settings";
+    std::string news = std::string(T("NEW: ")) + UpdateCheck_Newer();
     const char *p[4] = { "PHOSPHOR " FW_VERSION, T("MORE ON YOUR PHONE:"), host.c_str(),
                          "github.com/melihkoray/phosphor" };
     if (*UpdateCheck_Newer()) {  // a newer release is out: say so, with where to get it (the device never installs it)

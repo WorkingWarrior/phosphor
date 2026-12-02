@@ -12,6 +12,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <string>
 
 namespace lang {
 
@@ -72,13 +74,10 @@ __attribute__((format_arg(1))) inline const char *Tc(const char *key, size_t ctx
 // itself, the mark lets tools/check_i18n.py see it as a key.
 #define N_(en) en
 
-#ifdef ARDUINO
-#include <Arduino.h>
 // A percentage as the language writes it: 45% or %45.
-inline String Percent(int v)
+inline std::string Percent(int v)
 {
   char b[16];
   snprintf(b, sizeof(b), T("%d%%"), v);
   return b;
 }
-#endif

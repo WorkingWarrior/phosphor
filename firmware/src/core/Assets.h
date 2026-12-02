@@ -7,7 +7,8 @@
 // Layout (little endian): "PHPK", u16 format (1), u16 count, u32 total bytes, char version[16], then count entries of
 // { char name[24]; u32 offset; u32 size; } and the data, each blob 4-byte aligned. Offsets are from the pack start.
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <stddef.h>
 
 namespace assets {
 

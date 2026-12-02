@@ -6,13 +6,15 @@
 // Commands handled: 1 send Wi-Fi settings, 2 current state, 3 device info, 4 scan networks.
 
 #include "Improv.h"
+#include <freertos/FreeRTOS.h>
+#include <string.h>
+#include <stdio.h>
 #include <esp_timer.h>
 #include <esp_log.h>
 #include "Wifi.h"
 #include "net.h"
 #include "state.h"
 #include <driver/usb_serial_jtag.h>
-// After Arduino.h (through state.h): this one brings termios.h, whose B0... macros would break the enum in binary.h.
 #include <driver/usb_serial_jtag_vfs.h>
 
 namespace {
@@ -44,8 +46,8 @@ int64_t rx_ms = 0;
 
 Job job = Job::None;
 int64_t job_ms = 0;
-String want_ssid;                 // the network being joined
-String old_ssid, old_pass;        // what was saved before, put back if the join fails
+std::string want_ssid;                 // the network being joined
+std::string old_ssid, old_pass;        // what was saved before, put back if the join fails
 
 // ---- sending ----------------------------------------------------------------------------------------------------
 
@@ -99,7 +101,7 @@ void sendResult(uint8_t command, const char *const *strings, size_t count)
   sendPacket(TYPE_RESULT, data, n);
 }
 
-String settingsUrl()
+std::string settingsUrl()
 {
   return "http://" + Net_Ip() + "/settings";
 }
@@ -116,7 +118,7 @@ uint8_t currentState()
 
 // The network saved in the Wi-Fi driver, whether or not it is connected right now.
 // Wifi_Connect saves the network in NVS, the same place the setup portal saves to.
-void startConnect(const String &ssid, const String &pass)
+void startConnect(const std::string &ssid, const std::string &pass)
 {
   old_ssid = Wifi_SavedSsid().c_str();
   old_pass = Wifi_SavedPass().c_str();
@@ -132,7 +134,7 @@ void finishConnect(bool ok)
 {
   job = Job::None;
   if (ok) {
-    String url = settingsUrl();
+    std::string url = settingsUrl();
     const char *strings[] = { url.c_str() };
     sendState(STATE_PROVISIONED);
     sendResult(CMD_WIFI, strings, 1);
@@ -216,7 +218,7 @@ void handleCommand(uint8_t command, const uint8_t *data, size_t len)
       if (job == Job::Connect) {
         return;  // already joining; the answer to that attempt is on its way
       }
-      String ssid, pass;
+      std::string ssid, pass;
       for (size_t i = 0; i < ssid_len; i++) {
         ssid += (char)data[1 + i];
       }
@@ -230,7 +232,7 @@ void handleCommand(uint8_t command, const uint8_t *data, size_t len)
       uint8_t value = currentState();
       sendState(value);
       if (value == STATE_PROVISIONED) {  // the installer waits for the address when we are on a network
-        String url = settingsUrl();
+        std::string url = settingsUrl();
         const char *strings[] = { url.c_str() };
         sendResult(CMD_STATE, strings, 1);
       }

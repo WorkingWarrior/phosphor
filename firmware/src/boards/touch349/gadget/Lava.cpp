@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Lava.h"
+#include <esp_random.h>
+#include <math.h>
+#include <string.h>
 #include <algorithm>
 #include "Motion.h"
 #include "Px.h"
@@ -57,9 +60,9 @@ static void physics()
   float t = frame_no * 0.05f;
   for (int i = 0; i < NB; i++) {
     Blob &b = blobs[i];
-    if (b.y > PH - 34) b.temp = min(1.0f, b.temp + 0.0035f * b.rate);  // the bulb heats the pool
-    else b.temp = max(0.0f, b.temp - 0.0011f * b.rate);
-    if (b.y < 30) b.temp = max(0.0f, b.temp - 0.004f);                   // cold at the top
+    if (b.y > PH - 34) b.temp = std::min(1.0f, b.temp + 0.0035f * b.rate);  // the bulb heats the pool
+    else b.temp = std::max(0.0f, b.temp - 0.0011f * b.rate);
+    if (b.y < 30) b.temp = std::max(0.0f, b.temp - 0.004f);                   // cold at the top
     b.vy += -(b.temp - 0.5f) * 0.012f;
     b.vy *= 0.975f;
     b.vy = std::clamp(b.vy, -0.75f, 0.75f);
@@ -78,7 +81,7 @@ static void physics()
     float sq = 1 + fabsf(b.vy) * 0.25f;  // a moving blob is a bit narrower
     balls[nballs++] = { b.x, b.y, b.R * b.R / sq };
     float tail = fabsf(b.vy) * 16;     // and drags a tail behind it
-    balls[nballs++] = { b.x, b.y - (b.vy > 0 ? 1 : -1) * tail * 0.9f, b.R * b.R * 0.35f * min(1.0f, tail / 6) };
+    balls[nballs++] = { b.x, b.y - (b.vy > 0 ? 1 : -1) * tail * 0.9f, b.R * b.R * 0.35f * std::min(1.0f, tail / 6) };
   }
 }
 
@@ -132,7 +135,7 @@ static void ramp(uint16_t *out, Rgb *rgbs, int n, const Rgb *stops, int ns)
 {
   for (int i = 0; i < n; i++) {
     float t = i / (n - 1.0f) * (ns - 1);
-    int k = min((int)t, ns - 2);
+    int k = std::min((int)t, ns - 2);
     float f = t - k;
     rgbs[i] = { (uint8_t)(stops[k].r + (stops[k + 1].r - stops[k].r) * f + 0.5f),
                 (uint8_t)(stops[k].g + (stops[k + 1].g - stops[k].g) * f + 0.5f),
@@ -173,7 +176,7 @@ static void machineLava(theme::Id id)
   if (id == theme::AMIGA) {
     ramp(wax, waxRgb, NL, AM_WAX[scheme], 3);
     ramp(liq, liqRgb, NL, AM_LIQ[scheme], 2);
-    for (int i = 0; i < NL; i++) rim[i] = c12(min(15, waxRgb[i].r + 6), min(15, waxRgb[i].g + 6), min(15, waxRgb[i].b + 6));
+    for (int i = 0; i < NL; i++) rim[i] = c12(std::min(15, waxRgb[i].r + 6), std::min(15, waxRgb[i].g + 6), std::min(15, waxRgb[i].b + 6));
   }
   rowJ = -2;
   for (int cy = 0; cy < PH / ch; cy++) {
@@ -190,7 +193,7 @@ static void machineLava(theme::Id id)
       float a = rowA[i] + (rowA[i + 1] - rowA[i]) * fu, b = rowB[i] + (rowB[i + 1] - rowB[i]) * fu;
       float f = a + (b - a) * fv;
       bool isWax = f > T_IN;
-      float glow = (depth - 0.3f) * 1.4f + 0.3f * min(f, T_IN) / T_IN;  // the bulb lights the lower liquid, wax gives a halo
+      float glow = (depth - 0.3f) * 1.4f + 0.3f * std::min(f, T_IN) / T_IN;  // the bulb lights the lower liquid, wax gives a halo
       uint16_t c;
       if (id == theme::AMIGA) {
         float bay = BAYER[y & 3][x & 3] * (1.0f / 16);

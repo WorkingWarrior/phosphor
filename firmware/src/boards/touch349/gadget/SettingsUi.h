@@ -5,7 +5,7 @@
 // Everything takes effect at once; a new theme repaints the page you are looking at. Swipe up/down walks the list.
 // Help holds the gesture tutorial; Wi-Fi and About say where the phone settings live.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void SettingsUi_Draw();
 void SettingsUi_Tap(int x, int y);

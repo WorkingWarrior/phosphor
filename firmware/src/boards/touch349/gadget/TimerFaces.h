@@ -1,9 +1,10 @@
 #pragma once
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 #include "Rocket.h"
 
 struct TimerFace {
-  String digits, title, setting, state;
+  std::string digits, title, setting, state;
   const char *buttons[5];
   bool visible, running, paused, done;
   uint32_t launch_ms;  // elapsed since Done began

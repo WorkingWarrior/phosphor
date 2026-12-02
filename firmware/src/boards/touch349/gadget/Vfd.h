@@ -5,7 +5,7 @@
 // themes (Theme.h) swap the palette, the font and turn the VFD effects off. Everything draws into one RGB565 canvas;
 // the board pushes it to the panel.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 namespace vfd {
 

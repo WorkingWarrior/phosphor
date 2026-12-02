@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "Study.h"
+#include <esp_random.h>
+#include <math.h>
+#include <stdio.h>
+#include <algorithm>
 #include <esp_timer.h>
 #include "Px.h"
 #include "ClockFaces.h"
@@ -110,8 +114,8 @@ static void window(bool rain)
     uint32_t h = hash32(b * 41 + 7);
     int bx = WX + b * 13 - 2, bw = 11 + h % 5, top = WY + 24 + h % 12;
     for (int y = top; y < WY + WH; y++)
-      for (int x = max(bx, WX); x < min(bx + bw, WX + WW); x++) buf[y][x] = N2;
-    for (int x = max(bx, WX); x < min(bx + bw, WX + WW); x++) buf[top][x] = rain ? N3 : N5;
+      for (int x = std::max(bx, WX); x < std::min(bx + bw, WX + WW); x++) buf[y][x] = N2;
+    for (int x = std::max(bx, WX); x < std::min(bx + bw, WX + WW); x++) buf[top][x] = rain ? N3 : N5;
     for (int y = top + 3; y < WY + WH - 2; y += 4)
       for (int x = bx + 2; x < bx + bw - 2; x += 4)
         if (x >= WX && x < WX + WW - 1 && hash32(x * 13 + y * 7) % 3 == 0) set(x, y, F3), set(x + 1, y, F3);
@@ -398,7 +402,7 @@ uint32_t phaseTotal() { return on_break ? (done_count % 4 == 0 ? LONG_MS : BREAK
 int progressFill(int width)
 {
   uint32_t total = phaseTotal();
-  return (int)((uint64_t)(total - min(left_ms, total)) * width / total);
+  return (int)((uint64_t)(total - std::min(left_ms, total)) * width / total);
 }
 bool roundDone(int i) { return i < done_count % 4 || (done_count > 0 && done_count % 4 == 0 && on_break); }
 const char *phaseLabel() { return on_break ? (done_count % 4 == 0 ? T("LONG BREAK") : T("BREAK")) : T("FOCUS"); }

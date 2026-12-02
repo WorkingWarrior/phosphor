@@ -5,7 +5,7 @@
 // tilts the level and the liquid sloshes over, a shake churns it, a knock splashes it, a tap kicks a wave at that x.
 // Natural theme: full-resolution realistic render. Ega/Vfd themes: the same simulation as chunky pixel art (Px).
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void Wave_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 void Wave_Tap(int screen_x);              // kicks a wave at that x (screen 0..639)

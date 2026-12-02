@@ -4,7 +4,7 @@
 // drawn. Big wax blobs heat up in the pool at the bottom, tear off, rise slowly, cool at the top and sink back, merging
 // and splitting on the way. Upright whichever end is down. A tap cycles the colors (3 schemes).
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void Lava_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 void Lava_Tap();

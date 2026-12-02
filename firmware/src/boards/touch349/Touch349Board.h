@@ -18,6 +18,8 @@
 #include "../../hw/i2c_bsp.h"
 #include "U8g2Canvas.h"
 #include "gadget/Gadget.h"
+#include <algorithm>
+#include <string>
 
 // Blends two RGB565 colors: w = 0 gives a, 256 gives b.
 static inline uint16_t mix565(uint16_t a, uint16_t b, int w)
@@ -76,10 +78,10 @@ class Touch349Board : public Board {
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
   uint32_t idleMs() override;
   void sleepIfDue() override;
-  String command(const String &name, const String &arg) override { return Gadget_Command(name, arg); }
+  std::string command(const std::string &name, const std::string &arg) override { return Gadget_Command(name, arg); }
   const char *settingsPage() const override { return SETTINGS_PAGE; }
-  String settingsText() override { return settings::text(); }
-  bool applySettings(const String &body, String &err) override { return settings::apply(body, err); }
+  std::string settingsText() override { return settings::text(); }
+  bool applySettings(const std::string &body, std::string &err) override { return settings::apply(body, err); }
   const char *boardRevision() const override { return rev_info_; }
   // Speaker amplifier (TCA9554 EXIO7); called from the radio task.
   void setAmp(bool on);
@@ -138,7 +140,7 @@ class Touch349Board : public Board {
   static constexpr int FLUSH_MAX_FAILS = 2;
   int flush_fails_ = 0;
   int dim_pct_ = -1;         // temporary dimming on top of it, -1 = none
-  int lightPct() const { return dim_pct_ >= 0 ? min(dim_pct_, brightness_pct_) : brightness_pct_; }
+  int lightPct() const { return dim_pct_ >= 0 ? std::min(dim_pct_, brightness_pct_) : brightness_pct_; }
   int brightness_pct_ = 78;  // the factory duty (200 of 255) until someone sets it; kept across restarts
 
   bool display_on_ = true;

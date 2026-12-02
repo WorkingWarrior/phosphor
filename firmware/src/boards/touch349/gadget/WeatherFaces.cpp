@@ -1,5 +1,8 @@
 #ifdef BOARD_TOUCH349
 #include "ClockFaces.h"
+#include <string.h>
+#include <stdio.h>
+#include <algorithm>
 #include <esp_timer.h>
 #include "Theme.h"
 #include "ThemeFonts.h"
@@ -99,7 +102,7 @@ void weatherLayer(Sky sky, bool amiga)
 }
 }  // namespace
 
-void MachineWashText(const String &s, int x, int y, uint16_t colorOverride)
+void MachineWashText(const std::string &s, int x, int y, uint16_t colorOverride)
 {
   const uint16_t wash[] = { rgb(255,255,255), rgb(154,210,132), rgb(184,199,111), rgb(112,164,178) };
   for (int pass = 0; pass < 3; pass++) {
@@ -152,19 +155,19 @@ void WeatherFaces_Draw(const WeatherFace &f)
   rect(degree, 20, 4, 18, WHITE);
   rect(degree + 14, 20, 4, 18, WHITE);
 
-  auto reading = [&](const String &s, int x, int y, int p, uint16_t color) {
+  auto reading = [&](const std::string &s, int x, int y, int p, uint16_t color) {
     if (!atari) for (int dy = -2; dy <= 2; dy += 2)
       for (int dx = -2; dx <= 2; dx += 2)
         if (dx || dy) text(s.c_str(), x + dx, y + dy, p, { 0 });
     text(s.c_str(), x, y, p, { color });
   };
   uint16_t secondary = atari ? PEACH : BLUE;
-  String hum = Percent(f.weather.humidity);
-  String humLine = String(T("HUM ")) + hum, windLine = String(T("WIND ")) + String(f.weather.wind);
+  std::string hum = Percent(f.weather.humidity);
+  std::string humLine = std::string(T("HUM ")) + hum, windLine = std::string(T("WIND ")) + std::to_string(f.weather.wind);
   // The VFD split (big condition, two reading lines beside it) only where the theme font leaves room before the
   // forecast at x 268; the 8 px machine fonts fall back to the two-line layout sooner.
-  int readX = max(140, 20 + textWidth(f.condition.c_str(), 3) + 12);
-  int readW = max(textWidth(humLine.c_str(), 2), textWidth(windLine.c_str(), 2));
+  int readX = std::max(140, 20 + textWidth(f.condition.c_str(), 3) + 12);
+  int readW = std::max(textWidth(humLine.c_str(), 2), textWidth(windLine.c_str(), 2));
   if (readX + readW <= 262) {
     reading(f.condition, 20, 132, 3, WHITE);
     if (f.weather.valid) {
@@ -173,7 +176,7 @@ void WeatherFaces_Draw(const WeatherFace &f)
     }
   } else {
     reading(f.condition, 20, 126, 2, WHITE);
-    if (f.weather.valid) reading(hum + "  " + String(f.weather.wind) +
+    if (f.weather.valid) reading(hum + "  " + std::to_string(f.weather.wind) +
       (settings::fahrenheit() ? " MPH" : T(" KM/H")), 20, 150, 2, secondary);
   }
   for (int i = 0; i < 3; i++) {
@@ -183,8 +186,8 @@ void WeatherFaces_Draw(const WeatherFace &f)
     miniSky(d.sky, x, 149, amiga ? 2 : 4, WHITE, atari ? PEACH : GOLD);
     reading(f.days[i], x + 26, 148, 2, secondary);
     // A small ring instead of the degree glyph keeps day, number and degree inside the 122 px column.
-    String t = String(d.t_max);
-    int tx = max(x + 72, x + 26 + textWidth(f.days[i].c_str(), 2) + 8);
+    std::string t = std::to_string(d.t_max);
+    int tx = std::max(x + 72, x + 26 + textWidth(f.days[i].c_str(), 2) + 8);
     reading(t, tx, 148, 2, WHITE);
     int rx = tx + textWidth(t.c_str(), 2) + 2;
     if (!atari) rect(rx - 2, 146, 10, 10, 0);

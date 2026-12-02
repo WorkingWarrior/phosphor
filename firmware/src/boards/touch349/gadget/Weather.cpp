@@ -1,18 +1,25 @@
 #ifdef BOARD_TOUCH349
 
 #include "Weather.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include "../../../core/HttpGet.h"
 #include "../../../core/net.h"
+#include "../../../core/Str.h"
 
 #include "Settings.h"
 
 // For the city chosen on the settings page; timezone=auto also tells the clock its UTC offset (summer time included).
-static String weatherUrl()
+static std::string weatherUrl()
 {
-  return "http://api.open-meteo.com/v1/forecast?latitude=" + String(settings::lat(), 4) +
-         "&longitude=" + String(settings::lon(), 4) +
+  return "http://api.open-meteo.com/v1/forecast?latitude=" + str::fmt("%.4f", settings::lat()) +
+         "&longitude=" + str::fmt("%.4f", settings::lon()) +
          "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4" +
          (settings::fahrenheit() ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
@@ -54,41 +61,42 @@ const char *Weather_SkyName(Sky s)
 }
 
 // Number after "key": inside the section that starts at section (e.g. "\"current\":{").
-static bool numberAfter(const String &body, const char *section, const char *key, float &out)
+static bool numberAfter(const std::string &body, const char *section, const char *key, float &out)
 {
-  int s = body.indexOf(section);
-  if (s < 0) return false;
-  int k = body.indexOf(key, s + strlen(section));
-  if (k < 0) return false;
-  out = body.substring(k + strlen(key)).toFloat();
+  size_t s = body.find(section);
+  if (s == std::string::npos) return false;
+  size_t k = body.find(key, s + strlen(section));
+  if (k == std::string::npos) return false;
+  out = (float)atof(body.c_str() + k + strlen(key));
   return true;
 }
 
 // Values of a JSON array "key":[a,b,c] inside a section.
-static int arrayAfter(const String &body, const char *section, const char *key, String *out, int max_n)
+static int arrayAfter(const std::string &body, const char *section, const char *key, std::string *out, int max_n)
 {
-  int s = body.indexOf(section);
-  if (s < 0) return 0;
-  int k = body.indexOf(key, s);
-  if (k < 0) return 0;
-  int open = body.indexOf('[', k), close = body.indexOf(']', open);
-  if (open < 0 || close < 0) return 0;
-  String list = body.substring(open + 1, close);
-  int n = 0, start = 0;
-  while (n < max_n && start <= (int)list.length()) {
-    int comma = list.indexOf(',', start);
-    if (comma < 0) comma = list.length();
-    String v = list.substring(start, comma);
-    v.replace("\"", "");
+  size_t s = body.find(section);
+  if (s == std::string::npos) return 0;
+  size_t k = body.find(key, s);
+  if (k == std::string::npos) return 0;
+  size_t open = body.find('[', k), close = open == std::string::npos ? open : body.find(']', open);
+  if (open == std::string::npos || close == std::string::npos) return 0;
+  std::string list = str::sub(body, open + 1, close);
+  int n = 0;
+  size_t start = 0;
+  while (n < max_n && start <= list.size()) {
+    size_t comma = list.find(',', start);
+    if (comma == std::string::npos) comma = list.size();
+    std::string v = str::sub(list, start, comma);
+    str::replaceAll(v, "\"", "");
     out[n++] = v;
     start = comma + 1;
   }
   return n;
 }
 
-static int weekdayOf(const String &date)  // "2026-11-19"
+static int weekdayOf(const std::string &date)  // "2026-11-19"
 {
-  int y = date.substring(0, 4).toInt(), m = date.substring(5, 7).toInt(), d = date.substring(8, 10).toInt();
+  int y = atol(str::sub(date, 0, 4).c_str()), m = atol(str::sub(date, 5, 7).c_str()), d = atol(str::sub(date, 8, 10).c_str());
   static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
   if (m < 3) y--;
   return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
@@ -102,13 +110,12 @@ static bool fetch()
     ESP_LOGW("weather", "HTTP %d", code);
     return false;
   }
-  String body(raw.c_str());
-  std::string().swap(raw);  // one copy of the body in memory
+  std::string body = std::move(raw);  // one copy of the body in memory
 
   WeatherNow w;
   float v;
-  int k = body.indexOf("\"utc_offset_seconds\":");
-  if (k >= 0) settings::setUtcOffset(body.substring(k + 21).toInt());
+  size_t k = body.find("\"utc_offset_seconds\":");
+  if (k != std::string::npos) settings::setUtcOffset(atol(body.c_str() + k + 21));
   const char *cur = "\"current\":{";
   if (!numberAfter(body, cur, "\"temperature_2m\":", v)) return false;
   w.temp = lroundf(v);
@@ -117,7 +124,7 @@ static bool fetch()
   if (numberAfter(body, cur, "\"weather_code\":", v)) w.sky = skyFromCode((int)v);
   if (numberAfter(body, cur, "\"is_day\":", v)) w.day = v > 0.5f;
 
-  String dates[4], codes[4], maxes[4], mins[4], rains[4];
+  std::string dates[4], codes[4], maxes[4], mins[4], rains[4];
   const char *daily = "\"daily\":{";
   int n = arrayAfter(body, daily, "\"time\":", dates, 4);
   arrayAfter(body, daily, "\"weather_code\":", codes, 4);
@@ -126,10 +133,10 @@ static bool fetch()
   int n_rain = arrayAfter(body, daily, "\"precipitation_probability_max\":", rains, 4);
   for (int i = 1; i < n && i <= 3; i++) {  // tomorrow and the two days after
     w.next[i - 1].weekday = weekdayOf(dates[i]);
-    w.next[i - 1].t_max = lroundf(maxes[i].toFloat());
-    if (i < n_min) w.next[i - 1].t_min = lroundf(mins[i].toFloat());
-    if (i < n_rain && rains[i] != "null") w.next[i - 1].rain = lroundf(rains[i].toFloat());
-    w.next[i - 1].sky = skyFromCode(codes[i].toInt());
+    w.next[i - 1].t_max = lroundf((float)atof(maxes[i].c_str()));
+    if (i < n_min) w.next[i - 1].t_min = lroundf((float)atof(mins[i].c_str()));
+    if (i < n_rain && rains[i] != "null") w.next[i - 1].rain = lroundf((float)atof(rains[i].c_str()));
+    w.next[i - 1].sky = skyFromCode(atol(codes[i].c_str()));
   }
   w.valid = true;
   w.fetched_ms = (esp_timer_get_time() / 1000);

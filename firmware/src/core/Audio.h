@@ -3,7 +3,8 @@
 // Board-independent audio: one playback queue fed by anyone (beeps, PCM pushed over HTTP).
 // Everything is 16-bit mono at AUDIO_RATE; the playback task turns it into the board's stereo frames.
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <stddef.h>
 
 #define AUDIO_RATE 16000
 

@@ -1,4 +1,8 @@
 #include <time.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <string.h>
+#include <stdio.h>
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include "UpdateCheck.h"
@@ -39,14 +43,15 @@ static long parseVersion(const char *s)
 }
 
 // The value of "version" in the small JSON body; false if it is not there.
-static bool versionField(const String &body, char *out, size_t cap)
+static bool versionField(const std::string &body, char *out, size_t cap)
 {
-  int k = body.indexOf("\"version\"");
-  if (k < 0) return false;
-  k = body.indexOf(':', k);
-  int a = k < 0 ? -1 : body.indexOf('"', k);
-  int b = a < 0 ? -1 : body.indexOf('"', a + 1);
-  if (b < 0 || (size_t)(b - a - 1) >= cap) return false;
+  const size_t npos = std::string::npos;
+  size_t k = body.find("\"version\"");
+  if (k == npos) return false;
+  k = body.find(':', k);
+  size_t a = k == npos ? npos : body.find('"', k);
+  size_t b = a == npos ? npos : body.find('"', a + 1);
+  if (b == npos || b - a - 1 >= cap) return false;
   strncpy(out, body.c_str() + a + 1, b - a - 1);
   out[b - a - 1] = 0;
   return true;
@@ -78,7 +83,7 @@ static bool check()
     int code = Http_Get(MANIFEST_URL, body, 8000, 4096);  // the file is under 1 KB
     last_code = code;
     if (code == 200) {
-      ok = versionField(String(body.c_str()), remote, sizeof(remote));
+      ok = versionField(body, remote, sizeof(remote));
     } else {
       ESP_LOGW("update", "HTTP %d", code);
     }

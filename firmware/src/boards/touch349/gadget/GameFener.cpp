@@ -1,6 +1,8 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameFener.h"
+#include <string.h>
+#include <algorithm>
 #include <esp_timer.h>
 #include "../../../core/Prefs.h"
 #include <esp_random.h>
@@ -112,7 +114,7 @@ static int64_t sq_next = 0;
 
 static void playSeq(const Note *n, int count)
 {
-  count = min(count, 8);
+  count = std::min(count, 8);
   for (int i = 0; i < count; i++) sq[i] = n[i];
   sq_n = count;
   sq_i = 0;
@@ -143,8 +145,8 @@ static float tickMs()
 {
   const Pace &m = MODES[game];
   int v = score % WRAP, h = v / 100, w = v % 100;
-  if (score >= WRAP) h = max(h, MIN_HUNDRED_AFTER_WRAP);
-  return max(m.t_min, m.t0 - m.per_h * h - m.per_w * w);
+  if (score >= WRAP) h = std::max(h, MIN_HUNDRED_AFTER_WRAP);
+  return std::max(m.t_min, m.t0 - m.per_h * h - m.per_w * w);
 }
 
 static void startGame(int g)
@@ -173,7 +175,7 @@ static void endGame(int64_t now)
   ph_t0 = now;
   new_hi = score > hi[game];
   if (new_hi) {
-    hi[game] = (uint16_t)min(score, 65535);
+    hi[game] = (uint16_t)std::min(score, 65535);
     if (!prefs_open) prefs_open = prefs.begin("play", false);
     prefs.putUShort(game ? "fener_hiB" : "fener_hiA", hi[game]);
     playSeq(SND_HI, sizeof(SND_HI) / sizeof(SND_HI[0]));
@@ -269,7 +271,7 @@ static void pauseGame(int64_t now)
 static void resumeGame(int64_t now)
 {
   ph = Ph::Run;
-  next_tick = now + max(pause_rem, RESUME_DELAY_MS);
+  next_tick = now + std::max(pause_rem, RESUME_DELAY_MS);
   last_input = now;
   state.dirty = true;
 }

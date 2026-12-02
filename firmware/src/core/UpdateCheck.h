@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Arduino.h>
+#include <stdint.h>
 
 // Looks for a newer release, nothing more: the device never downloads or installs an update by itself.
 // Once after boot (Wi-Fi and time up) and then every 24 h it reads the "version" field of the manifest on the project

@@ -5,7 +5,7 @@
 // the trees and the ground; a shake, a knock or a tap stirs it up again. Hold for the snow globe: the cabin as a small
 // diorama in a glass dome, snow drifting as if in water. Dec 1 - Jan 6 the cabin gets lights (SettingsUi_Holidays).
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void Snowglobe_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 void Snowglobe_Stir(float strength);            // 0..1

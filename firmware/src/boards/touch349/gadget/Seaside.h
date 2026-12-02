@@ -5,7 +5,7 @@
 // a bigger wave, except on the night sky: a shooting star there (in a storm: a lightning bolt). Hold = storm on/off
 // (rain, dark clouds, lightning, rough sea). Tilting the board rocks the boat.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void Seaside_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 void Seaside_Tap(int screen_x, int screen_y);

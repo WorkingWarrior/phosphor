@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Vfd.h"
+#include <string.h>
 #include <algorithm>
 #include "VfdFont.h"
 
@@ -29,10 +30,10 @@ uint16_t *canvas() { return buf; }
 
 void clip(int x0, int y0, int x1, int y1)
 {
-  cx0 = max(0, x0);
-  cy0 = max(0, y0);
-  cx1 = min(W, x1);
-  cy1 = min(H, y1);
+  cx0 = std::max(0, x0);
+  cy0 = std::max(0, y0);
+  cx1 = std::min(W, x1);
+  cy1 = std::min(H, y1);
 }
 
 void noClip() { clip(0, 0, W, H); }
@@ -46,7 +47,7 @@ void clear(uint16_t color)
 
 void rect(int x, int y, int w, int h, uint16_t color)
 {
-  int x0 = max(x, cx0), y0 = max(y, cy0), x1 = min(x + w, cx1), y1 = min(y + h, cy1);
+  int x0 = std::max(x, cx0), y0 = std::max(y, cy0), x1 = std::min(x + w, cx1), y1 = std::min(y + h, cy1);
   for (int yy = y0; yy < y1; yy++) {
     uint16_t *row = buf + yy * W;
     for (int xx = x0; xx < x1; xx++) {
@@ -244,7 +245,7 @@ static void segShape(const Box &b, int grow, uint16_t color)
   int t = horiz ? b.h : b.w;
   for (int k = -grow; k < t + grow; k++) {
     int kk = std::clamp(k, 0, t - 1);
-    int inset = min(kk, t - 1 - kk) / 2 - grow;
+    int inset = std::min(kk, t - 1 - kk) / 2 - grow;
     if (horiz) {
       rect(b.x + inset, b.y + k, b.w - 2 * inset, 1, color);
     } else {

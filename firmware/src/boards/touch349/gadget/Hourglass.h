@@ -5,7 +5,7 @@
 // neck meters the grains so they all pass in the chosen time (5/10/15/20 min), with a beep at the end.
 // Tap = next duration + refill, long press = refill with the same duration.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void Hourglass_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 void Hourglass_Tap();

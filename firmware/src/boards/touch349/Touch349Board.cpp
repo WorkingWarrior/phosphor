@@ -4,6 +4,13 @@
 // Pin map and panel setup follow Waveshare's Arduino examples (Examples/Arduino/09_LVGL_V8_Test).
 
 #include "Touch349Board.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <algorithm>
@@ -351,7 +358,7 @@ void Touch349Board::setDuty(int pct)
 // Blocking glide with an ease-out, in 10 ms steps.
 void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms)
 {
-  const int steps = max(1, ms / 10);
+  const int steps = std::max(1, ms / 10);
   for (int i = 1; i <= steps; i++) {
     float t = 1 - powf(1 - (float)i / steps, 3);
     setDuty(from_pct + (int)lroundf((to_pct - from_pct) * t));
@@ -393,7 +400,7 @@ void Touch349Board::stepBrightness()
 {
   int i = 0;
   for (int k = 1; k < LEVEL_COUNT; k++) {
-    if (abs(LEVELS[k] - brightness_pct_) < abs(LEVELS[i] - brightness_pct_)) {
+    if (std::abs(LEVELS[k] - brightness_pct_) < std::abs(LEVELS[i] - brightness_pct_)) {
       i = k;
     }
   }
@@ -466,7 +473,7 @@ void Touch349Board::pushAnim(const uint16_t *frame)
 // narrows (k = 0: untouched, last: a 2 px line).
 static void drawSqueeze(uint16_t *dst, const uint16_t *src, int w, int h, float t, uint16_t bg, uint16_t ink)
 {
-  int band = max(2, (int)lroundf(h * (1 - t)));
+  int band = std::max(2, (int)lroundf(h * (1 - t)));
   int glow = (int)(t * t * 256);
   int top = (h - band) / 2;
   fill565(dst, bg, w * h);
@@ -497,7 +504,7 @@ void Touch349Board::collapse(const uint16_t *from)
   }
   for (int f = 1; f <= SHRINK_FRAMES; f++) {
     float t = easeOutQuart((float)f / SHRINK_FRAMES);
-    drawLine(anim_, WIDTH, HEIGHT, max(6, (int)lroundf(WIDTH * (1 - t))), BG, INK);
+    drawLine(anim_, WIDTH, HEIGHT, std::max(6, (int)lroundf(WIDTH * (1 - t))), BG, INK);
     pushAnim(anim_);
   }
 }
@@ -510,7 +517,7 @@ void Touch349Board::unfold(const uint16_t *to)
   fadeBacklight(0, lightPct(), 60);
   for (int f = 1; f <= SHRINK_FRAMES; f++) {
     float t = easeOutQuart((float)f / SHRINK_FRAMES);
-    drawLine(anim_, WIDTH, HEIGHT, max(6, (int)lroundf(WIDTH * t)), BG, INK);
+    drawLine(anim_, WIDTH, HEIGHT, std::max(6, (int)lroundf(WIDTH * t)), BG, INK);
     pushAnim(anim_);
   }
   for (int f = SQUEEZE_FRAMES - 1; f >= 1; f--) {
@@ -652,7 +659,7 @@ uint32_t Touch349Board::idleMs()
   }
   if (level_until_ms_) {
     int64_t left = level_until_ms_ - now_ms;
-    wait = min(wait, left > 0 ? (uint32_t)std::min<int64_t>(left, wait) : 0u);
+    wait = std::min(wait, left > 0 ? (uint32_t)std::min<int64_t>(left, wait) : 0u);
   }
   return wait;
 }
@@ -812,7 +819,7 @@ void Touch349Board::trackGesture(bool down, int x, int y, int64_t now_ms)
   } else if (down) {
     touch_x_ = x;
     touch_y_ = y;
-    int moved = abs(x - touch_x0_) + abs(y - touch_y0_);
+    int moved = std::abs(x - touch_x0_) + std::abs(y - touch_y0_);
     if (!long_sent_ && moved < 20 && now_ms - touch_down_ms_ >= LONG_PRESS_MS) {
       long_sent_ = true;
       Gadget_Gesture(Gesture::LongPress, touch_x0_, touch_y0_);
@@ -822,9 +829,9 @@ void Touch349Board::trackGesture(bool down, int x, int y, int64_t now_ms)
     int dx = touch_x_ - touch_x0_, dy = touch_y_ - touch_y0_;
     if (long_sent_ || down_used_) {
       // already acted (the hold, or the app at touch-down)
-    } else if (abs(dx) >= SWIPE_MIN_PX && abs(dx) > abs(dy) * 6 / 5) {
+    } else if (std::abs(dx) >= SWIPE_MIN_PX && std::abs(dx) > std::abs(dy) * 6 / 5) {
       Gadget_Gesture(dx < 0 ? Gesture::SwipeLeft : Gesture::SwipeRight, touch_x0_, touch_y0_);
-    } else if (abs(dy) >= VSWIPE_MIN_PX && abs(dy) > abs(dx)) {
+    } else if (std::abs(dy) >= VSWIPE_MIN_PX && std::abs(dy) > std::abs(dx)) {
       Gadget_Gesture(dy < 0 ? Gesture::SwipeUp : Gesture::SwipeDown, touch_x0_, touch_y0_);
     } else {
       Gadget_Gesture(Gesture::Tap, touch_x0_, touch_y0_);

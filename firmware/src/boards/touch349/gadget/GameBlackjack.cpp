@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameBlackjack.h"
+#include <string.h>
+#include <stdio.h>
+#include <algorithm>
 #include <esp_timer.h>
 #include <esp_random.h>
 #include "../../../core/Board.h"
@@ -490,7 +493,7 @@ void drawCard(const Hand &h, int i, int tx, int ty, bool down, const Pal &p, int
 void drawHand(const Hand &h, int y, bool hole_down, const Pal &p, int64_t now)
 {
   if (!h.n) return;
-  int step = h.n > 1 ? min(CW + 6, (HAND_W - CW) / (h.n - 1)) : 0;
+  int step = h.n > 1 ? std::min(CW + 6, (HAND_W - CW) / (h.n - 1)) : 0;
   for (int i = 0; i < h.n; i++) drawCard(h, i, HAND_X + i * step, y, hole_down && i == 1, p, now);
 }
 
@@ -563,7 +566,7 @@ void drawFelt(const Pal &p)
       for (int j = 0; j < h; j += 4) {  // a little shading: the light falls from the top
         int k = j * 5 / h;
         uint16_t c = k == 0 ? px::rgb(0, 119, 85) : (k == 1 ? px::rgb(0, 110, 77) : (k == 2 ? p.felt : (k == 3 ? px::rgb(0, 94, 68) : p.felt2)));
-        rect(x, y + j, w, min(4, h - j), c);
+        rect(x, y + j, w, std::min(4, h - j), c);
       }
       rect(x, y, w, 2, 0xFFFF);
       rect(x, y, 2, h, 0xFFFF);
@@ -571,7 +574,7 @@ void drawFelt(const Pal &p)
       rect(x + w - 2, y, 2, h, px::rgb(0, 0, 34));
       break;
     case theme::ATARI:
-      for (int j = 0; j < h; j += 4) rect(x, y + j, w, min(4, h - j), (j / 4) & 1 ? p.felt2 : p.felt);
+      for (int j = 0; j < h; j += 4) rect(x, y + j, w, std::min(4, h - j), (j / 4) & 1 ? p.felt2 : p.felt);
       rect(x, y, w, 4, px::rgb(236, 236, 236));
       rect(x, y + h - 4, w, 4, px::rgb(236, 236, 236));
       break;
@@ -597,7 +600,7 @@ void drawWall(const Pal &p)
     case theme::AMIGA: {  // copper sky: bars that run from deep red to orange to blue
       static const uint16_t COPPER[] = { px::rgb(68, 0, 68), px::rgb(119, 0, 68), px::rgb(170, 34, 34), px::rgb(221, 85, 0), px::rgb(255, 136, 0),
                                          px::rgb(255, 187, 68), px::rgb(255, 221, 136), px::rgb(136, 187, 221), px::rgb(68, 136, 204) };
-      for (int j = 0; j < H; j += 6) rect(0, j, DLR_W, 6, COPPER[min(8, j * 9 / H)]);
+      for (int j = 0; j < H; j += 6) rect(0, j, DLR_W, 6, COPPER[std::min(8, j * 9 / H)]);
       break;
     }
     case theme::ATARI:
@@ -699,7 +702,7 @@ int wrap(const char *s, int w, char lines[][40], int max_lines)
     const char *e = strchr(p, ' ');
     int len = e ? (int)(e - p) : (int)strlen(p);
     char word[40];
-    len = min(len, 38);
+    len = std::min(len, 38);
     memcpy(word, p, len);
     word[len] = 0;
     char trial[80];
@@ -714,7 +717,7 @@ int wrap(const char *s, int w, char lines[][40], int max_lines)
     p += len;
     if (*p == ' ') p++;
   }
-  return min(n + 1, max_lines);
+  return std::min(n + 1, max_lines);
 }
 
 // The speech bubble over the felt, its tail toward the dealer's head.
@@ -723,7 +726,7 @@ void drawBubble(const Pal &p)
   static char lines[4][40];
   int n = wrap(bubble, 250, lines, 4);
   int tw = 0;
-  for (int i = 0; i < n; i++) tw = max(tw, textWidth(lines[i], 2));
+  for (int i = 0; i < n; i++) tw = std::max(tw, textWidth(lines[i], 2));
   int bw = tw + 20, bh = n * 18 + 12, bx = 144, by = 30;
   uint16_t fill, edge;
   Ink ink;

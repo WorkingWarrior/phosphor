@@ -1,6 +1,11 @@
 #ifdef BOARD_TOUCH349
 
 #include "Radio.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+#include <stdlib.h>
+#include "../../../core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -229,7 +234,7 @@ static void spectrumInit()
   const float fs = 24000, q = 1.8f;
   for (int i = 0; i < RADIO_BANDS; i++) {
     float f = 55.0f * powf(11000.0f / 55.0f, (float)i / (RADIO_BANDS - 1));
-    float w0 = 2 * PI * f / fs, alpha = sinf(w0) / (2 * q), a0 = 1 + alpha;
+    float w0 = 2 * M_PI * f / fs, alpha = sinf(w0) / (2 * q), a0 = 1 + alpha;
     bands[i] = { alpha / a0, -alpha / a0, -2 * cosf(w0) / a0, (1 - alpha) / a0, 0, 0 };
   }
 }
@@ -261,7 +266,7 @@ static void spectrumFeed(const int16_t *stereo, int frames)
       float db[RADIO_BANDS], top = 0;
       for (int i = 0; i < RADIO_BANDS; i++) {
         db[i] = 10 * log10f(energy[i] / energy_n + 1) + i * 0.9f;  // tilt: treble carries less energy
-        top = max(top, db[i]);
+        top = std::max(top, db[i]);
         energy[i] = 0;
       }
       ref_db = top > ref_db ? top : ref_db - 0.08f;  // auto gain: the loudest band sits near the top
@@ -274,16 +279,16 @@ static void spectrumFeed(const int16_t *stereo, int frames)
       float rms[2], peak = 0;
       for (int c = 0; c < 2; c++) {
         rms[c] = sqrtf(vu_sum[c] / (energy_n * 2));
-        peak = max(peak, rms[c]);
+        peak = std::max(peak, rms[c]);
         vu_sum[c] = 0;
       }
       // the reference follows the louder blocks of the last few seconds; 0 dB on the meter sits a little above it
-      vu_ref = peak > vu_ref ? vu_ref * 0.9f + peak * 0.1f : max(vu_ref * 0.995f, 1.0f);
+      vu_ref = peak > vu_ref ? vu_ref * 0.9f + peak * 0.1f : std::max(vu_ref * 0.995f, 1.0f);
       for (int c = 0; c < 2; c++) vu_out[c] = std::clamp(rms[c] / (vu_ref * 1.25f), 0.0f, 1.0f);
 
       int16_t tmax = 1;
-      for (int i = 0; i < RADIO_TRACE; i++) tmax = max(tmax, (int16_t)abs(trace_buf[i]));
-      trace_ref = tmax > trace_ref ? trace_ref * 0.7f + tmax * 0.3f : max(trace_ref * 0.99f, 2.0f);
+      for (int i = 0; i < RADIO_TRACE; i++) tmax = std::max(tmax, (int16_t)std::abs(trace_buf[i]));
+      trace_ref = tmax > trace_ref ? trace_ref * 0.7f + tmax * 0.3f : std::max(trace_ref * 0.99f, 2.0f);
       for (int i = 0; i < RADIO_TRACE; i++) trace_out[i] = (int8_t)std::clamp((int)(trace_buf[i] * 90 / trace_ref), -100, 100);
       trace_n = 0;
       energy_n = 0;
@@ -321,17 +326,17 @@ static void beepMix(int16_t *stereo, int frames, bool replace)
 
   // follows the volume on the same square-law feel as the stream, so a quiet night stays quiet
   float v = volume_pct / 100.0f;
-  float level = max(40.0f, 9000 * v * v);
-  float step = 2 * PI * hz / 48000.0f;
+  float level = std::max(40.0f, 9000 * v * v);
+  float step = 2 * M_PI * hz / 48000.0f;
   for (int n = 0; n < frames; n++) {
     float s = 0;
     if (pos >= 0 && pos < on) {
-      int edge = min(pos, on - 1 - pos);  // short fade in/out against clicks
+      int edge = std::min(pos, on - 1 - pos);  // short fade in/out against clicks
       float env = edge < 240 ? edge / 240.0f : 1;
       s = sinf(phase) * level * env;
       phase += step;
-      if (phase > 2 * PI) {
-        phase -= 2 * PI;
+      if (phase > 2 * M_PI) {
+        phase -= 2 * M_PI;
       }
     }
     pos++;
@@ -360,7 +365,7 @@ void Radio_Beep(int hz, int ms, int count, int gap_ms)
   beep_hz = hz;
   beep_on_frames = ms * 48;
   beep_gap_frames = gap_ms * 48;
-  beep_left = max(0, count - 1);
+  beep_left = std::max(0, count - 1);
   beep_pos = 0;
   beep_phase = 0;
   beep_gen++;
@@ -559,15 +564,15 @@ RadioState Radio_State() { return cmd_pending ? (want_on ? RadioState::Connectin
 bool Radio_On() { return want_on; }
 int Radio_Station() { return station; }
 
-String Radio_Title()
+std::string Radio_Title()
 {
   if (!title_mx) {
-    return String();
+    return std::string();
   }
   xSemaphoreTake(title_mx, portMAX_DELAY);
-  String t = title;
+  std::string t = title;
   xSemaphoreGive(title_mx);
-  t.trim();
+  str::trim(t);
   return t;
 }
 

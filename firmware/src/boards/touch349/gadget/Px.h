@@ -4,7 +4,7 @@
 // each shown as a 2x2 block on the 640x172 canvas, colors from one shared palette. The palette stays in the VFD family:
 // near-black blue-tinted night, the gadget's cyan and magenta, plus warm amber (fire, lamps, windows), water and sand.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 namespace px {
 

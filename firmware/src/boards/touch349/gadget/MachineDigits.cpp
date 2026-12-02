@@ -22,7 +22,7 @@ uint16_t chrome(int row)
   return bands[std::clamp(row,0,11)];
 }
 }
-void MachineDigits_Draw(const String &s, int x, int y, int cellWidth, int height, int gap, bool hot)
+void MachineDigits_Draw(const std::string &s, int x, int y, int cellWidth, int height, int gap, bool hot)
 {
   bool atari = theme::current() == theme::ATARI, c64 = theme::current() == theme::C64;
   const Font &font = c64 ? C64_FONT : AMIGA_FONT;
@@ -44,11 +44,11 @@ void MachineDigits_Draw(const String &s, int x, int y, int cellWidth, int height
         else if (pass==1) {
           rect(xx-2,yy-2,ww+4,hh+4,hot && c64 ? rgb(104,55,43) : 0);  // also on the 2600: its light digits sit on snow skies
         } else if (c64 || atari) {
-          uint16_t col=c64 ? (hot ? rgb(184,105,98) : wash[min(r/2,3)]) :
+          uint16_t col=c64 ? (hot ? rgb(184,105,98) : wash[std::min(r/2,3)]) :
             hot ? (r<3 ? rgb(252,188,148) : rgb(208,128,92)) : rgb(236-r*24,236-r*16,236-r*9);
           rect(xx,yy,ww,hh,col);
         } else for (int j=0;j<hh;j+=2)
-          rect(xx,yy+j,ww,min(2,hh-j),hot ? rgb(255,153,0) : chrome((yy+j-y)*12/height));
+          rect(xx,yy+j,ww,std::min(2,hh-j),hot ? rgb(255,153,0) : chrome((yy+j-y)*12/height));
       }
     }
   }

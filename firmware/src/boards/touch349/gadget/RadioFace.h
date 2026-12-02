@@ -4,7 +4,8 @@
 // beat, a cassette with turning reels, or nothing) and the equalizer itself in five looks (bars, peaks, mirror, VU
 // needles, oscilloscope). Hold the slot or the equalizer to change it; the choice is kept.
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 
 constexpr int RADIO_EQ_X = 426;       // the equalizer starts here
 constexpr int RADIO_SLOT_X = 343;     // the companion slot, 78 x 96 px
@@ -14,5 +15,5 @@ bool RadioFace_Slot();             // false = no companion: the page uses the ro
 void RadioFace_DrawSlot();
 void RadioFace_DrawEq();
 bool RadioFace_Hold(int x, int y);  // long press on the radio page; true = it was on the slot or the equalizer
-void RadioFace_Command(const String &arg);  // HTTP /cmd name=radioface: eq, comp, eq<n>, comp<n>
-String RadioFace_Status();         // for /status: companion, equalizer, tempo
+void RadioFace_Command(const std::string &arg);  // HTTP /cmd name=radioface: eq, comp, eq<n>, comp<n>
+std::string RadioFace_Status();         // for /status: companion, equalizer, tempo

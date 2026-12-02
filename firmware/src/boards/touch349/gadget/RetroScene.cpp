@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "RetroScene.h"
+#include <esp_random.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <algorithm>
 #include <esp_heap_caps.h>
 #include "Motion.h"
@@ -124,7 +128,7 @@ void ripple(const art::Image *img, int y0, int y1, float amp, float speed)
     for (int yy = y; yy < y + img->sy && yy < vfd::H; yy++) {
       uint16_t *dst = cv() + yy * vfd::W;
       const uint16_t *src = bg + yy * vfd::W;
-      for (int x = 0; x < vfd::W; x++) dst[x] = src[min(vfd::W - 1, max(0, x - d))];
+      for (int x = 0; x < vfd::W; x++) dst[x] = src[std::min(vfd::W - 1, std::max(0, x - d))];
     }
   }
 }
@@ -171,10 +175,10 @@ void snowPainted(const Entry &e)
   // snow; a tilt blows it sideways, a stir whirls it
   float gx = 0, gy = 1, gz = 0;
   if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
-  int step = max(1, (int)p[10]);
+  int step = std::max(1, (int)p[10]);
   bool move = frame_no % step == 0;
   float dt = 0.05f * step;
-  int n = min((int)p[8], (int)(sizeof(fl) / sizeof(fl[0])));
+  int n = std::min((int)p[8], (int)(sizeof(fl) / sizeof(fl[0])));
   for (int i = 0; i < n; i++) {
     Flake &f = fl[i];
     if (move) {
@@ -216,7 +220,7 @@ void firePainted(const Entry &e)
     }
     f.y -= f.v * 0.05f;
     f.x += (frand() - 0.5f) * 2.2f;
-    f.life -= 0.05f * (36.0f / max(8, y1 - y0)) * (0.8f + frand() * 0.4f) / (1 + burst * 0.6f);
+    f.life -= 0.05f * (36.0f / std::max(8, y1 - y0)) * (0.8f + frand() * 0.4f) / (1 + burst * 0.6f);
     if (f.life <= 0 || f.y < y0) {
       f.life = 0;
       continue;
@@ -243,7 +247,7 @@ void seaPainted(const Entry &e)
   for (int i = 0; i < 26; i++) {
     uint32_t h = hash32(i * 977 + frame_no / 4);
     if (h % 3) continue;
-    float x = (h >> 4) % vfd::W, y = p[2] + (h >> 14) % max(1, p[3] - p[2]);
+    float x = (h >> 4) % vfd::W, y = p[2] + (h >> 14) % std::max(1, p[3] - p[2]);
     mpx(img, x, y, 1, e.c[1]);
   }
   // the lighthouse beam sweeps around: long when it points across the bay, short when it turns toward us or away
@@ -338,9 +342,9 @@ const Entry *find(RetroArt scene, const art::Image **img)
 
 }  // namespace
 
-int RetroScene_Block() { return cur ? max(1, imgOf(*cur)->sx / 2) : 1; }
+int RetroScene_Block() { return cur ? std::max(1, imgOf(*cur)->sx / 2) : 1; }
 
-void RetroScene_Stir(float strength) { burst = max(burst, strength * 2.5f); }
+void RetroScene_Stir(float strength) { burst = std::max(burst, strength * 2.5f); }
 
 void RetroScene_WindowLit(bool lit) { window_lit = lit; }
 
@@ -488,8 +492,8 @@ bool RetroSprite_Draw(const char *name, int x, int y, bool bottom_left)
       int e = c + 1;
       while (e < sp->w && row[e] == v) e++;
       if (!(sp->keyed && v == 0)) {
-        int xa = max(x + c * sx, 0), xb = min(x + e * sx, int(vfd::W));
-        int ya = max(y0, 0), yb = min(y0 + sy, int(vfd::H));
+        int xa = std::max(x + c * sx, 0), xb = std::min(x + e * sx, int(vfd::W));
+        int ya = std::max(y0, 0), yb = std::min(y0 + sy, int(vfd::H));
         uint16_t col = sp->pal[v];
         for (int yy = ya; yy < yb; yy++)
           for (int xx = xa; xx < xb; xx++) cv[yy * vfd::W + xx] = col;

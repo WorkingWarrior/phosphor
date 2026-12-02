@@ -3,7 +3,8 @@
 // The gadget's look as one setting: palette, font and VFD effects of the drawing kit (Vfd.h), and the color mode of the
 // pixel scenes (Px.h), so every page looks as if it ran on that machine. Stored in NVS namespace "theme".
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 #include "Px.h"
 #include "Vfd.h"
 
@@ -32,7 +33,7 @@ void set(Id id);  // apply and save
 Id current();
 const Def &def(Id id);
 inline const Def &def() { return def(current()); }
-Id fromName(const String &name);  // COUNT when unknown; accepts the key or the index
+Id fromName(const std::string &name);  // COUNT when unknown; accepts the key or the index
 
 // Scenes in their natural colors instead of the theme's machine colors.
 bool naturalScenes();

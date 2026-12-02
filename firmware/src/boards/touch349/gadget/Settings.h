@@ -22,18 +22,19 @@
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 #include "Lang.h"
 
 struct RadioGroup {
-  String key;   // on the preset button
-  String name;  // above the station name
+  std::string key;   // on the preset button
+  std::string name;  // above the station name
 };
 
 struct RadioStation {
   uint8_t group;
-  String name;
-  String url;
+  std::string name;
+  std::string url;
 };
 
 namespace settings {
@@ -42,8 +43,8 @@ constexpr int MAX_GROUPS = 7;
 constexpr int MAX_STATIONS = 60;
 
 void begin();                                // mount the file system, load the file or the defaults
-String text();                               // all settings in the file format
-bool apply(const String &body, String &err); // parse, check, save, take effect
+std::string text();                               // all settings in the file format
+bool apply(const std::string &body, std::string &err); // parse, check, save, take effect
 uint32_t version();                          // goes up on every apply (weather refetches, radio reloads)
 
 lang::Id language();  // of the texts on screen
@@ -61,10 +62,10 @@ int sleepAfterS();
 // The low-battery question: below lowBattPct() (0 = never ask), dims to lowBattDimPct().
 int lowBattPct();
 int lowBattDimPct();
-String city();
+std::string city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);
-String hiddenPages();
+std::string hiddenPages();
 float lat();
 float lon();
 int focusMin();

@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "Fishtank.h"
+#include <esp_random.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <time.h>
@@ -201,11 +205,11 @@ static void updateWater()
   const float dt = 0.05f;
   float gx = 0, gy = 1, gz = 0;
   if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
-  float target = std::clamp(-gx / max(0.3f, gy), -0.1f, 0.1f);  // calm: the surface leans, it does not slosh much
+  float target = std::clamp(-gx / std::max(0.3f, gy), -0.1f, 0.1f);  // calm: the surface leans, it does not slosh much
   slope_v += ((target - slope) * 18 - slope_v * 4.5f) * dt;
   slope += slope_v * dt;
   float shake = Motion_Ok() ? Motion_Shake() : 0;
-  chop = min(1.4f, max(chop * expf(-dt / 0.8f), shake * 1.2f));
+  chop = std::min(1.4f, std::max(chop * expf(-dt / 0.8f), shake * 1.2f));
   bool knock = Motion_Ok() && Motion_TakeKnock();
   if (shake > 0.3f || knock) {
     panic_until = (esp_timer_get_time() / 1000) + 2200;
@@ -231,7 +235,7 @@ static void swim(Fish &f, int idx)
 {
   const Kind &k = kindOf(f);
   float max_y = sandAt((int)f.x + k.w / 2) - k.n - 1;
-  float min_y = min(max_y, surfaceAt(f.x + k.w / 2) + 2);
+  float min_y = std::min(max_y, surfaceAt(f.x + k.w / 2) + 2);
   bool panic = (esp_timer_get_time() / 1000) < panic_until;
   if (f.kind == K_TETRA && idx != SCHOOL_LEAD) {
     const Fish &lead = fish[SCHOOL_LEAD];
@@ -253,7 +257,7 @@ static void swim(Fish &f, int idx)
     if (f.retarget-- == 0 || f.retarget > 40) {
       f.retarget = 6 + esp_random() % 18;
       f.dir = esp_random() & 1 ? 1 : -1;
-      f.ty = min_y + frand() * max(0.0f, max_y - min_y);
+      f.ty = min_y + frand() * std::max(0.0f, max_y - min_y);
     }
     f.x += f.dir * k.speed * 3.6f;
     f.y += std::clamp(f.ty - f.y, -0.9f, 0.9f);
@@ -269,7 +273,7 @@ static void swim(Fish &f, int idx)
     f.x += f.dir * k.speed * (night ? 0.6f : 1.0f);
     if (f.retarget-- == 0) {
       f.retarget = 50 + esp_random() % 160;
-      f.ty = min_y + 2 + frand() * max(0.0f, max_y - min_y - 4);
+      f.ty = min_y + 2 + frand() * std::max(0.0f, max_y - min_y - 4);
       if (f.home >= 0) {  // clownfish keep close to the anemone
         f.ty = std::clamp(46 + frand() * 14, min_y, max_y);
         f.dir = f.x < f.home ? 1 : -1;
@@ -423,7 +427,7 @@ static void drawTank(float t)
   for (int b = 0; b < 6; b++) {
     float a = -1.2f + b * 0.48f;
     int x = 214, y = (int)sandAt(214);
-    for (int l = 0; l < 16 - abs(b - 2) * 2; l++) {
+    for (int l = 0; l < 16 - std::abs(b - 2) * 2; l++) {
       x += lroundf(sinf(a + sinf(l * 0.7f + b) * 0.3f) * 1.2f);
       y -= 1;
       set(x, y, l % 5 == 4 ? M2 : M1);

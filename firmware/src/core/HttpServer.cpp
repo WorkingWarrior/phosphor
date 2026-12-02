@@ -1,8 +1,11 @@
 #include "HttpServer.h"
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <atomic>
 #include <string.h>
 #include "Board.h"
+#include "Str.h"
 #include "Watchdog.h"
 
 namespace http {
@@ -57,9 +60,9 @@ int hexVal(char c)
   return -1;
 }
 
-String urlDecode(const char *s, size_t n)
+std::string urlDecode(const char *s, size_t n)
 {
-  String out;
+  std::string out;
   out.reserve(n);
   for (size_t i = 0; i < n; i++) {
     char c = s[i];
@@ -76,7 +79,7 @@ String urlDecode(const char *s, size_t n)
 }
 
 // "a=1&b=two" into args, decoded.
-void parsePairs(const char *s, size_t n, std::vector<std::pair<String, String>> &args)
+void parsePairs(const char *s, size_t n, std::vector<std::pair<std::string, std::string>> &args)
 {
   size_t i = 0;
   while (i < n) {
@@ -85,21 +88,21 @@ void parsePairs(const char *s, size_t n, std::vector<std::pair<String, String>> 
     size_t eq = i;
     while (eq < end && s[eq] != '=') eq++;
     if (end > i) {
-      String key = urlDecode(s + i, eq - i);
-      String value = eq < end ? urlDecode(s + eq + 1, end - eq - 1) : String();
+      std::string key = urlDecode(s + i, eq - i);
+      std::string value = eq < end ? urlDecode(s + eq + 1, end - eq - 1) : std::string();
       args.emplace_back(key, value);
     }
     i = end + 1;
   }
 }
 
-String headerOf(httpd_req_t *r, const char *key)
+std::string headerOf(httpd_req_t *r, const char *key)
 {
   size_t len = httpd_req_get_hdr_value_len(r, key);
-  if (!len) return String();
+  if (!len) return std::string();
   std::vector<char> buf(len + 1);
-  if (httpd_req_get_hdr_value_str(r, key, buf.data(), buf.size()) != ESP_OK) return String();
-  return String(buf.data());
+  if (httpd_req_get_hdr_value_str(r, key, buf.data(), buf.size()) != ESP_OK) return std::string();
+  return std::string(buf.data());
 }
 
 // Some bytes of the body: > 0 read, <= 0 the connection failed.
@@ -116,7 +119,7 @@ int recvSome(httpd_req_t *r, uint8_t *buf, size_t n)
   return -1;
 }
 
-bool readBody(httpd_req_t *r, String &out)
+bool readBody(httpd_req_t *r, std::string &out)
 {
   size_t left = r->content_len;
   if (left > MAX_BODY) return false;
@@ -125,36 +128,36 @@ bool readBody(httpd_req_t *r, String &out)
   while (left) {
     int got = recvSome(r, tmp, left < sizeof(tmp) ? left : sizeof(tmp));
     if (got <= 0) return false;
-    out.concat((const char *)tmp, got);
+    out.append((const char *)tmp, (size_t)got);
     left -= got;
   }
   return true;
 }
 
 // The value of key="..." in a part header (Content-Disposition), "" with found = false when it is not there.
-String quoted(const char *head, const char *key, bool &found)
+std::string quoted(const char *head, const char *key, bool &found)
 {
-  String pat = String(key) + "=\"";
+  std::string pat = std::string(key) + "=\"";
   const char *p = head;
   while ((p = strstr(p, pat.c_str())) != nullptr) {
     // a whole word: not the tail of "filename" when looking for "name"
     if (p == head || p[-1] == ' ' || p[-1] == ';') break;
-    p += pat.length();
+    p += pat.size();
   }
   found = p != nullptr;
-  if (!p) return String();
-  p += pat.length();
+  if (!p) return std::string();
+  p += pat.size();
   const char *end = strchr(p, '"');
-  return end ? String(p).substring(0, end - p) : String();
+  return end ? std::string(p, (size_t)(end - p)) : std::string();
 }
 
 // multipart/form-data: plain fields into args, a file part to the upload callback. The body is read as if it began
 // with "\r\n", so every boundary, the first one too, is "\r\n--" + boundary. Data that might be the start of a
 // boundary is held back until the next read settles it.
-bool readMultipart(Req &q, const String &boundary, UploadFn upload)
+bool readMultipart(Req &q, const std::string &boundary, UploadFn upload)
 {
-  const String delim = "\r\n--" + boundary;
-  const size_t dlen = delim.length();
+  const std::string delim = "\r\n--" + boundary;
+  const size_t dlen = delim.size();
   std::vector<uint8_t> buf;
   buf.reserve(CHUNK + dlen + MAX_PART_HEAD);
   buf.push_back('\r');
@@ -163,7 +166,7 @@ bool readMultipart(Req &q, const String &boundary, UploadFn upload)
   uint8_t tmp[CHUNK];
   enum { PREAMBLE, AFTER_DELIM, HEADERS, DATA } st = PREAMBLE;
   bool is_file = false, file_open = false;
-  String field_name, field_value;
+  std::string field_name, field_value;
   Upload up;
 
   auto fill = [&]() -> bool {
@@ -183,8 +186,8 @@ bool readMultipart(Req &q, const String &boundary, UploadFn upload)
         up.currentSize = n;
         upload(q, up);
       }
-    } else if (field_value.length() + n <= MAX_FIELD) {
-      field_value.concat((const char *)buf.data(), n);
+    } else if (field_value.size() + n <= MAX_FIELD) {
+      field_value.append((const char *)buf.data(), n);
     }
     buf.erase(buf.begin(), buf.begin() + n);
   };
@@ -245,12 +248,12 @@ bool readMultipart(Req &q, const String &boundary, UploadFn upload)
         continue;
       }
       size_t at = hit - buf.data();
-      String head((const char *)buf.data(), at);
+      std::string head((const char *)buf.data(), at);
       buf.erase(buf.begin(), buf.begin() + at + 4);
       bool has_name, has_file;
       field_name = quoted(head.c_str(), "name", has_name);
-      String filename = quoted(head.c_str(), "filename", has_file);
-      field_value = String();
+      std::string filename = quoted(head.c_str(), "filename", has_file);
+      field_value.clear();
       is_file = has_file;
       st = DATA;
       if (is_file) {
@@ -283,23 +286,23 @@ bool parseRequest(Req &q, UploadFn upload)
     }
   }
   if (!q.raw->content_len) return true;
-  String type = headerOf(q.raw, "Content-Type");
-  if (type.startsWith("multipart/form-data")) {
-    int b = type.indexOf("boundary=");
-    if (b < 0) return false;
-    String boundary = type.substring(b + 9);
-    int semi = boundary.indexOf(';');
-    if (semi >= 0) boundary.remove(semi);
-    boundary.trim();
-    if (boundary.startsWith("\"") && boundary.endsWith("\"") && boundary.length() >= 2) {
-      boundary = boundary.substring(1, boundary.length() - 1);
+  std::string type = headerOf(q.raw, "Content-Type");
+  if (type.starts_with("multipart/form-data")) {
+    size_t b = type.find("boundary=");
+    if (b == std::string::npos) return false;
+    std::string boundary = type.substr(b + 9);
+    size_t semi = boundary.find(';');
+    if (semi != std::string::npos) boundary.erase(semi);
+    str::trim(boundary);
+    if (boundary.starts_with("\"") && boundary.ends_with("\"") && boundary.size() >= 2) {
+      boundary = boundary.substr(1, boundary.size() - 2);
     }
-    return boundary.length() && readMultipart(q, boundary, upload);
+    return !boundary.empty() && readMultipart(q, boundary, upload);
   }
-  String body;
+  std::string body;
   if (!readBody(q.raw, body)) return false;
-  if (type.startsWith("application/x-www-form-urlencoded")) {
-    parsePairs(body.c_str(), body.length(), q.args);
+  if (type.starts_with("application/x-www-form-urlencoded")) {
+    parsePairs(body.c_str(), body.size(), q.args);
   } else {
     q.args.emplace_back("plain", body);
   }
@@ -347,11 +350,11 @@ bool Req::hasArg(const char *key) const
   return false;
 }
 
-String Req::arg(const char *key) const
+std::string Req::arg(const char *key) const
 {
   for (auto &a : args)
     if (a.first == key) return a.second;
-  return String();
+  return std::string();
 }
 
 bool Req::hasHeader(const char *key) const
@@ -359,7 +362,7 @@ bool Req::hasHeader(const char *key) const
   return httpd_req_get_hdr_value_len(raw, key) > 0;
 }
 
-String Req::header(const char *key) const
+std::string Req::header(const char *key) const
 {
   return headerOf(raw, key);
 }

@@ -3,8 +3,10 @@
 // Everything the core (Wi-Fi, HTTP API, app loop) needs from a piece of hardware.
 // One subclass per board model lives in src/boards/<model>/; firmware.ino picks which one is built.
 
-#include <Arduino.h>
+#include <stdint.h>
+#include <string>
 #include "state.h"
+#include <math.h>
 
 struct DateTime {
   int year, month, day, hour, minute, second;
@@ -81,13 +83,13 @@ class Board {
   // Sleeps here (radio off) while the board decides it may, e.g. at night on battery; returns once awake again.
   virtual void sleepIfDue() {}
   // POST /cmd name=..&arg=..: board-specific commands; empty reply = unknown.
-  virtual String command(const String &name, const String &arg) { return String(); }
+  virtual std::string command(const std::string &name, const std::string &arg) { return std::string(); }
   // GET /settings page, GET/POST /api/settings in the board's text format; nullptr / empty = no settings page.
   virtual const char *settingsPage() const { return nullptr; }
-  virtual String settingsText() { return String(); }
+  virtual std::string settingsText() { return std::string(); }
   // Detected board revision for /status, "" where there is only one.
   virtual const char *boardRevision() const { return ""; }
-  virtual bool applySettings(const String &body, String &err) { return false; }
+  virtual bool applySettings(const std::string &body, std::string &err) { return false; }
 
   virtual DateTime now() = 0;
   virtual void setTime(const DateTime &t) = 0;

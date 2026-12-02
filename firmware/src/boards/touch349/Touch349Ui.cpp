@@ -5,6 +5,9 @@
 // is drawn over a copy).
 
 #include <qrcode.h>
+#include <stdio.h>
+#include <algorithm>
+#include "../../core/Str.h"
 #include <esp_heap_caps.h>
 #include <esp_chip_info.h>
 #include <soc/rtc.h>
@@ -44,7 +47,7 @@ static void drawCentered(int y, const char *text)
 
 static void drawBattery(int x, int y)
 {
-  int level = max(state.batt_pct, 0);
+  int level = std::max(state.batt_pct, 0);
   u8g2_DrawFrame(u8g2, x, y, 34, 16);
   u8g2_DrawBox(u8g2, x + 34, y + 4, 3, 8);
   u8g2_DrawBox(u8g2, x + 2, y + 2, (30 * level) / 100, 12);
@@ -90,7 +93,7 @@ static void drawStatus(int y)
   drawBattery(W - MARGIN - 38, y);
   u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
   char pct[8];
-  snprintf(pct, sizeof(pct), "%d%%", max(state.batt_pct, 0));
+  snprintf(pct, sizeof(pct), "%d%%", std::max(state.batt_pct, 0));
   int battery_left = W - MARGIN - 38 - u8g2_GetUTF8Width(u8g2, pct) - 6;
   drawWifi(battery_left - 12, y - 1);
 }
@@ -175,10 +178,10 @@ static void drawInfoPage(const DateTime &now)
 }
 
 // Word-wraps text for the current font. Returns the line count, or -1 if it needs more than max_lines.
-static int wrapText(const String &text, int max_w, String *lines, int max_lines)
+static int wrapText(const std::string &text, int max_w, std::string *lines, int max_lines)
 {
   int count = 0;
-  String line;
+  std::string line;
   int n = text.length();
   int i = 0;
   while (true) {
@@ -186,8 +189,8 @@ static int wrapText(const String &text, int max_w, String *lines, int max_lines)
     while (j < n && text[j] != ' ' && text[j] != '\n') {
       j++;
     }
-    String word = text.substring(i, j);
-    String candidate = line.length() ? line + " " + word : word;
+    std::string word = str::sub(text, i, j);
+    std::string candidate = line.length() ? line + " " + word : word;
     if (!line.length() || u8g2_GetUTF8Width(u8g2, candidate.c_str()) <= max_w) {
       line = candidate;
     } else {
@@ -222,14 +225,14 @@ static void drawMessagePage()
   const int bottom = 148;
   const int max_w = W - 2 * MARGIN;
 
-  String lines[MAX_LINES];
+  std::string lines[MAX_LINES];
   int count = 0;
   int line_h = 0;
   const int font_count = sizeof(MESSAGE_FONTS) / sizeof(MESSAGE_FONTS[0]);
   for (int f = 0; f < font_count; f++) {
     u8g2_SetFont(u8g2, MESSAGE_FONTS[f]);
     line_h = u8g2_GetAscent(u8g2) - u8g2_GetDescent(u8g2) + 6;
-    int max_lines = min((bottom - top) / line_h, MAX_LINES);
+    int max_lines = std::min((bottom - top) / line_h, MAX_LINES);
     count = wrapText(state.message, max_w, lines, max_lines);
     bool fits = count > 0;
     for (int k = 0; fits && k < count; k++) {
@@ -303,7 +306,7 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
   for (int v : LEVELS) {
     lit += brightness_pct_ >= v;
   }
-  lit = max(lit, 1);
+  lit = std::max(lit, 1);
 
   u8g2_ClearBuffer(u8g2);
   for (int k = lit; k < LEVEL_COUNT; k++) {

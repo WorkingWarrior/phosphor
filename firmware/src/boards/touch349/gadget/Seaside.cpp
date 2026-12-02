@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Seaside.h"
+#include <esp_random.h>
+#include <math.h>
+#include <stdlib.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <time.h>
@@ -133,9 +136,9 @@ static void stormSkyOver()
   float drift = frame_no * 0.012f;
   for (int x = 0; x < W; x++) {
     float base = r_hor - 8 + 5 * sinf(x * 0.03f + drift) + 3 * sinf(x * 0.09f - drift * 2.4f);
-    int dx = abs(x - r_lampx);
-    if (dx < 34) base = min(base, (float)(r_lampy - 9) + (dx > 6 ? (dx - 6) * 2.0f : 0));  // keeps the lamp clear, sloping
-    int bottom = max(3, (int)base);
+    int dx = std::abs(x - r_lampx);
+    if (dx < 34) base = std::min(base, (float)(r_lampy - 9) + (dx > 6 ? (dx - 6) * 2.0f : 0));  // keeps the lamp clear, sloping
+    int bottom = std::max(3, (int)base);
     for (int y = 0; y < bottom; y++) set(x, y, body);
     for (int k = 0; k < 4; k++) {  // ragged, checkered lower edge
       int y = bottom + k;
@@ -456,7 +459,7 @@ void Seaside_Draw(const char *corner_text)
   if (retro) {  // the theme's own picture of this scene: storm, shooting star and the boat go over it
     if (const int16_t *p = RetroScene_Params(RetroArt::Sea)) {
       r_lampx = p[0] / 2, r_lampy = p[1] / 2;
-      r_hor = max(30, (p[2] - 8) / 2);
+      r_hor = std::max(30, (p[2] - 8) / 2);
       r_boat_y = (p[2] + 14) / 2;
     }
     frame_no++;
@@ -483,7 +486,7 @@ void Seaside_Draw(const char *corner_text)
   if (storm && (int32_t)(frame_no - storm_end) > 0) storm = false;
   if (storm) {
     l = Light::Night;
-    big_wave = max(big_wave, 0.7f);  // a rough sea
+    big_wave = std::max(big_wave, 0.7f);  // a rough sea
     if (flash_t > 0) flash_t--;
     else if (frame_no >= flash_next) {
       lightning();

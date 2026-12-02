@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Wave.h"
+#include <esp_random.h>
+#include <math.h>
+#include <string.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
 #include "Motion.h"
@@ -73,7 +76,7 @@ static void depress(float centre, float amount, float width)
   for (int i = 0; i < NC; i++) {
     float d = i - centre, k = amount * expf(-d * d / width);
     if (k > 0.01f) {
-      float take = min(k, hh[i] - 4);
+      float take = std::min(k, hh[i] - 4);
       hh[i] -= take;
       removed += take;
     }
@@ -100,7 +103,7 @@ static void simStep(float gx, float gy)
   // units: px and frames; G sets the wave speed (about 18 px/frame at rest depth: a wave crosses in ~1.8 s)
   const int N = 8;
   const float dt = 1.0f / N, G = 340.0f / (0.75f * H0), FRICTION = 0.0035f, NU = 0.08f;
-  gy = max(gy, 0.25f);
+  gy = std::max(gy, 0.25f);
   gx = std::clamp(gx, -0.2f * gy, 0.2f * gy);  // steeper than this would leave one side dry
   for (int s = 0; s < N; s++) {
     for (int f = 1; f < NC; f++) {
@@ -115,11 +118,11 @@ static void simStep(float gx, float gy)
       float hu = uu[f] > 0 ? hh[f - 1] : hh[f];  // upwind depth carries the water
       flux[f] = uu[f] * hu * dt / COLW;
       // never take more than a column holds
-      if (flux[f] > 0) flux[f] = min(flux[f], hh[f - 1] * 0.45f);
-      else flux[f] = max(flux[f], -hh[f] * 0.45f);
+      if (flux[f] > 0) flux[f] = std::min(flux[f], hh[f - 1] * 0.45f);
+      else flux[f] = std::max(flux[f], -hh[f] * 0.45f);
     }
     flux[0] = flux[NC] = 0;
-    for (int i = 0; i < NC; i++) hh[i] = max(1.0f, hh[i] + flux[i] - flux[i + 1]);
+    for (int i = 0; i < NC; i++) hh[i] = std::max(1.0f, hh[i] + flux[i] - flux[i + 1]);
   }
 }
 
@@ -340,7 +343,7 @@ static void buildTables()
     wG[d] = (uint8_t)(stops[k][2] + (stops[k + 1][2] - stops[k][2]) * t);
     wB[d] = (uint8_t)(stops[k][3] + (stops[k + 1][3] - stops[k][3]) * t);
     fadeD[d] = (uint8_t)(255.0f * expf(-d / 55.0f));
-    depthQ[d] = (uint8_t)min(127.0f, sqrtf((float)d) * 14.0f);
+    depthQ[d] = (uint8_t)std::min(127.0f, sqrtf((float)d) * 14.0f);
   }
   // oil: nearly black, a hint of blue, a touch lighter toward the liquid
   for (int y = 0; y < FH; y++) {
@@ -679,8 +682,8 @@ uint16_t waterCell(int m, int cx, int cy, int d, int th, int shaftA)
       if (fr >= 6) return AM_FOAM1;
       if (fr >= 3) return AM_FOAM2;
     }
-    v = max(0, v - (shaftA >> 1));
-    return AM_WATER[min(7, (v + BAYER[((cy & 3) << 2) | (cx & 3)]) >> 4)];
+    v = std::max(0, v - (shaftA >> 1));
+    return AM_WATER[std::min(7, (v + BAYER[((cy & 3) << 2) | (cx & 3)]) >> 4)];
   }
   if (m == M_C64) {
     if (d < th) {
@@ -697,7 +700,7 @@ uint16_t waterCell(int m, int cx, int cy, int d, int th, int shaftA)
   }
   if (d < 4) return A_WHITE;  // the first block row is foam
   if (d < th && th >= 6 && d < 8 && ((cx * 7 + cy * 3) & 1)) return A_WHITE;
-  return A_WATER[min(3, v >> 5)];
+  return A_WATER[std::min(3, v >> 5)];
 }
 
 void drawMachineWater(int m)
@@ -720,8 +723,8 @@ void drawMachineShip(int m, const RetroSprite *sp)
   float c = cosf(ship_ang), s = sinf(ship_ang);
   float hw = sp->w * sp->sx * 0.5f, hh = sp->h * sp->sy;
   int rx = (int)ceilf(fabsf(c) * hw + fabsf(s) * hh) + lk.gw, ry = (int)ceilf(fabsf(s) * hw + fabsf(c) * hh) + lk.gh;
-  int cx0 = max(0, (int)(ship_x - rx) / lk.gw), cx1 = min(FW / lk.gw - 1, (int)(ship_x + rx) / lk.gw);
-  int cy0 = max(0, (int)(ship_y - ry) / lk.gh), cy1 = min(FH / lk.gh - 1, (int)(ship_y + ry) / lk.gh);
+  int cx0 = std::max(0, (int)(ship_x - rx) / lk.gw), cx1 = std::min(FW / lk.gw - 1, (int)(ship_x + rx) / lk.gw);
+  int cy0 = std::max(0, (int)(ship_y - ry) / lk.gh), cy1 = std::min(FH / lk.gh - 1, (int)(ship_y + ry) / lk.gh);
   float isx = 1.0f / sp->sx, isy = 1.0f / sp->sy;
   for (int cy = cy0; cy <= cy1; cy++) {
     float dy = cy * lk.gh + lk.gh * 0.5f - ship_y;
@@ -960,14 +963,14 @@ static void extrasDraw()
     }
   }
   if (whale_t < 0) return;
-  float hf = whale_t < 25 ? whale_t / 25.0f : whale_t < 85 ? 1.0f : max(0.0f, (110 - whale_t) / 25.0f);
+  float hf = whale_t < 25 ? whale_t / 25.0f : whale_t < 85 ? 1.0f : std::max(0.0f, (110 - whale_t) / 25.0f);
   hf = hf * hf * (3 - 2 * hf);
   const float HW = 50, HH = 26 * hf;
   uint16_t body = ink(N3), back = ink(N4), shine = ink(N5), foam = ink(N6), eye = ink(N1);
   int blow_x = (int)(whale_x + 0.35f * whale_dir * HW), blow_y = 0;
   for (int x = (int)(whale_x - HW); x <= (int)(whale_x + HW); x++) {
     float u = (x - whale_x) / HW;
-    float h = HH * sqrtf(max(0.0f, 1 - u * u)) * (1 + 0.15f * u * whale_dir);
+    float h = HH * sqrtf(std::max(0.0f, 1 - u * u)) * (1 + 0.15f * u * whale_dir);
     if (fabsf(u + 0.45f * whale_dir) < 0.08f) h += 8 * hf * (1 - fabsf(u + 0.45f * whale_dir) / 0.08f);  // the dorsal fin
     int ix = std::clamp(x, 0, FW - 1), top = (int)(sy[ix] - h), n = (int)h + 1;
     if (n < 2) continue;

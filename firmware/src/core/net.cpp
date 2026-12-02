@@ -18,6 +18,13 @@
 //   POST /wifi-reset  forget Wi-Fi, restarts to setup (X-Token header)
 
 #include <mdns.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "Str.h"
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -74,7 +81,7 @@ static uint8_t *upload_buf = nullptr;
 static size_t upload_len = 0;
 static bool upload_overflow = false;
 
-static String macSuffix()
+static std::string macSuffix()
 {
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
@@ -83,34 +90,34 @@ static String macSuffix()
   return text;
 }
 
-static String defaultName()
+static std::string defaultName()
 {
   return "phosphor-" + macSuffix();
 }
 
-static String apName()
+static std::string apName()
 {
-  String suffix = macSuffix();
-  suffix.toUpperCase();
+  std::string suffix = macSuffix();
+  str::upper(suffix);
   return "Phosphor-Setup-" + suffix;
 }
 
 // Lowercase a-z, 0-9 and '-' only, as mDNS names need.
-static String sanitizeName(String raw)
+static std::string sanitizeName(std::string raw)
 {
-  raw.trim();
-  raw.toLowerCase();
-  String out;
+  str::trim(raw);
+  str::lower(raw);
+  std::string out;
   for (size_t i = 0; i < raw.length() && out.length() < 31; i++) {
     char c = raw[i];
     if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
       out += c;
-    } else if ((c == '-' || c == '_' || c == ' ') && out.length() && !out.endsWith("-")) {
+    } else if ((c == '-' || c == '_' || c == ' ') && out.length() && !out.ends_with("-")) {
       out += '-';
     }
   }
-  while (out.endsWith("-")) {
-    out.remove(out.length() - 1);
+  while (out.ends_with("-")) {
+    out.pop_back();
   }
   return out.length() ? out : defaultName();
 }
@@ -123,7 +130,7 @@ static bool authorized(http::Req &r)
 
 static void setTimeout(http::Req &r)
 {
-  uint32_t ttl = r.arg("ttl").toInt();
+  uint32_t ttl = atol(r.arg("ttl").c_str());
   state.mode_until_ms = ttl ? (esp_timer_get_time() / 1000) + ttl * 1000 : 0;
 }
 
@@ -216,8 +223,8 @@ static void setupRoutes()
   });
 
   http::on("/text", HTTP_POST, [](http::Req &r) {
-    String text = r.hasArg("text") ? r.arg("text") : r.arg("plain");
-    text.trim();
+    std::string text = r.hasArg("text") ? r.arg("text") : r.arg("plain");
+    str::trim(text);
     if (!text.length()) {
       r.send(400, "text/plain", "text missing\n");
       return;
@@ -266,9 +273,9 @@ static void setupRoutes()
       return;
     }
     if (r.hasArg("pct")) {
-      board().setBrightness(r.arg("pct").toInt());
+      board().setBrightness(atol(r.arg("pct").c_str()));
     }
-    r.send(200, "text/plain", String(board().brightness()) + "\n");
+    r.send(200, "text/plain", std::to_string(board().brightness()) + "\n");
   };
   http::on("/brightness", HTTP_GET, brightnessRoute);
   http::on("/brightness", HTTP_POST, brightnessRoute);
@@ -280,9 +287,9 @@ static void setupRoutes()
       return;
     }
     if (r.hasArg("on")) {
-      board().setDisplayOn(r.arg("on").toInt() != 0);
+      board().setDisplayOn(atol(r.arg("on").c_str()) != 0);
     }
-    r.send(200, "text/plain", String(board().displayOn()) + "\n");
+    r.send(200, "text/plain", std::to_string(board().displayOn()) + "\n");
   };
   http::on("/display", HTTP_GET, displayRoute);
   http::on("/display", HTTP_POST, displayRoute);
@@ -293,16 +300,16 @@ static void setupRoutes()
       return;
     }
     if (r.hasArg("vol")) {
-      Audio_SetVolume(r.arg("vol").toInt());
+      Audio_SetVolume(atol(r.arg("vol").c_str()));
     }
-    Audio_Beep(r.hasArg("f") ? r.arg("f").toInt() : 880, r.hasArg("ms") ? r.arg("ms").toInt() : 300);
+    Audio_Beep(r.hasArg("f") ? atol(r.arg("f").c_str()) : 880, r.hasArg("ms") ? atol(r.arg("ms").c_str()) : 300);
     r.send(200, "text/plain", "OK\n");
   });
 
   // Any page by name (see MODE_NAMES); the board's own pages included.
   http::on("/page", HTTP_POST, [](http::Req &r) {
     static const char *NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
-    String name = r.arg("name");
+    std::string name = r.arg("name");
     for (int i = 0; i < (int)(sizeof(NAMES) / sizeof(NAMES[0])); i++) {
       if (name == NAMES[i]) {
         state.mode = (Mode)i;
@@ -336,17 +343,17 @@ static void setupRoutes()
       r.send(403, "text/plain", "missing X-Phosphor header\n");
       return;
     }
-    String err;
+    std::string err;
     if (board().applySettings(r.arg("plain"), err)) {
       state.dirty = true;
       r.send(200, "text/plain; charset=utf-8", "OK\n");
     } else {
-      r.send(400, "text/plain; charset=utf-8", (err.length() ? err : String("not supported")) + "\n");
+      r.send(400, "text/plain; charset=utf-8", (err.length() ? err : std::string("not supported")) + "\n");
     }
   });
 
   http::on("/cmd", HTTP_POST, [](http::Req &r) {
-    String reply = board().command(r.arg("name"), r.arg("arg"));
+    std::string reply = board().command(r.arg("name"), r.arg("arg"));
     if (reply.length()) {
       r.send(200, "application/json", reply + "\n");
     } else {
@@ -445,7 +452,7 @@ static void setupRoutes()
       r.send(401, "text/plain", "unauthorized\n");
       return;
     }
-    String name = sanitizeName(r.arg("name"));
+    std::string name = sanitizeName(r.arg("name"));
     prefs.putString("name", name.c_str());
     restartSoon(r, ("OK, new name " + name + ".local, restarting\n").c_str());
   });
@@ -592,7 +599,7 @@ bool Net_Connected()
   return Wifi_Connected();
 }
 
-String Net_Ip()
+std::string Net_Ip()
 {
   return Wifi_Ip().c_str();
 }

@@ -5,6 +5,13 @@
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
 #include "src/core/state.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <math.h>
+#include <string.h>
+#include <stdio.h>
+#include <algorithm>
+#include <string>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include "src/core/Board.h"
@@ -120,7 +127,7 @@ static void onShortPress()
 }
 
 // A short message page that goes back by itself, for button feedback.
-static void showBrief(const char *title, const String &text)
+static void showBrief(const char *title, const std::string &text)
 {
   state.message_title = title;
   state.message = text;
@@ -141,7 +148,7 @@ static void stepVolume()
   }
   Audio_SetVolume(next, true);
   Audio_Beep(880, 150);
-  showBrief("Volume", "%" + String(next));
+  showBrief("Volume", "%" + std::to_string(next));
 }
 
 static void applyTheme(bool inverted)
@@ -268,8 +275,8 @@ void loop()
   frame_ms = board().frameIntervalMs();
   if (frame_ms) {
     int64_t since = (esp_timer_get_time() / 1000) - last_frame_ms;
-    wait = min(wait, since >= frame_ms ? 0u : (uint32_t)(frame_ms - since));
+    wait = std::min(wait, since >= frame_ms ? 0u : (uint32_t)(frame_ms - since));
   }
   http::unlock();
-  ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(max(wait, (uint32_t)1)));
+  ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(std::max(wait, (uint32_t)1)));
 }

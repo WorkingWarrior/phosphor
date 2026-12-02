@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "Hourglass.h"
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include "Motion.h"
@@ -32,7 +36,7 @@ static uint32_t rnd()
   return seed;
 }
 
-static bool inside(int x, int y) { return y >= 0 && y < CH && abs(x - CW / 2) <= half[y]; }
+static bool inside(int x, int y) { return y >= 0 && y < CH && std::abs(x - CW / 2) <= half[y]; }
 
 static void refill()
 {
@@ -55,7 +59,7 @@ static void hgInit()
 {
   for (int y = 0; y < CH; y++) {
     float d = fabsf(y + 0.5f - NECK) / NECK;  // 0 at the neck, 1 at the ends
-    float hw = 0.4f + 9.6f * powf(sinf(d * PI / 2), 0.8f);
+    float hw = 0.4f + 9.6f * powf(sinf(d * M_PI / 2), 0.8f);
     if (d > 0.9f) hw *= 1 - (d - 0.9f) * 2.5f;  // round off the ends
     half[y] = (int8_t)hw;
   }
@@ -137,8 +141,8 @@ static void text(const char *s, int y, uint8_t c)
 // Portrait canvas coordinates, matching pset(..., true), without another scene buffer.
 static void portraitRect(int x, int y, int w, int h, uint16_t color)
 {
-  int x0 = max(0, x), y0 = max(0, y);
-  int x1 = min(vfd::H, x + w), y1 = min(vfd::W, y + h);
+  int x0 = std::max(0, x), y0 = std::max(0, y);
+  int x1 = std::min(vfd::H, x + w), y1 = std::min(vfd::W, y + h);
   if (x1 > x0 && y1 > y0) vfd::rect(vfd::W - y1, x0, y1 - y0, x1 - x0, color);
 }
 
@@ -302,7 +306,7 @@ static void atariGlass(uint32_t secs, bool flowing)
       for (int r = 0; r < 2; r++) {
         int y = by * 2 + r;
         // keep the block inside the glass, so the black outside stays black
-        int x0 = max(bx * 2, CW / 2 - half[y] - 1), x1 = min(bx * 2 + 1, CW / 2 + half[y] + 1);
+        int x0 = std::max(bx * 2, CW / 2 - half[y] - 1), x1 = std::min(bx * 2 + 1, CW / 2 + half[y] + 1);
         if (x1 >= x0)
           portraitRect(x0 * c, (OY + y * S) * 2, (x1 - x0 + 1) * c, c, moved ? stream : band[by % 3]);
       }
@@ -351,7 +355,7 @@ void Hourglass_Draw(const char *)
       dir = nd;
       beeped = false;
     }
-    acc = min(acc + total / (DURATIONS[dur_idx] * 60.0f) * dt, 2.0f);
+    acc = std::min(acc + total / (DURATIONS[dur_idx] * 60.0f) * dt, 2.0f);
     step(dir > 0 ? side : -side);
   }
 

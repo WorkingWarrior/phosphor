@@ -4,7 +4,7 @@
 // mantel, books, a cat curled up on the rug breathing slowly, its tail flicking now and then. A tap wakes the cat for
 // a few seconds.
 
-#include <Arduino.h>
+#include <stdint.h>
 
 void Fireplace_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 // Tap (screen x, y): on the fire a burst of sparks, elsewhere it wakes the cat for a few seconds.

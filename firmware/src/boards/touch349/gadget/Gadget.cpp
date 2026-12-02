@@ -1,6 +1,11 @@
 #ifdef BOARD_TOUCH349
 
 #include "Gadget.h"
+#include <math.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "../../../core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -98,7 +103,7 @@ static int64_t volume_shown_ms = 0;
 #define VOLUME_SHOW_MS 1500
 
 // One-line banner over the bottom of the page: first-visit hints and prompts. Cleared when the page changes.
-static String banner;
+static std::string banner;
 static int64_t banner_until_ms = 0;
 static void showBanner(const char *en, uint32_t ms)
 {
@@ -163,7 +168,7 @@ static int weekday(int y, int m, int d)
   return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
 }
 
-static String two(int v)
+static std::string two(int v)
 {
   char b[4];
   snprintf(b, sizeof(b), "%02d", v);
@@ -171,14 +176,14 @@ static String two(int v)
 }
 
 // "14:05", or "02:05" with the 12-hour clock chosen in settings
-static String hhmm(const DateTime &now)
+static std::string hhmm(const DateTime &now)
 {
   int h = now.hour;
   if (!settings::h24()) h = h % 12 == 0 ? 12 : h % 12;
   return two(h) + ":" + two(now.minute);
 }
 
-static String mss(int32_t secs)
+static std::string mss(int32_t secs)
 {
   if (secs < 0) secs = 0;
   char b[12];
@@ -361,12 +366,12 @@ static void drawClock(const DateTime &now)
   if (theme::current() != theme::VFD) {
     if (theme::current() == theme::C64 || !RetroWorld_Draw()) clear();
     int wd = weekday(now.year, now.month, now.day);
-    String date = String(now.day) + " " + monthName(now.month);
-    ClockFace face = { hhmm(now), String(weekdayName(wd)) + " " + date,
-                       String(weekdayName(wd, true)) + " " + String(now.day) + " " + monthTitle(now.month),
-                       ringing ? String(T("WAKE UP!")) : two(alarm_h) + ":" + two(alarm_m),
+    std::string date = std::to_string(now.day) + " " + monthName(now.month);
+    ClockFace face = { hhmm(now), std::string(weekdayName(wd)) + " " + date,
+                       std::string(weekdayName(wd, true)) + " " + std::to_string(now.day) + " " + monthTitle(now.month),
+                       ringing ? std::string(T("WAKE UP!")) : two(alarm_h) + ":" + two(alarm_m),
                        alarm_on && (!ringing || blinkOn(300)), ringing, now.second % 2 == 0, state.batt_pct, state.charging,
-                       String(weekdayName(wd, true)), String(weekdayName(wd)), date,
+                       std::string(weekdayName(wd, true)), std::string(weekdayName(wd)), date,
                        settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
                        two(alarm_h) + ":" + two(alarm_m), alarm_on, now.second,
                        UpdateCheck_Newer() };
@@ -374,7 +379,7 @@ static void drawClock(const DateTime &now)
     return;
   }
   clear();
-  String hm = hhmm(now);
+  std::string hm = hhmm(now);
   // VFD draws ghost 8s, so the digits fill their cells; the machines show only the lit ones, which leaves a gap on the left
   seg(hm.c_str(), theme::current() == theme::VFD ? 20 : 10, 24, 78, 124, 12, 12, { LIT, HALO, GHOST });
   drawSecondDot(now.second);
@@ -383,7 +388,7 @@ static void drawClock(const DateTime &now)
   if (settings::h24()) text("24H", 412, 48, 2, GHOST_INK);
   else text(now.hour < 12 ? "AM" : "PM", 412, 48, 2, DIM_INK);
   text(weekdayName(weekday(now.year, now.month, now.day)), 492, 26, 3, 2, LIT_INK);
-  String date = String(now.day) + " " + monthName(now.month);
+  std::string date = std::to_string(now.day) + " " + monthName(now.month);
   text(date.c_str(), 492, 54, 2, DIM_INK);
   rect(492, 80, 132, 1, GHOST);
 
@@ -401,7 +406,7 @@ static void drawClock(const DateTime &now)
     text(T("NEW"), 428, 88, 2, DIM_INK);
   }
   text(ringing ? T("WAKE UP!") : "ALARM", 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
-  String at = two(alarm_h) + ":" + two(alarm_m);
+  std::string at = two(alarm_h) + ":" + two(alarm_m);
   seg(at.c_str(), 492, 120, 24, 40, 5, 5, alarm_on ? HOT_INK : Ink{ DIM });
   drawBatteryBadge(now);
 }
@@ -425,8 +430,8 @@ static void drawRadio(const DateTime &now)
   int st = std::clamp(Radio_Station(), 0, settings::stationCount() - 1);
   const RadioStation &s = settings::station(st);
   RadioState rs = Radio_State();
-  String gname = settings::group(s.group).name;
-  gname.toUpperCase();
+  std::string gname = settings::group(s.group).name;
+  str::upper(gname);
 
   if (theme::current() != theme::VFD) {
     if (theme::current() == theme::AMIGA) {
@@ -439,10 +444,10 @@ static void drawRadio(const DateTime &now)
     f.show_volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS;
     f.volume = Radio_Volume(); f.volume_label = T("VOL");
     f.group = s.group; f.groups = settings::groupCount();
-    for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; f.genres[i].toUpperCase(); }
+    for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; str::upper(f.genres[i]); }
     switch (rs) {
       case RadioState::Off: f.line = T("STOPPED: TAP TO PLAY"); break;  // 20 machine cells fit beside the companion
-      case RadioState::Connecting: f.line = String(T("CONNECTING")) + String("...").substring(0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
+      case RadioState::Connecting: f.line = std::string(T("CONNECTING")) + str::sub(std::string("..."), 0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
       case RadioState::Failed: f.line = T("NO SIGNAL: TAP AGAIN"); break;
       case RadioState::Playing: f.line = Radio_Title(); if (!f.line.length()) f.line = T("LIVE"); break;
     }
@@ -466,11 +471,11 @@ static void drawRadio(const DateTime &now)
   if (volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS) {
     drawVolumeBar(16, 78);
   } else {
-    String line;
+    std::string line;
     Ink ink = DIM_INK;
     switch (rs) {
       case RadioState::Off: line = T("STOPPED · TAP TO PLAY"); break;
-      case RadioState::Connecting: line = String(T("CONNECTING")) + String("...").substring(0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
+      case RadioState::Connecting: line = std::string(T("CONNECTING")) + str::sub(std::string("..."), 0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
       case RadioState::Failed:
         line = T("NO SIGNAL · TAP TO RETRY");
         ink = HOT_INK;
@@ -497,7 +502,7 @@ static void drawRadio(const DateTime &now)
     bool major = (x - 16) % 64 == 0;
     rect(x, major ? 106 : 110, major ? 2 : 1, major ? 10 : 6, major ? DIM : GHOST);
   }
-  int nx = 16 + st * (right - 16) / max(settings::stationCount() - 1, 1);
+  int nx = 16 + st * (right - 16) / std::max(settings::stationCount() - 1, 1);
   rect(nx - 3, 100, 6, 22, HOTH);
   rect(nx - 1, 102, 2, 18, HOT);
 
@@ -509,8 +514,8 @@ static void drawRadio(const DateTime &now)
     int x = 16 + i * 87;
     bool cur = i == s.group;
     frame(x, 136, 83, 28, cur ? DIM : GHOST);
-    String key = settings::group(i).key;
-    key.toUpperCase();
+    std::string key = settings::group(i).key;
+    str::upper(key);
     const char *n = key.c_str();
     text(n, x + 41 - textWidth(n, 2) / 2, 143, 2, cur ? LIT_INK : GHOST_INK);
   }
@@ -555,8 +560,8 @@ static bool inCloud(float lx, float ly, float w, float h)
 // Filled cloud with a lit rim; it hides whatever was stamped behind it.
 static void stampCloud(float x, int y, int w, int h, uint16_t fill, uint16_t edge)
 {
-  for (int r = max(0, y); r < min(SKY_R, y + h); r++) {
-    for (int c = max(0, (int)floorf(x)); c < min(SKY_C, (int)ceilf(x + w) + 1); c++) {
+  for (int r = std::max(0, y); r < std::min(SKY_R, y + h); r++) {
+    for (int c = std::max(0, (int)floorf(x)); c < std::min(SKY_C, (int)ceilf(x + w) + 1); c++) {
       float lx = c - x, ly = r - y;
       if (!inCloud(lx, ly, w, h)) continue;
       bool rim = !inCloud(lx - 1, ly, w, h) || !inCloud(lx + 1, ly, w, h) || !inCloud(lx, ly - 1, w, h) ||
@@ -587,7 +592,7 @@ static void overcast(uint32_t t, bool flash)
 static void sun(int cx, int cy, int rad, uint32_t t)
 {
   for (int k = 0; k < 12; k++) {  // rays, turning slowly
-    float a = k * PI / 6 + t * 0.00012f;
+    float a = k * M_PI / 6 + t * 0.00012f;
     int len = k % 2 ? 2 : 4;
     for (int d = rad + 3; d < rad + 3 + len; d++) put(cx + lroundf(cosf(a) * d), cy + lroundf(sinf(a) * d), DIM);
   }
@@ -826,18 +831,18 @@ static void drawWeather()
   Sky s = sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown;
   bool day = sky_force >= 0 ? !sky_night : w.day;
   const char *cond = s != Sky::Unknown ? Weather_SkyName(s) : T("WAIT");
-  String hum = Percent(w.humidity);
+  std::string hum = Percent(w.humidity);
   if (glyphCount(cond) <= 6) {
     // short sky name in big letters, humidity and wind beside it
     text(cond, 20, 132, 3, 2, LIT_INK);
     if (w.valid) {
-      text((String(T("HUM ")) + hum).c_str(), 140, 126, 2, DIM_INK);
-      text((String(T("WIND ")) + String(w.wind)).c_str(), 140, 150, 2, DIM_INK);
+      text((std::string(T("HUM ")) + hum).c_str(), 140, 126, 2, DIM_INK);
+      text((std::string(T("WIND ")) + std::to_string(w.wind)).c_str(), 140, 150, 2, DIM_INK);
     }
   } else {
     // long name ("PARTLY CLOUDY") takes the line; humidity and wind go under it
     text(cond, 20, 126, 2, LIT_INK);
-    if (w.valid) text((hum + "  " + String(w.wind) + (settings::fahrenheit() ? " MPH" : T(" KM/H"))).c_str(), 20, 150, 2, DIM_INK);
+    if (w.valid) text((hum + "  " + std::to_string(w.wind) + (settings::fahrenheit() ? " MPH" : T(" KM/H"))).c_str(), 20, 150, 2, DIM_INK);
   }
 
   drawSky(s, day);
@@ -848,7 +853,7 @@ static void drawWeather()
     int x = 268 + i * 122;
     skyIcon(d.sky, x, 149);
     text(weekdayName(d.weekday), x + 26, 148, 2, DIM_INK);
-    text((String(d.t_max) + "°").c_str(), x + 72, 148, 2, LIT_INK);
+    text((std::to_string(d.t_max) + "°").c_str(), x + 72, 148, 2, LIT_INK);
   }
 }
 
@@ -864,19 +869,19 @@ static void drawTimer()
   bool show = phase != Phase::Paused || blinkOn(400);
   Ink big = done ? Ink{ HOT, HOTH, GHOST } : Ink{ LIT, HALO, GHOST };
   if (!show || (done && !blinkOn(300))) big = Ink{ GHOST, NONE, GHOST };
-  String digits = mss(left_s);
+  std::string digits = mss(left_s);
   if (digits.length() < 5) digits = " " + digits;
   if (theme::current() != theme::VFD) {
     TimerFace f;
     f.digits = digits;
     f.title = T("TIMER");
     f.launch_ms = done ? (uint32_t)((esp_timer_get_time() / 1000) - egg_done_ms) : 0;
-    f.setting = String(T("SET ")) + mss(egg_set_s);
+    f.setting = std::string(T("SET ")) + mss(egg_set_s);
     f.running = running; f.paused = phase == Phase::Paused; f.done = done;
     f.visible = show && (!done || blinkOn(300));
     f.state = running ? T("RUNNING") : f.paused ? T("PAUSED") :
               done ? T("TIME'S UP!") : egg_set_s ? T("TAP: START") : T("PICK A TIME");
-    int32_t total = max<int32_t>(1, egg_set_s * 1000);
+    int32_t total = std::max<int32_t>(1, egg_set_s * 1000);
     f.progress = phase == Phase::Idle ? 0 : done ? 604 : std::clamp((int)(604 * (1 - (float)eggLeftMs()/total)),0,604);
     for (int i=0;i<5;i++) f.buttons[i] = countLabel(i);
     if (TimerFaces_Draw(f)) return;
@@ -886,7 +891,7 @@ static void drawTimer()
   Rocket_Draw(done, done ? (uint32_t)((esp_timer_get_time() / 1000) - egg_done_ms) : 0);
 
   text(T("TIMER"), 470, 16, 3, 2, LIT_INK);
-  text((String(T("SET ")) + mss(egg_set_s)).c_str(), 470, 50, 2, DIM_INK);
+  text((std::string(T("SET ")) + mss(egg_set_s)).c_str(), 470, 50, 2, DIM_INK);
   const char *l1 = egg_set_s ? T("TAP: START") : T("PICK A TIME");
   Ink ink = GHOST_INK;
   if (running) {
@@ -902,7 +907,7 @@ static void drawTimer()
   text(l1, 470, 84, 2, ink);
 
   // progress
-  int32_t total = max<int32_t>(1, egg_set_s * 1000);
+  int32_t total = std::max<int32_t>(1, egg_set_s * 1000);
   int w = 604, fill = phase == Phase::Idle ? 0 : done ? w : std::clamp((int)(w * (1 - (float)eggLeftMs() / total)), 0, w);
   rect(20, 122, w, 4, GHOST);
   if (fill > 0) {
@@ -1107,8 +1112,8 @@ void Gadget_Render(const DateTime &now)
     case Mode::Timer: drawTimer(); break;
     case Mode::Aquarium: {
       WeatherNow w = Weather_Get();
-      String corner = hhmm(now);
-      if (w.valid) corner += "  " + String(w.temp) + "°";
+      std::string corner = hhmm(now);
+      if (w.valid) corner += "  " + std::to_string(w.temp) + "°";
       Fishtank_Draw(corner.c_str());
       break;
     }
@@ -1359,26 +1364,26 @@ void Gadget_Gesture(Gesture g, int x, int y)
   state.dirty = true;
 }
 
-String Gadget_Command(const String &name, const String &arg)
+std::string Gadget_Command(const std::string &name, const std::string &arg)
 {
   if (name == "hints") {  // "reset": every first-visit hint shows again
     if (arg == "reset") {
       hints_seen = 0;
       prefs.putUInt("hints2", 0);
     }
-    return "{\"hints_seen\":" + String(hints_seen) + "}";
+    return "{\"hints_seen\":" + std::to_string(hints_seen) + "}";
   }
   if (name == "touch") {  // "tap,x,y" or "hold,x,y" in screen pixels: a gesture without a finger (screenshots, tests)
-    int c1 = arg.indexOf(','), c2 = arg.indexOf(',', c1 + 1);
-    if (c1 < 0 || c2 < 0) return "{\"error\":\"tap|hold|left|right|up|down,x,y\"}";
-    String kind = arg.substring(0, c1);
+    size_t c1 = arg.find(','), c2 = c1 == std::string::npos ? c1 : arg.find(',', c1 + 1);
+    if (c2 == std::string::npos) return "{\"error\":\"tap|hold|left|right|up|down,x,y\"}";
+    std::string kind = str::sub(arg, 0, c1);
     if (kind == "press" || kind == "release") {  // bare finger edges (the runner jumps on these)
-      Apps_Touch(kind == "press", arg.substring(c1 + 1, c2).toInt(), arg.substring(c2 + 1).toInt());
+      Apps_Touch(kind == "press", atol(str::sub(arg, c1 + 1, c2).c_str()), atol(str::sub(arg, c2 + 1).c_str()));
       return "{\"ok\":true}";
     }
     Gesture g = kind == "hold" ? Gesture::LongPress : kind == "left" ? Gesture::SwipeLeft : kind == "right" ? Gesture::SwipeRight
               : kind == "up" ? Gesture::SwipeUp : kind == "down" ? Gesture::SwipeDown : Gesture::Tap;
-    Gadget_Gesture(g, arg.substring(c1 + 1, c2).toInt(), arg.substring(c2 + 1).toInt());
+    Gadget_Gesture(g, atol(str::sub(arg, c1 + 1, c2).c_str()), atol(str::sub(arg, c2 + 1).c_str()));
     return "{\"ok\":true}";
   }
   if (name == "app") {  // open an app by key (level | coin | breathe | score | lamp), "close" or empty = back to its menu
@@ -1387,7 +1392,7 @@ String Gadget_Command(const String &name, const String &arg)
     return "{\"ok\":true}";
   }
   if (name == "radiotest") {  // settings page: play a stream before adding it
-    if (arg.startsWith("http")) Radio_PlayUrl(arg.c_str());
+    if (arg.starts_with("http")) Radio_PlayUrl(arg.c_str());
     else Radio_Stop();
     state.dirty = true;
     return "ok";
@@ -1400,21 +1405,21 @@ String Gadget_Command(const String &name, const String &arg)
     } else if (arg == "next") {
       Radio_Play((Radio_Station() + 1) % settings::stationCount());
     } else if (arg.length()) {
-      Radio_Play(std::clamp<long>(arg.toInt(), 0, settings::stationCount() - 1));
+      Radio_Play(std::clamp<long>(atol(arg.c_str()), 0, settings::stationCount() - 1));
     }
     prefs.putUChar("st2", Radio_Station());
   } else if (name == "vol") {
     if (arg.length()) {
-      Radio_SetVolume(arg.toInt());
+      Radio_SetVolume(atol(arg.c_str()));
       prefs.putUChar("volume", Radio_Volume());
       volume_shown_ms = (esp_timer_get_time() / 1000);
     }
   } else if (name == "alarm") {
     if (arg == "on" || arg == "off") {
       alarm_on = arg == "on";
-    } else if (arg.indexOf(':') > 0) {
-      alarm_h = std::clamp<long>(arg.toInt(), 0, 23);
-      alarm_m = std::clamp<long>(arg.substring(arg.indexOf(':') + 1).toInt(), 0, 59);
+    } else if (size_t colon = arg.find(':'); colon != std::string::npos && colon > 0) {
+      alarm_h = std::clamp<long>(atol(arg.c_str()), 0, 23);
+      alarm_m = std::clamp<long>(atol(arg.c_str() + colon + 1), 0, 59);
       alarm_on = true;
     } else if (arg == "ring") {
       startAlarm();
@@ -1427,10 +1432,10 @@ String Gadget_Command(const String &name, const String &arg)
       timerStartPause();
     } else if (arg == "reset") {
       timerReset();
-    } else if (arg.startsWith("+") || arg.startsWith("-")) {
-      eggAddMinutes(arg.toInt());  // minutes
+    } else if (arg.starts_with("+") || arg.starts_with("-")) {
+      eggAddMinutes(atol(arg.c_str()));  // minutes
     } else if (arg.length()) {
-      eggSet(arg.toInt());  // seconds
+      eggSet(atol(arg.c_str()));  // seconds
     }
   } else if (name == "theme") {
     // the whole look: vfd | c64 | amiga | atari (or 0..3), empty = next; "natural" / "themed" = scene colors
@@ -1442,7 +1447,8 @@ String Gadget_Command(const String &name, const String &arg)
     }
   } else if (name == "menu") {
     // settings page at item N (help page after a dot: "8.3"), for screenshots
-    SettingsUi_Select(arg.toInt(), arg.indexOf('.') > 0 ? arg.substring(arg.indexOf('.') + 1).toInt() : 0);
+    size_t dot = arg.find('.');
+    SettingsUi_Select(atol(arg.c_str()), dot != std::string::npos && dot > 0 ? atol(arg.c_str() + dot + 1) : 0);
     state.mode = Mode::Settings;
   } else if (name == "snow") {
     // snow page: "globe" toggles the snow globe; "auto" | "on" | "off" = holiday lights; "sleigh" | "star" = now
@@ -1456,16 +1462,16 @@ String Gadget_Command(const String &name, const String &arg)
     state.mode = Mode::Radio;
   } else if (name == "sky") {
     // preview: Sky index (1 clear .. 9 storm), "n" after it for night; empty or -1 = the real sky
-    sky_force = arg.length() ? std::clamp<long>(arg.toInt(), -1, 9) : -1;
-    sky_night = arg.endsWith("n");
+    sky_force = arg.length() ? std::clamp<long>(atol(arg.c_str()), -1, 9) : -1;
+    sky_night = arg.ends_with("n");
   } else if (name != "state") {
-    return String();
+    return std::string();
   }
   state.dirty = true;
   static const char *const RS[] = { "off", "connecting", "playing", "failed" };
-  String title = Radio_Title();
-  title.replace("\\", "");
-  title.replace("\"", "'");
+  std::string title = Radio_Title();
+  str::replaceAll(title, "\\", "");
+  str::replaceAll(title, "\"", "'");
   float ax, ay, az;
   Motion_Raw(ax, ay, az);
   char json[720];
@@ -1515,7 +1521,7 @@ void Gadget_PageSetShown(int i, bool shown)
 {
   int k = listedPage(i);
   if (k < 0 || !PAGES[k].can_hide) return;
-  String list;
+  std::string list;
   for (int j = 0; j < PAGE_COUNT; j++) {
     bool hidden = PAGES[j].can_hide && settings::pageHidden(PAGES[j].key);
     if (j == k) hidden = !shown;
@@ -1523,7 +1529,7 @@ void Gadget_PageSetShown(int i, bool shown)
     if (list.length()) list += ",";
     list += PAGES[j].key;
   }
-  String err;
+  std::string err;
   if (!settings::apply("hide=" + list + "\n", err)) ESP_LOGW("settings", "%s", err.c_str());
   state.dirty = true;
 }

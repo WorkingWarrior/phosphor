@@ -1,6 +1,9 @@
 #ifdef BOARD_TOUCH349
 
 #include "Theme.h"
+#include <ctype.h>
+#include <stdlib.h>
+#include "../../../core/Str.h"
 #include "../../../core/Prefs.h"
 
 namespace theme {
@@ -86,14 +89,14 @@ void set(Id id)
 Id current() { return cur; }
 const Def &def(Id id) { return DEFS[id < COUNT ? id : VFD]; }
 
-Id fromName(const String &name)
+Id fromName(const std::string &name)
 {
-  String n = name;
-  n.toLowerCase();
+  std::string n = name;
+  str::lower(n);
   for (int i = 0; i < COUNT; i++) {
     if (n == DEFS[i].key) return (Id)i;
   }
-  if (n.length() && isDigit(n[0]) && n.toInt() < COUNT) return (Id)n.toInt();
+  if (n.length() && isdigit((unsigned char)n[0]) && atol(n.c_str()) < COUNT) return (Id)atol(n.c_str());
   return COUNT;
 }
 

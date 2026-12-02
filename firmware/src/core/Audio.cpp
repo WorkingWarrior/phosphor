@@ -1,4 +1,7 @@
 #include "Audio.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <math.h>
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -141,12 +144,12 @@ void Audio_Beep(int freq, int ms)
   static int16_t chunk[CHUNK_SAMPLES];
   long total = (long)AUDIO_RATE * std::clamp(ms, 20, 5000) / 1000;
   for (long i = 0; i < total; i += CHUNK_SAMPLES) {
-    int n = min((long)CHUNK_SAMPLES, total - i);
+    int n = std::min((long)CHUNK_SAMPLES, total - i);
     for (int k = 0; k < n; k++) {
       // 10 ms fade in/out avoids clicks
       long t = i + k;
-      float env = min(1.0f, min(t, total - t) / (AUDIO_RATE * 0.01f));
-      chunk[k] = (int16_t)(12000 * env * sinf(2 * PI * freq * t / AUDIO_RATE));
+      float env = std::min(1.0f, std::min(t, total - t) / (AUDIO_RATE * 0.01f));
+      chunk[k] = (int16_t)(12000 * env * sinf(2 * M_PI * freq * t / AUDIO_RATE));
     }
     Audio_Play(chunk, n);
   }
