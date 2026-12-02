@@ -2,13 +2,12 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include "Wifi.h"
+#include "HttpServer.h"
 #include <esp_http_server.h>
 #include <esp_netif.h>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <lwip/sockets.h>
-#include <cctype>
-#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -89,23 +88,6 @@ static std::string esc(const std::string &in)
   return out;
 }
 
-static std::string urlDecode(const char *in)
-{
-  std::string out;
-  for (const char *p = in; *p; p++) {
-    if (*p == '+') {
-      out += ' ';
-    } else if (*p == '%' && std::isxdigit((unsigned char)p[1]) && std::isxdigit((unsigned char)p[2])) {
-      char hex[3] = { p[1], p[2], 0 };
-      out += (char)std::strtol(hex, nullptr, 16);
-      p += 2;
-    } else {
-      out += *p;
-    }
-  }
-  return out;
-}
-
 static const char HEAD[] =
   "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
   "<title>Phosphor setup</title><style>body{font-family:sans-serif;max-width:420px;margin:24px auto;padding:0 16px}"
@@ -176,15 +158,15 @@ static esp_err_t savePage(httpd_req_t *req)
   };
   if (!fits("s", s, sizeof(s)) || !fits("p", p, sizeof(p)) || !fits("n", n, sizeof(n)))
     return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "field too long");
-  std::string ssid = urlDecode(s);
+  std::string ssid = http::urlDecode(s, strlen(s));
   if (ssid.empty() || ssid.size() > 32) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no network name");
-  std::string pass = urlDecode(p);
+  std::string pass = http::urlDecode(p, strlen(p));
   if (pass.size() > 64) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "password too long");
   {
     std::lock_guard<std::mutex> g(saved_lock);
     saved_ssid = ssid;
     saved_pass = pass;
-    saved_name = urlDecode(n);
+    saved_name = http::urlDecode(n, strlen(n));
     saved = true;
   }
   return sendPage(req, "<p>Saved. Phosphor is joining <b>" + esc(ssid) +

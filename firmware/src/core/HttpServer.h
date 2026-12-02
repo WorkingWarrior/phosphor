@@ -54,4 +54,7 @@ bool begin(uint16_t port);
 void lock();
 void unlock();
 
+// application/x-www-form-urlencoded: '+' is a space, %XX a byte; anything else, a broken escape included, as it is.
+std::string urlDecode(const char *s, size_t n);
+
 }  // namespace http

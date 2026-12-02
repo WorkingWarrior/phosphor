@@ -61,6 +61,8 @@ int hexVal(char c)
   return -1;
 }
 
+}  // namespace
+
 std::string urlDecode(const char *s, size_t n)
 {
   std::string out;
@@ -78,6 +80,8 @@ std::string urlDecode(const char *s, size_t n)
   }
   return out;
 }
+
+namespace {
 
 // "a=1&b=two" into args, decoded.
 void parsePairs(const char *s, size_t n, std::vector<std::pair<std::string, std::string>> &args)
