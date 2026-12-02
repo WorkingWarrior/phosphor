@@ -497,3 +497,42 @@ CI (workflow_dispatch na `cleanup/post-idf-audit`): run 46977332176 na `7bae799`
 10. OTA z tokenem i potwierdzenie obrazu po restarcie.
 11. Zapis ustawień i odczyt pliku zapisanego przez starą wersję.
 12. Pomiar stosu `radio_net` na stacji HTTPS (R-06).
+
+### Testy na płytce, wykonane zdalnie (2026-12-02, `v2.0.3-57-gef5b6a4`)
+
+Bez osoby przy płytce: HTTP w sieci lokalnej i port USB (log, reset). Zrzuty ekranu to bufor ramki (`/screen`), nie zdjęcie panelu.
+
+| Test | Wynik |
+|---|---|
+| OTA aplikacji i paczki zasobów (`./build.sh 192.168.1.14`), dwa restarty programowe | ✓ bez paniki; brak błędu z `esp_ota_mark_app_valid_cancel_rollback` w logu |
+| Ustawienia zapisane przez starą wersję czytane przez nową (Q-01, format) | ✓ `/api/settings` identyczne (46 linii) przed i po OTA |
+| Zapis ustawień (`POST /api/settings`) i odczyt po resecie | ✓ identyczne; bez `X-Phosphor` → 403 |
+| `/status`: `inverted:false`, `speaker`, `volume`, pola knock (Q-02, Q-03, A-02) | ✓ ten sam kształt JSON co przed OTA |
+| `POST /page` dla 15 stron + `info`; `mode` w `/status` (A-01) | ✓ wszystkie zgodne; nieznana nazwa → 400 |
+| Strona Info: taktowanie CPU (B-06) | ✓ „ESP32-S3 rev 2, 240 MHz” |
+| Snowglobe (R-09) | ✓ scena rysuje się |
+| Radio po starcie: zapisana stacja wybrana, bez odtwarzania (R-02) | ✓ STOP z nazwą stacji |
+| Radio: odtwarzanie, metadane ICY (`metaint 45000`, tytuł), stop (Q-07) | ✓ |
+| `/beep`: `vol=-5` → 0, przywrócone 40 | ✓ |
+| `/text` `ttl`: 3 s wraca; 4294968 i 99999999999 zostają (wcześniej zawijanie); −1 czeka na dotyk (Q-06) | ✓ |
+
+**Nie wykonane (wymagają osoby lub zmiany Wi-Fi):**
+- dotyk, swipe, BOOT, PWR, wybudzanie (Q-02);
+- portal (R-03) i Improv z 64-znakowym PSK (Q-04): zmieniają zapisaną sieć;
+- maska idle TWDT (R-04): brak zewnętrznego odczytu, w logu brak ostrzeżeń watchdoga;
+- kolory panelu po `axs15231b` (B-08): kod obiektowy identyczny, panelu nikt nie oglądał;
+- stos `radio_net` (R-06).
+
+### Nowe ustalenie z płytki: pętla restartów w starym firmware (hipoteza)
+
+- **Fakty:** przed OTA płytka (`v2.0.3-28-g033a24e`) była niedostępna w sieci i restartowała się w kółko.
+  - Każdy start kończył się po ~1,2 s: `Interrupt wdt timeout on CPU1`.
+  - Na CPU1 wykonywał się `usb_serial_jtag_isr_handler_default`, wywołany wewnątrz `esp_intr_alloc` przy instalacji sterownika USB-Serial-JTAG (Improv).
+  - Po panice następował restart programowy (`RTC_SW_CPU_RST`).
+  - Kernel hosta zarejestrował ponowne wyliczenie USB o 22:48.
+  - Reset całego układu (`USB_UART_CHIP_RESET` z esptool) przerwał pętlę.
+  - Core dump w flashu jest uszkodzony (nadpisywany przy każdym restarcie).
+- **Hipoteza (niepotwierdzona):** stan peryferium USB-Serial-JTAG przetrwał restart CPU, a przerwanie po instalacji sterownika wyzwalało się bez końca.
+  - Kod sterownika jest ten sam w nowej wersji.
+  - Po OTA nowe firmware przeszło dwa restarty programowe bez problemu, ale pierwotny wyzwalacz nie jest znany.
+- **Do zrobienia:** odtworzenie (np. odłączenie hosta lub uśpienie portu USB w trakcie pracy) przed jakąkolwiek zmianą.
