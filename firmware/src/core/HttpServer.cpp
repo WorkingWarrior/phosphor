@@ -22,7 +22,6 @@ struct Route {
 std::vector<Route *> routes;
 Handler not_found = nullptr;
 httpd_handle_t server = nullptr;
-SemaphoreHandle_t mx = nullptr;
 std::atomic<int64_t> progress_ms{ 0 };  // the request in hand last received data
 
 constexpr size_t MAX_BODY = 32 * 1024;   // a form or settings text; files go through the multipart path
@@ -31,9 +30,11 @@ constexpr size_t MAX_PART_HEAD = 2048;
 constexpr size_t CHUNK = 2048;
 constexpr int RECV_TRIES = 3;            // socket timeouts in a row before giving up
 
+// Created on first use, by whichever task comes first (the loop's lock() can run before begin()); a function-local
+// static is initialised once even when the web server's task and the loop ask at the same time.
 SemaphoreHandle_t mutex()
 {
-  if (!mx) mx = xSemaphoreCreateMutex();
+  static SemaphoreHandle_t mx = xSemaphoreCreateMutex();
   return mx;
 }
 
