@@ -5,6 +5,7 @@
 #include <esp_http_server.h>
 #include <esp_netif.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <lwip/sockets.h>
 #include <cctype>
 #include <cstdlib>
@@ -149,12 +150,18 @@ static esp_err_t wifiPage(httpd_req_t *req)
   return sendPage(req, body);
 }
 
+// The whole form has to arrive within this long: the setup network is open, and a client that sends a byte now and
+// then must not hold the web server's only task (and Portal_Stop, which waits for it) for ever.
+#define FORM_DEADLINE_US (15 * 1000000LL)
+
 static esp_err_t savePage(httpd_req_t *req)
 {
-  char body[384];
+  char body[512];  // the longest valid form, every character %XX-encoded, is 389 bytes
   int len = req->content_len;
   if (len <= 0 || len >= (int)sizeof(body)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad form");
+  int64_t deadline = esp_timer_get_time() + FORM_DEADLINE_US;
   for (int got = 0; got < len;) {
+    if (esp_timer_get_time() > deadline) return ESP_FAIL;
     int n = httpd_req_recv(req, body + got, len - got);
     if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
     if (n <= 0) return ESP_FAIL;
@@ -162,15 +169,21 @@ static esp_err_t savePage(httpd_req_t *req)
   }
   body[len] = 0;
   char s[100] = "", p[200] = "", n[100] = "";  // encoded: up to 3 bytes per character
-  httpd_query_key_value(body, "s", s, sizeof(s));
-  httpd_query_key_value(body, "p", p, sizeof(p));
-  httpd_query_key_value(body, "n", n, sizeof(n));
+  // A value too long for its buffer comes back empty (ESP_ERR_HTTPD_RESULT_TRUNC): refuse it rather than save, say,
+  // an empty password. A missing field (ESP_ERR_NOT_FOUND) stays empty.
+  auto fits = [&](const char *key, char *buf, size_t size) {
+    return httpd_query_key_value(body, key, buf, size) != ESP_ERR_HTTPD_RESULT_TRUNC;
+  };
+  if (!fits("s", s, sizeof(s)) || !fits("p", p, sizeof(p)) || !fits("n", n, sizeof(n)))
+    return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "field too long");
   std::string ssid = urlDecode(s);
   if (ssid.empty() || ssid.size() > 32) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no network name");
+  std::string pass = urlDecode(p);
+  if (pass.size() > 64) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "password too long");
   {
     std::lock_guard<std::mutex> g(saved_lock);
     saved_ssid = ssid;
-    saved_pass = urlDecode(p);
+    saved_pass = pass;
     saved_name = urlDecode(n);
     saved = true;
   }
