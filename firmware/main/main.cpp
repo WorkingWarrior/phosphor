@@ -16,7 +16,6 @@
 #include <esp_timer.h>
 #include "../src/core/Board.h"
 #include "../src/core/net.h"
-#include "../src/core/Audio.h"
 #include "../src/core/Watchdog.h"
 #include "../src/core/HttpServer.h"
 #include "../src/core/Improv.h"
@@ -113,14 +112,6 @@ static void readSensors()
   state.charging = s.charging;
 }
 
-static void audioInitTask(void *)
-{
-  ESP_LOGI("audio", "starting");
-  bool ok = Audio_Begin();
-  ESP_LOG_LEVEL_LOCAL(ok ? ESP_LOG_INFO : ESP_LOG_WARN, "audio", "%s", ok ? "ready" : "unavailable");
-  vTaskDelete(nullptr);
-}
-
 static void setup()
 {
   esp_log_level_set("*", ESP_LOG_INFO);  // boot logs only warnings (sdkconfig.defaults)
@@ -134,8 +125,6 @@ static void setup()
 
   board().showNotice("Phosphor", "Connecting to Wi-Fi...");
   Net_Begin(false);
-  // Audio starts in its own task: if a codec ever hangs, the screen, HTTP API and OTA keep working.
-  xTaskCreatePinnedToCore(audioInitTask, "audio_init", 6144, nullptr, 3, nullptr, 0);
   ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
   Watchdog_Begin();  // after Wi-Fi setup, which may wait for someone at the portal
 }

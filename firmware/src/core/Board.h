@@ -44,14 +44,8 @@ class Board {
   virtual void showSetup(const char *ap_name) = 0;
   virtual void showNotice(const char *title, const char *line) = 0;
 
-  // Audio output, optional: 16-bit stereo frames at the rate given to audioStart(). The core runs the playback
-  // loop (src/core/Audio.cpp); boards only move samples. There is no microphone support.
-  virtual bool hasSpeaker() const { return false; }
-  virtual bool audioStart(int sample_rate) { return false; }
-  virtual void audioWrite(const int16_t *stereo, size_t frames) {}     // blocks at playback speed
-  virtual void setVolume(int pct) {}
-  // A board that drives its speaker itself (the 3.49: its radio owns the I2S bus) answers these instead, and the core's
-  // Audio_Ready/Volume/SetVolume/Beep pass through to them. ownSpeakerVolume() is 0..100, or -1 without one.
+  // The speaker, driven by the board itself (the 3.49: its radio owns the I2S bus), for /status and POST /beep.
+  // ownSpeakerVolume() is 0..100, or -1 without one (or before it is up).
   virtual int ownSpeakerVolume() const { return -1; }
   virtual void setOwnSpeakerVolume(int pct) {}
   virtual void ownSpeakerBeep(int hz, int ms) {}

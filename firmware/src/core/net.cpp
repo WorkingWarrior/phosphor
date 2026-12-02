@@ -34,12 +34,12 @@
 #include <esp_mac.h>
 #include <esp_sntp.h>
 #include <time.h>
+#include <algorithm>
 #include <atomic>
 #include "net.h"
 #include "Board.h"
 #include "HttpServer.h"
 #include "Assets.h"
-#include "Audio.h"
 #include "Improv.h"
 #include "Portal.h"
 #include "Wifi.h"
@@ -175,6 +175,7 @@ static void sendStatus(http::Req &r)
   // knock diagnostics: knocks since boot, and the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads per second
   snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(), Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
 #endif
+  int volume = board().ownSpeakerVolume();  // -1: no speaker (yet: the radio is not up)
   snprintf(json, sizeof(json),
            "{\"name\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"mode\":\"%s\","
            "\"temp_c\":%.2f,\"humidity\":%.1f,\"battery_v\":%.2f,\"uptime_s\":%lu,"
@@ -184,7 +185,7 @@ static void sendStatus(http::Req &r)
            isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
            (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
-           Audio_Ready() ? "true" : "false", Audio_Volume(), "false", board().displayOn(), board().brightness(), board().dimLevel(),
+           volume >= 0 ? "true" : "false", volume >= 0 ? volume : 70, "false", board().displayOn(), board().brightness(), board().dimLevel(),
            Watchdog_ResetReason(), board().boardRevision(), knock);
   r.send(200, "application/json", json);
 }
@@ -295,14 +296,15 @@ static void setupRoutes()
   http::on("/display", HTTP_POST, displayRoute);
 
   http::on("/beep", HTTP_POST, [](http::Req &r) {
-    if (!Audio_Ready()) {
+    if (board().ownSpeakerVolume() < 0) {
       r.send(501, "text/plain", "no speaker\n");
       return;
     }
     if (r.hasArg("vol")) {
-      Audio_SetVolume(atol(r.arg("vol").c_str()));
+      board().setOwnSpeakerVolume(std::clamp((int)atol(r.arg("vol").c_str()), 0, 100));  // not saved
     }
-    Audio_Beep(r.hasArg("f") ? atol(r.arg("f").c_str()) : 880, r.hasArg("ms") ? atol(r.arg("ms").c_str()) : 300);
+    int ms = r.hasArg("ms") ? atol(r.arg("ms").c_str()) : 300;
+    board().ownSpeakerBeep(r.hasArg("f") ? atol(r.arg("f").c_str()) : 880, std::clamp(ms, 20, 5000));
     r.send(200, "text/plain", "OK\n");
   });
 
