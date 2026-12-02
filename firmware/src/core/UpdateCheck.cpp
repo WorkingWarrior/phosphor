@@ -1,10 +1,9 @@
-#include <HTTPClient.h>
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
 #include <time.h>
 #include <esp_heap_caps.h>
 #include "UpdateCheck.h"
 #include "state.h"
+#include "HttpGet.h"
 
 #define MANIFEST_URL "https://melihkoray.github.io/phosphor/manifest.json"
 #define SITE "melihkoray.github.io/phosphor"
@@ -18,7 +17,7 @@
 static bool (*busy_fn)() = nullptr;
 static char newer[16] = "";
 static uint32_t heap_before = 0, heap_after = 0;
-static int last_code = 0;  // HTTP status (or the HTTPClient error) of the last request, for /status
+static int last_code = 0;  // HTTP status (or the negative esp_err_t) of the last request, for /status
 
 // "v1.2.0" or "1.2.0" -> major*1e6 + minor*1e3 + patch; -1 for anything else (a commit hash, "dev", "v1.0.2-3-g1a2b3c4").
 static long parseVersion(const char *s)
@@ -74,26 +73,15 @@ static bool check()
   char remote[24] = "";
   mbedtls_platform_set_calloc_free(psramCalloc, psramFree);
   {
-    // setInsecure(): the answer only drives an informational notice; the address shown is compiled in, not read from the reply.
-    WiFiClientSecure client;
-    client.setInsecure();
-    client.setTimeout(8);
-    HTTPClient http;
-    http.setTimeout(8000);
-    http.setConnectTimeout(8000);
-    if (http.begin(client, MANIFEST_URL)) {
-      int code = http.GET();
-      last_code = code;
-      int len = http.getSize();
-      if (code == 200 && len <= 4096) {  // the file is under 1 KB
-        String body = http.getString();
-        ok = versionField(body, remote, sizeof(remote));
-      } else {
-        Serial.printf("update: HTTP %d\n", code);
-      }
-      http.end();
+    String body;
+    int code = Http_Get(MANIFEST_URL, body, 8000, 4096);  // the file is under 1 KB
+    last_code = code;
+    if (code == 200) {
+      ok = versionField(body, remote, sizeof(remote));
+    } else {
+      Serial.printf("update: HTTP %d\n", code);
     }
-  }  // the TLS client is freed here
+  }  // the TLS session is freed inside Http_Get
   mbedtls_platform_set_calloc_free(internalCalloc, psramFree);
   heap_after = ESP.getFreeHeap();
   Serial.printf("update: free heap %u -> %u B, remote %s\n", (unsigned)heap_before, (unsigned)heap_after, ok ? remote : "(none)");

@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Weather.h"
-#include <HTTPClient.h>
+#include "../../../core/HttpGet.h"
 #include <WiFi.h>
 
 #include "Settings.h"
@@ -94,17 +94,12 @@ static int weekdayOf(const String &date)  // "2026-11-19"
 
 static bool fetch()
 {
-  HTTPClient http;
-  http.setTimeout(8000);
-  if (!http.begin(weatherUrl())) return false;
-  int code = http.GET();
+  String body;
+  int code = Http_Get(weatherUrl().c_str(), body, 8000);
   if (code != 200) {
     Serial.printf("weather: HTTP %d\n", code);
-    http.end();
     return false;
   }
-  String body = http.getString();
-  http.end();
 
   WeatherNow w;
   float v;
