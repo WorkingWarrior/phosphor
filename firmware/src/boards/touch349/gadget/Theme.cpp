@@ -69,7 +69,7 @@ void begin(int old_scene_pref)
     prefs.putString("key", id < 5 ? OLD[id] : "vfd");
     prefs.remove("id");
   }
-  Id id = fromName(prefs.getString("key", "vfd"));
+  Id id = fromName(prefs.getString("key", "vfd").c_str());
   cur = id < COUNT ? id : VFD;
   natural = prefs.getBool("natural", false);
   apply();

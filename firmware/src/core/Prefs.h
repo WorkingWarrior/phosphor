@@ -5,8 +5,9 @@
 // firmware read back unchanged, and like Preferences it commits after every write. NVS itself is set up before setup()
 // runs (by the Arduino core today).
 
-#include <Arduino.h>
 #include <nvs.h>
+#include <cstdint>
+#include <string>
 
 class Prefs {
  public:
@@ -24,7 +25,7 @@ class Prefs {
   int32_t getInt(const char *key, int32_t def = 0);
   uint32_t getUInt(const char *key, uint32_t def = 0);
   float getFloat(const char *key, float def = 0);
-  String getString(const char *key, const String &def = String());
+  std::string getString(const char *key, const char *def = "");
 
   bool putBool(const char *key, bool v) { return putUChar(key, v ? 1 : 0); }
   bool putUChar(const char *key, uint8_t v);
@@ -32,7 +33,7 @@ class Prefs {
   bool putInt(const char *key, int32_t v);
   bool putUInt(const char *key, uint32_t v);
   bool putFloat(const char *key, float v);
-  bool putString(const char *key, const String &v);
+  bool putString(const char *key, const char *v);
 
  private:
   bool commit(esp_err_t err);

@@ -212,8 +212,9 @@ static bool jsonNumber(const String &b, const char *key, float &out)
 static void lookupTask(void *)
 {
   bool ok = false;
-  String b;
-  if (Http_Get("http://ip-api.com/json/?fields=status,city,lat,lon", b, 6000) == 200) {
+  std::string raw;
+  if (Http_Get("http://ip-api.com/json/?fields=status,city,lat,lon", raw, 6000) == 200) {
+    String b(raw.c_str());
     ok = b.indexOf("\"success\"") >= 0 && jsonText(b, "city", look_city) && jsonNumber(b, "lat", look_lat) &&
          jsonNumber(b, "lon", look_lon);
   }

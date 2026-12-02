@@ -62,14 +62,13 @@ float Prefs::getFloat(const char *key, float def)
   return open_ && nvs_get_blob(h_, key, &v, &len) == ESP_OK && len == sizeof(v) ? v : def;
 }
 
-String Prefs::getString(const char *key, const String &def)
+std::string Prefs::getString(const char *key, const char *def)
 {
   size_t len = 0;
   if (!open_ || nvs_get_str(h_, key, nullptr, &len) != ESP_OK || len == 0) return def;
-  char *buf = (char *)malloc(len);
-  if (!buf) return def;
-  String v = nvs_get_str(h_, key, buf, &len) == ESP_OK ? String(buf) : def;
-  free(buf);
+  std::string v(len, '\0');  // len counts the terminating zero
+  if (nvs_get_str(h_, key, &v[0], &len) != ESP_OK) return def;
+  v.resize(len - 1);
   return v;
 }
 
@@ -78,4 +77,4 @@ bool Prefs::putUShort(const char *key, uint16_t v) { return open_ && !ro_ && com
 bool Prefs::putInt(const char *key, int32_t v) { return open_ && !ro_ && commit(nvs_set_i32(h_, key, v)); }
 bool Prefs::putUInt(const char *key, uint32_t v) { return open_ && !ro_ && commit(nvs_set_u32(h_, key, v)); }
 bool Prefs::putFloat(const char *key, float v) { return open_ && !ro_ && commit(nvs_set_blob(h_, key, &v, sizeof(v))); }
-bool Prefs::putString(const char *key, const String &v) { return open_ && !ro_ && commit(nvs_set_str(h_, key, v.c_str())); }
+bool Prefs::putString(const char *key, const char *v) { return open_ && !ro_ && commit(nvs_set_str(h_, key, v)); }

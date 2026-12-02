@@ -2,9 +2,9 @@
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
 
-int Http_Get(const char *url, String &body, int timeout_ms, size_t max_len)
+int Http_Get(const char *url, std::string &body, int timeout_ms, size_t max_len)
 {
-  body = "";
+  body.clear();
   esp_http_client_config_t cfg = {};
   cfg.url = url;
   cfg.timeout_ms = timeout_ms;
@@ -24,17 +24,17 @@ int Http_Get(const char *url, String &body, int timeout_ms, size_t max_len)
       char buf[512];
       int n;
       while ((n = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
-        if (body.length() + n > max_len) {
+        if (body.size() + n > max_len) {
           code = -1;
           break;
         }
-        body.concat(buf, n);
+        body.append(buf, n);
       }
       if (n < 0) code = -ESP_FAIL;  // the connection broke mid-body
     }
   }
   esp_http_client_close(c);
   esp_http_client_cleanup(c);
-  if (code != 200) body = "";
+  if (code != 200) body.clear();
   return code;
 }

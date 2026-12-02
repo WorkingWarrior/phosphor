@@ -62,7 +62,7 @@ enum : uint32_t { SYNC_NTP = 1, SYNC_ZONE = 2 };
 static std::atomic<uint32_t> sync_wanted{ 0 };
 // The core builds with -mdisable-hardware-atomics, so exchange() and fetch_or() are calls to __atomic_*_4 in IDF's
 // newlib. For a variable in internal RAM, as this one, they are an S32C1I compare-and-swap loop without a lock.
-static uint32_t last_retry_ms = 0;
+static TickType_t last_retry = 0;  // when Net_Loop last tried the saved network
 
 static bool assets_ok = false;  // the asset pack upload of the current request so far
 static uint8_t *upload_buf = nullptr;
@@ -366,7 +366,9 @@ static void setupRoutes()
         return;
       }
       if (ota_err != ESP_OK) {
-        r.send(500, "text/plain", String(esp_err_to_name(ota_err)) + "\n");
+        char msg[48];
+        int len = snprintf(msg, sizeof(msg), "%s\n", esp_err_to_name(ota_err));
+        r.send(500, "text/plain", msg, len);
         state.dirty = true;
         return;
       }
@@ -439,7 +441,7 @@ static void setupRoutes()
       return;
     }
     String name = sanitizeName(r.arg("name"));
-    prefs.putString("name", name);
+    prefs.putString("name", name.c_str());
     restartSoon(r, ("OK, new name " + name + ".local, restarting\n").c_str());
   });
 
@@ -495,7 +497,7 @@ static void syncTime()
 void Net_Begin(bool force_portal)
 {
   prefs.begin("rlcd", false);
-  state.name = prefs.getString("name", defaultName());
+  state.name = prefs.getString("name", defaultName().c_str()).c_str();
   state.home = Mode::Clock;
   state.mode = Mode::Clock;
   state.image = (uint8_t *)ps_calloc(1, board().frameBytes());
@@ -532,7 +534,7 @@ void Net_Begin(bool force_portal)
       vTaskDelay(pdMS_TO_TICKS(5));
     }
     Portal_Stop();
-    last_retry_ms = millis();
+    last_retry = xTaskGetTickCount();
   }
 
   if (name != state.name.c_str()) {
@@ -555,8 +557,9 @@ void Net_Loop()
       startServices();
     }
     syncTime();
-  } else if (!Improv_Busy() && Wifi_State() != WifiState::Connecting && Wifi_State() != WifiState::Off && millis() - last_retry_ms > WIFI_RETRY_MS) {
-    last_retry_ms = millis();
+  } else if (!Improv_Busy() && Wifi_State() != WifiState::Connecting && Wifi_State() != WifiState::Off &&
+             xTaskGetTickCount() - last_retry > pdMS_TO_TICKS(WIFI_RETRY_MS)) {
+    last_retry = xTaskGetTickCount();
     Wifi_Reconnect();  // retries the saved network
   }
 }
@@ -567,7 +570,7 @@ void Net_Sleep(bool asleep)
     Wifi_Stop();
   } else {
     Wifi_Start();
-    last_retry_ms = millis();
+    last_retry = xTaskGetTickCount();
   }
 }
 

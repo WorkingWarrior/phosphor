@@ -94,12 +94,14 @@ static int weekdayOf(const String &date)  // "2026-11-19"
 
 static bool fetch()
 {
-  String body;
-  int code = Http_Get(weatherUrl().c_str(), body, 8000);
+  std::string raw;
+  int code = Http_Get(weatherUrl().c_str(), raw, 8000);
   if (code != 200) {
     Serial.printf("weather: HTTP %d\n", code);
     return false;
   }
+  String body(raw.c_str());
+  std::string().swap(raw);  // one copy of the body in memory
 
   WeatherNow w;
   float v;

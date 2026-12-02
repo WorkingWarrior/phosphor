@@ -263,15 +263,15 @@ void begin()
   }
   FILE *f = fopen(PATH, "r");
   if (!f) return;
-  String body;
+  std::string body;
   char buf[256];
   size_t n;
-  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.concat(buf, n);
+  while ((n = fread(buf, 1, sizeof(buf), f)) > 0) body.append(buf, n);
   fclose(f);
   Values v;
   defaults(v);
   String err;
-  if (parse(body, v, err)) cur = v;
+  if (parse(String(body.c_str()), v, err)) cur = v;
   else Serial.printf("settings: bad file (%s), using defaults\n", err.c_str());
 }
 

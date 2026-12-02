@@ -73,11 +73,11 @@ static bool check()
   char remote[24] = "";
   mbedtls_platform_set_calloc_free(psramCalloc, psramFree);
   {
-    String body;
+    std::string body;
     int code = Http_Get(MANIFEST_URL, body, 8000, 4096);  // the file is under 1 KB
     last_code = code;
     if (code == 200) {
-      ok = versionField(body, remote, sizeof(remote));
+      ok = versionField(String(body.c_str()), remote, sizeof(remote));
     } else {
       Serial.printf("update: HTTP %d\n", code);
     }
