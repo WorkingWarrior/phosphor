@@ -195,7 +195,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
-| `POST /text` `text=... title=... ttl=60` | show a message |
+| `POST /text` `text=... title=... ttl=60` | show a message (`ttl` in seconds, at most 30 days) |
 | `GET/POST /api/settings` | the settings as `key=value` lines (POST needs the header `X-Phosphor: 1`) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
 
