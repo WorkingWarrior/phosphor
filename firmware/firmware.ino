@@ -5,6 +5,7 @@
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
 #include "src/core/state.h"
+#include <esp_log.h>
 #include <esp_timer.h>
 #include "src/core/Board.h"
 #include "src/core/net.h"
@@ -12,6 +13,7 @@
 #include "src/core/Watchdog.h"
 #include "src/core/HttpServer.h"
 #include "src/core/Prefs.h"
+#include "src/core/Improv.h"
 // Only so arduino-cli links the U8g2 library: it finds a library by a header in its top folder, and the firmware uses
 // just U8g2's C API (clib/u8g2.h, see U8g2Canvas.h). Goes away when u8g2 builds as an ESP-IDF component.
 #include <U8g2lib.h>
@@ -202,15 +204,15 @@ static void handleKey()
 
 static void audioInitTask(void *)
 {
-  Serial.println("audio: starting");
+  ESP_LOGI("audio", "starting");
   bool ok = Audio_Begin();
-  Serial.printf("audio: %s\n", ok ? "ready" : "unavailable");
+  ESP_LOG_LEVEL_LOCAL(ok ? ESP_LOG_INFO : ESP_LOG_WARN, "audio", "%s", ok ? "ready" : "unavailable");
   vTaskDelete(nullptr);
 }
 
 void setup()
 {
-  Serial.begin(115200);
+  Improv_Begin();
   vTaskDelay(pdMS_TO_TICKS(300));
   loop_task = xTaskGetCurrentTaskHandle();
 
@@ -226,7 +228,7 @@ void setup()
   Net_Begin(false);
   // Audio starts in its own task: if a codec ever hangs, the screen, HTTP API and OTA keep working.
   xTaskCreatePinnedToCore(audioInitTask, "audio_init", 6144, nullptr, 3, nullptr, 0);
-  Serial.printf("firmware %s on %s, name %s, last reset: %s\n", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
+  ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
   Watchdog_Begin();  // after Wi-Fi setup, which may wait for someone at the portal
 }
 

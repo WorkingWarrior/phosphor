@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Settings.h"
+#include <esp_log.h>
 #include <algorithm>
 #include "../../../core/Prefs.h"
 #include <esp_littlefs.h>
@@ -235,7 +236,7 @@ static String rescueOldSettings()
     }
     esp_vfs_littlefs_unregister_partition(&old);
   }
-  Serial.printf("settings: old file system %s\n", body.length() ? "found, carried over" : "not readable");
+  ESP_LOGI("settings", "old file system %s", body.length() ? "found, carried over" : "not readable");
   return body;
 }
 
@@ -259,7 +260,7 @@ void begin()
     }
   }
   if (!fs_ok) {
-    Serial.println("settings: no file system, using defaults");
+    ESP_LOGW("settings", "no file system, using defaults");
     return;
   }
   FILE *f = fopen(PATH, "r");
@@ -273,7 +274,7 @@ void begin()
   defaults(v);
   String err;
   if (parse(String(body.c_str()), v, err)) cur = v;
-  else Serial.printf("settings: bad file (%s), using defaults\n", err.c_str());
+  else ESP_LOGW("settings", "bad file (%s), using defaults", err.c_str());
 }
 
 String text() { return serialize(cur); }

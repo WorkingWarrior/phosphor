@@ -1,4 +1,5 @@
 #include "Audio.h"
+#include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <atomic>
@@ -57,11 +58,11 @@ bool Audio_Begin()
   if (!board().hasSpeaker()) {
     return false;
   }
-  Serial.println("audio: opening codecs");
+  ESP_LOGI("audio", "opening codecs");
   if (!board().audioStart(AUDIO_RATE)) {
     return false;
   }
-  Serial.println("audio: codecs open");
+  ESP_LOGI("audio", "codecs open");
   Prefs prefs;
   prefs.begin("rlcd", true);
   volume = prefs.getInt("volume", volume);

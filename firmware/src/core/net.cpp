@@ -18,6 +18,7 @@
 //   POST /wifi-reset  forget Wi-Fi, restarts to setup (X-Token header)
 
 #include <mdns.h>
+#include <esp_log.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -482,9 +483,9 @@ static void startServices()
   esp_sntp_setservername(1, "time.google.com");
   esp_sntp_init();
   setupRoutes();
-  if (!http::begin(80)) Serial.println("http: server did not start");
+  if (!http::begin(80)) ESP_LOGE("http", "server did not start");
   services_started = true;
-  Serial.printf("Online: http://%s.local  (%s)\n", state.name.c_str(), Net_Ip().c_str());
+  ESP_LOGI("net", "online: http://%s.local  (%s)", state.name.c_str(), Net_Ip().c_str());
 }
 
 // Copies NTP time into the RTC so the clock stays right offline. Only after an answer from the server: after a software
@@ -503,7 +504,7 @@ static void syncTime()
   }
   board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
   time_synced_ms = (esp_timer_get_time() / 1000) | 1;
-  Serial.printf("RTC synced from NTP: %02d:%02d:%02d\n", t.tm_hour, t.tm_min, t.tm_sec);
+  ESP_LOGI("time", "RTC synced from NTP: %02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
 }
 
 void Net_Begin(bool force_portal)
@@ -613,5 +614,5 @@ void Net_SetTimezone(const char *posix_tz)
   setenv("TZ", posix_tz, 1);
   tzset();
   if (time_synced_ms) sync_wanted.fetch_or(SYNC_ZONE);  // the system clock has NTP time: copy it again, in the new zone
-  Serial.printf("time zone: %s\n", posix_tz);
+  ESP_LOGI("time", "time zone: %s", posix_tz);
 }

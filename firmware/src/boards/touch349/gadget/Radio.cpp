@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Radio.h"
+#include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <atomic>
@@ -405,7 +406,7 @@ static void connect(int idx)
   title[0] = 0;
   xSemaphoreGive(title_mx);
   amp(true);
-  Serial.printf("radio: connect, internal free=%u largest=%u\n",
+  ESP_LOGI("radio", "connect, internal free=%u largest=%u",
                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   audio->connecttohost(url_cur);
@@ -484,11 +485,11 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   title_mx = xSemaphoreCreateMutex();
   spectrumInit();
   if (!codecBegin()) {
-    Serial.println("radio: ES8311 not answering");
+    ESP_LOGE("radio", "ES8311 not answering");
   }
   Audio::audio_info_callback = [](Audio::msg_t m) {
     if ((m.e == Audio::evt_info || m.e == Audio::evt_log) && m.msg) {
-      Serial.printf("radio: %s\n", m.msg);
+      ESP_LOGI("radio", "%s", m.msg);
     }
     if (m.e == Audio::evt_streamtitle && m.msg) {
       xSemaphoreTake(title_mx, portMAX_DELAY);
@@ -502,7 +503,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   // both tasks share one static TCB and stack, so a delete that was still pending when the new task was created corrupted
   // the scheduler lists (IDLE0 stack canary / uxListRemove panic at boot, depending on layout and timing).
   if (!audio->setPinout(I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DOUT_PIN, I2S_MCLK_PIN)) {
-    Serial.println("radio: I2S pinout failed");
+    ESP_LOGE("radio", "I2S pinout failed");
   }
   audio->forceMono(true);  // one speaker
   audio->setConnectionTimeout(3000, 6000);
@@ -510,7 +511,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   audio->setVolume(volume_pct);
   xTaskCreatePinnedToCore(radioTask, "radio", 8192, nullptr, 3, &task, 0);
   ready = true;
-  Serial.println("radio: ready");
+  ESP_LOGI("radio", "ready");
 }
 
 bool Radio_Ready() { return ready; }

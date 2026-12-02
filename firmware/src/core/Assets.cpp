@@ -1,4 +1,5 @@
 #include "Assets.h"
+#include <esp_log.h>
 #include <esp_partition.h>
 
 namespace assets {
@@ -53,22 +54,22 @@ bool begin()
   if (mapped) return true;
   const esp_partition_t *p = partition();
   if (!p) {
-    Serial.println("assets: no partition (old partition table)");
+    ESP_LOGW("assets", "no partition (old partition table)");
     return false;
   }
   Header h;
   if (esp_partition_read(p, 0, &h, sizeof(h)) != ESP_OK || !valid(h, p->size)) {
-    Serial.println("assets: no pack");
+    ESP_LOGW("assets", "no pack");
     return false;
   }
   const void *ptr = nullptr;
   if (esp_partition_mmap(p, 0, h.total, ESP_PARTITION_MMAP_DATA, &ptr, &map_handle) != ESP_OK) {
-    Serial.println("assets: map failed");
+    ESP_LOGE("assets", "map failed");
     return false;
   }
   base = (const uint8_t *)ptr;
   mapped = true;
-  Serial.printf("assets: %u items, %u bytes, version %.16s\n", h.count, (unsigned)h.total, h.version);
+  ESP_LOGI("assets", "%u items, %u bytes, version %.16s", h.count, (unsigned)h.total, h.version);
   return true;
 }
 

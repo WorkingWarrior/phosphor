@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "SettingsUi.h"
+#include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include "../../../core/HttpGet.h"
@@ -183,7 +184,7 @@ bool SettingsUi_Holidays()
 static void apply(const String &lines)
 {
   String err;
-  if (!settings::apply(lines, err)) Serial.printf("settings: %s\n", err.c_str());
+  if (!settings::apply(lines, err)) ESP_LOGW("settings", "%s", err.c_str());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

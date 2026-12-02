@@ -25,7 +25,8 @@ FQBN="esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=o
 APP_MAX=4718592        # app0/app1 in firmware/partitions.csv (0x480000)
 ASSETS_OFFSET=0x910000 # the assets partition
 # The radio stations are MP3 and AAC; the other decoders of the vendored ESP32-audioI2S stay out of the image.
-DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS"
+# USE_ESP_IDF_LOG: ESP_LOGx stay ESP-IDF's own log; without it Arduino.h turns them into its log_x, cut by CORE_DEBUG_LEVEL.
+DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS -DUSE_ESP_IDF_LOG"
 U8G2_VERSION="2.36.18"
 SENSORLIB_VERSION="0.3.1"
 

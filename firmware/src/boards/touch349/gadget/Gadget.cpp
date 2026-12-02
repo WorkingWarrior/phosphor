@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Gadget.h"
+#include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include "ClockFaces.h"
@@ -1523,7 +1524,7 @@ void Gadget_PageSetShown(int i, bool shown)
     list += PAGES[j].key;
   }
   String err;
-  if (!settings::apply("hide=" + list + "\n", err)) Serial.printf("settings: %s\n", err.c_str());
+  if (!settings::apply("hide=" + list + "\n", err)) ESP_LOGW("settings", "%s", err.c_str());
   state.dirty = true;
 }
 

@@ -1,4 +1,5 @@
 #include <time.h>
+#include <esp_log.h>
 #include <esp_heap_caps.h>
 #include "UpdateCheck.h"
 #include "state.h"
@@ -79,12 +80,12 @@ static bool check()
     if (code == 200) {
       ok = versionField(String(body.c_str()), remote, sizeof(remote));
     } else {
-      Serial.printf("update: HTTP %d\n", code);
+      ESP_LOGW("update", "HTTP %d", code);
     }
   }  // the TLS session is freed inside Http_Get
   mbedtls_platform_set_calloc_free(internalCalloc, psramFree);
   heap_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-  Serial.printf("update: free heap %u -> %u B, remote %s\n", (unsigned)heap_before, (unsigned)heap_after, ok ? remote : "(none)");
+  ESP_LOGI("update", "free heap %u -> %u B, remote %s", (unsigned)heap_before, (unsigned)heap_after, ok ? remote : "(none)");
   if (!ok) return false;
 
   long mine = parseVersion(FW_VERSION), theirs = parseVersion(remote);
@@ -95,7 +96,7 @@ static bool check()
 #endif
   if (mine >= 0 && theirs > mine) {
     snprintf(newer, sizeof(newer), "v%ld.%ld.%ld", theirs / 1000000L, theirs / 1000 % 1000, theirs % 1000);
-    Serial.printf("update: %s is available (this is %s)\n", newer, FW_VERSION);
+    ESP_LOGI("update", "%s is available (this is %s)", newer, FW_VERSION);
   } else {
     newer[0] = 0;
   }

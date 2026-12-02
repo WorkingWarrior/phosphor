@@ -13,7 +13,8 @@
 #include "gadget/Radio.h"
 #include "gadget/Motion.h"
 #include "../../core/Prefs.h"
-#include <HWCDC.h>
+#include <esp_log.h>
+#include <driver/usb_serial_jtag.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 #include <driver/ledc.h>
@@ -152,7 +153,7 @@ void Touch349Board::begin()
     buf = (uint16_t *)heap_caps_malloc(NATIVE_W * CHUNK_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);
   }
   if (!canvas_ || !scratch_ || !anim_ || !dma_[0] || !dma_[1]) {
-    Serial.println("touch349: out of memory for canvas");
+    ESP_LOGE("touch349", "out of memory for canvas");
     return;
   }
   page_.begin(canvas_, WIDTH, HEIGHT);
@@ -175,7 +176,7 @@ void Touch349Board::initExpander()
   cfg.device_address = TCA9554_ADDR;
   cfg.scl_speed_hz = 300000;
   if (i2c_master_bus_add_device(i2c_.Get_I2cBusHandle(), &cfg, &expander_) != ESP_OK) {
-    Serial.println("touch349: TCA9554 not found");
+    ESP_LOGE("touch349", "TCA9554 not found");
     return;
   }
   expander_mx_ = xSemaphoreCreateMutex();
@@ -202,7 +203,7 @@ void Touch349Board::detectRevision()
   // 9 frames at 60 Hz = about 18 edges; far more would be noise
   v2_ = edges >= 6 && edges <= 80;
   snprintf(rev_info_, sizeof(rev_info_), "%s te=%d", v2_ ? "v2" : "v1", edges);
-  Serial.printf("touch349: board %s\n", rev_info_);
+  ESP_LOGI("touch349", "board %s", rev_info_);
 }
 
 void Touch349Board::setPowerLatch(bool closed) { setExpanderBit(TCA_EXIO_BATTERY_LATCH, closed); }
@@ -235,7 +236,7 @@ void Touch349Board::initTouch()
   cfg.scl_speed_hz = 300000;
   if (i2c_master_bus_add_device(touch_i2c_.Get_I2cBusHandle(), &cfg, &touch_) != ESP_OK) {
     touch_ = nullptr;
-    Serial.println("touch349: touch controller not found");
+    ESP_LOGE("touch349", "touch controller not found");
   }
 }
 
@@ -597,9 +598,9 @@ bool Touch349Board::waitFlush()
     return true;
   }
   flush_fails_++;
-  Serial.printf("display: flush timeout (%d)\n", flush_fails_);
+  ESP_LOGW("display", "flush timeout (%d)", flush_fails_);
   if (flush_fails_ >= FLUSH_MAX_FAILS) {
-    Serial.println("display: stuck, restarting");
+    ESP_LOGE("display", "stuck, restarting");
     vTaskDelay(pdMS_TO_TICKS(50));
     esp_restart();
   }
@@ -716,10 +717,10 @@ void Touch349Board::sleepIfDue()
 {
   if (!touch_irq_ || !expander_) return;
   if ((esp_timer_get_time() / 1000) - last_input_ms_ < settings::sleepAfterS() * 1000LL || touching_ || pwr_down_ms_ || boot_down_ms_) return;
-  if ((settings::sleepMode() < 2 && (state.charging || HWCDC::isPlugged())) || !Gadget_MaySleep(now())) return;
+  if ((settings::sleepMode() < 2 && (state.charging || usb_serial_jtag_is_connected())) || !Gadget_MaySleep(now())) return;
 
-  Serial.println("sleep: night, on battery");
-  Serial.flush();
+  ESP_LOGI("sleep", "night, on battery");
+  usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(50));  // the line out before the radio and USB go quiet
   setDisplayOn(false);
   Motion_Sleep(true);
   Net_Sleep(true);
@@ -772,7 +773,7 @@ void Touch349Board::sleepIfDue()
     }
   }
   setDisplayOn(true);
-  Serial.printf("sleep: awake (%s)\n", by_hand ? "hand" : "night over or alarm near");
+  ESP_LOGI("sleep", "awake (%s)", by_hand ? "hand" : "night over or alarm near");
 }
 
 // True while a finger is on the glass.

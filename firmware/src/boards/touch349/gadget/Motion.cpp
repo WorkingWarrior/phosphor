@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Motion.h"
+#include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <atomic>
@@ -164,7 +165,7 @@ bool Motion_Begin(I2cMasterBus *b)
   if (i2c_master_bus_add_device(bus->Get_I2cBusHandle(), &cfg, &dev) != ESP_OK) return false;
   uint8_t id = 0;
   if (bus->i2c_read_buff(dev, REG_WHO_AM_I, &id, 1) != ESP_OK || id != 0x05) {
-    Serial.printf("motion: no QMI8658 (id %02x)\n", id);
+    ESP_LOGW("motion", "no QMI8658 (id %02x)", id);
     return false;
   }
   writeReg(REG_RESET, 0xB0);
@@ -173,7 +174,7 @@ bool Motion_Begin(I2cMasterBus *b)
        && writeReg(REG_CTRL2, 0x03)  // +-2 g, 1 kHz
        && writeReg(REG_CTRL5, 0x00)  // no low pass filter
        && writeReg(REG_CTRL7, 0x01); // accelerometer on
-  Serial.printf("motion: QMI8658 %s\n", ok ? "on" : "failed");
+  ESP_LOG_LEVEL_LOCAL(ok ? ESP_LOG_INFO : ESP_LOG_ERROR, "motion", "QMI8658 %s", ok ? "on" : "failed");
   if (ok) xTaskCreatePinnedToCore(sampleTask, "motion", 4096, nullptr, 2, &task, 0);
   return ok;
 }
@@ -214,7 +215,7 @@ bool Motion_UseWakeInterrupt()
               && writeReg(REG_CTRL8, 0x42);  // motion events on INT1, any-motion on
   done = writeReg(REG_CTRL7, 0x21) && done;  // accelerometer on, data-ready interrupt off (it would pulse INT2 at 1 kHz)
   wake_irq = done;
-  Serial.printf("motion: wake interrupt %s\n", done ? "on" : "failed");
+  ESP_LOG_LEVEL_LOCAL(done ? ESP_LOG_INFO : ESP_LOG_WARN, "motion", "wake interrupt %s", done ? "on" : "failed");
   return done;
 }
 

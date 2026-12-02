@@ -7,9 +7,13 @@
 
 #include "Improv.h"
 #include <esp_timer.h>
+#include <esp_log.h>
 #include "Wifi.h"
 #include "net.h"
 #include "state.h"
+#include <driver/usb_serial_jtag.h>
+// After Arduino.h (through state.h): this one brings termios.h, whose B0... macros would break the enum in binary.h.
+#include <driver/usb_serial_jtag_vfs.h>
 
 namespace {
 
@@ -45,7 +49,7 @@ String old_ssid, old_pass;        // what was saved before, put back if the join
 
 // ---- sending ----------------------------------------------------------------------------------------------------
 
-// One Serial.write per packet so a debug line from another task cannot land in the middle of it.
+// One write per packet: the log goes through the same driver (Improv_Begin), so its lines land between packets.
 void sendPacket(uint8_t type, const uint8_t *data, size_t len)
 {
   uint8_t out[HEAD_LEN + 255 + 2];
@@ -60,7 +64,7 @@ void sendPacket(uint8_t type, const uint8_t *data, size_t len)
   }
   out[HEAD_LEN + len] = sum;
   out[HEAD_LEN + len + 1] = '\n';
-  Serial.write(out, HEAD_LEN + len + 2);
+  usb_serial_jtag_write_bytes(out, HEAD_LEN + len + 2, pdMS_TO_TICKS(50));  // nobody listening: dropped after 50 ms
 }
 
 void sendState(uint8_t value)
@@ -132,7 +136,7 @@ void finishConnect(bool ok)
     const char *strings[] = { url.c_str() };
     sendState(STATE_PROVISIONED);
     sendResult(CMD_WIFI, strings, 1);
-    Serial.printf("improv: joined %s, %s\n", want_ssid.c_str(), Net_Ip().c_str());
+    ESP_LOGI("improv", "joined %s, %s", want_ssid.c_str(), Net_Ip().c_str());
     return;
   }
   // Put the previous network back (or forget the bad one) so a typo does not cost the working setup.
@@ -143,7 +147,7 @@ void finishConnect(bool ok)
   }
   sendState(STATE_AUTHORIZED);
   sendError(ERR_UNABLE_TO_CONNECT);
-  Serial.printf("improv: could not join %s\n", want_ssid.c_str());
+  ESP_LOGW("improv", "could not join %s", want_ssid.c_str());
 }
 
 void pollConnect()
@@ -304,13 +308,26 @@ void feed(uint8_t b)
 
 }  // namespace
 
+void Improv_Begin()
+{
+  usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+  cfg.rx_buffer_size = 512;  // a whole packet (up to 265 bytes) waits even when the loop sleeps a while
+  esp_err_t err = usb_serial_jtag_driver_install(&cfg);
+  if (err != ESP_OK) {
+    ESP_LOGE("improv", "USB serial driver: %s", esp_err_to_name(err));
+    return;
+  }
+  usb_serial_jtag_vfs_use_driver();  // the console (log, printf) now writes through the driver too
+}
+
 void Improv_Poll()
 {
-  for (int i = 0; i < 512 && Serial.available() > 0; i++) {
-    int b = Serial.read();
-    if (b >= 0) {
-      feed((uint8_t)b);
-    }
+  if (!usb_serial_jtag_is_driver_installed()) return;
+  uint8_t buf[64];
+  for (int i = 0; i < 8; i++) {  // up to 512 bytes a call, as before
+    int n = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
+    if (n <= 0) break;
+    for (int k = 0; k < n; k++) feed(buf[k]);
   }
   if (job == Job::Connect) {
     pollConnect();

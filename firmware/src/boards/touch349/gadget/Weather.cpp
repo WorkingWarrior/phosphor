@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Weather.h"
+#include <esp_log.h>
 #include <esp_timer.h>
 #include "../../../core/HttpGet.h"
 #include "../../../core/net.h"
@@ -98,7 +99,7 @@ static bool fetch()
   std::string raw;
   int code = Http_Get(weatherUrl().c_str(), raw, 8000);
   if (code != 200) {
-    Serial.printf("weather: HTTP %d\n", code);
+    ESP_LOGW("weather", "HTTP %d", code);
     return false;
   }
   String body(raw.c_str());
@@ -135,7 +136,7 @@ static bool fetch()
   xSemaphoreTake(mx, portMAX_DELAY);
   current = w;
   xSemaphoreGive(mx);
-  Serial.printf("weather: %d C, %s\n", w.temp, Weather_SkyName(w.sky));
+  ESP_LOGI("weather", "%d C, %s", w.temp, Weather_SkyName(w.sky));
   return true;
 }
 
