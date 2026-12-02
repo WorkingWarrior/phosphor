@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameRunner.h"
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include <esp_random.h>
 #include "../../../core/state.h"
 #include "Radio.h"
@@ -78,7 +78,7 @@ struct Spr {
 };
 #define SPR(a) { a, (int)(sizeof(a) / sizeof(a[0])) }
 
-Preferences prefs;
+Prefs prefs;
 bool prefs_open = false;
 Sim sim;
 Rs rs = Rs::Ready;

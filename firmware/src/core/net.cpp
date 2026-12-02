@@ -21,7 +21,7 @@
 #include <WiFiManager.h>
 #include <ESPmDNS.h>
 #include <Update.h>
-#include <Preferences.h>
+#include "Prefs.h"
 #include <esp_mac.h>
 #include <esp_sntp.h>
 #include <atomic>
@@ -47,7 +47,7 @@
 #define TZ_ISTANBUL "<+03>-3"
 #define WIFI_RETRY_MS 30000
 
-static Preferences prefs;
+static Prefs prefs;
 static bool services_started = false;
 static uint32_t time_synced_ms = 0;  // when the RTC last got NTP time; 0 before the first answer
 // Why the RTC should get the system time again, as bits: set by the SNTP callback (lwIP's task) or a new time zone,

@@ -5,7 +5,7 @@
 #include "TimerFaces.h"
 #include "Apps.h"
 #include "RetroScene.h"
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include "../../../core/Assets.h"
 #include "../../../core/net.h"
 #include "../../../core/state.h"
@@ -35,7 +35,7 @@ using namespace vfd;
 // State
 // ---------------------------------------------------------------------------------------------------------------------
 
-static Preferences prefs;
+static Prefs prefs;
 
 // The swipe ring, in order. The key is what "hide=" in the settings file and the web page use.
 struct PageInfo {

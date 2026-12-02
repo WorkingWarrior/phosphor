@@ -8,7 +8,7 @@
 #include "gadget/Settings.h"
 #include "gadget/Radio.h"
 #include "gadget/Motion.h"
-#include <Preferences.h>
+#include "../../core/Prefs.h"
 #include <HWCDC.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
@@ -309,7 +309,7 @@ void Touch349Board::initBacklight()
   channel.channel = LEDC_CHANNEL_1;
   channel.intr_type = LEDC_INTR_DISABLE;
   channel.timer_sel = LEDC_TIMER_3;
-  Preferences prefs;
+  Prefs prefs;
   prefs.begin("rlcd", true);
   brightness_pct_ = constrain(prefs.getUChar("bright", brightness_pct_), BRIGHTNESS_MIN_PCT, 100);
   prefs.end();
@@ -350,7 +350,7 @@ void Touch349Board::setBrightness(int pct, bool show_level)
     }
     fadeBacklight(from, lightPct(), 90);
   }
-  Preferences prefs;
+  Prefs prefs;
   prefs.begin("rlcd", false);
   prefs.putUChar("bright", brightness_pct_);
   prefs.end();

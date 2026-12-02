@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Theme.h"
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 
 namespace theme {
 
@@ -30,7 +30,7 @@ static const Def DEFS[COUNT] = {
     FLAT, px::Theme::Ega, 0, 0 },
 };
 
-static Preferences prefs;
+static Prefs prefs;
 static Id cur = VFD;
 static bool natural = false;
 

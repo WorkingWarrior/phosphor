@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "GameFener.h"
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include <esp_random.h>
 #include "../../../core/state.h"
 #include "Radio.h"
@@ -86,7 +86,7 @@ static uint8_t wave_phase;
 static int8_t last_spawn_lane;
 static uint32_t next_tick, ph_t0, crash_until, last_input, pause_rem;
 
-static Preferences prefs;
+static Prefs prefs;
 static bool prefs_open = false;
 
 static void loadPrefs()

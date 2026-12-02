@@ -1,5 +1,5 @@
 #include "Audio.h"
-#include <Preferences.h>
+#include "Prefs.h"
 #include <freertos/ringbuf.h>
 #include "Board.h"
 
@@ -59,7 +59,7 @@ bool Audio_Begin()
     return false;
   }
   Serial.println("audio: codecs open");
-  Preferences prefs;
+  Prefs prefs;
   prefs.begin("rlcd", true);
   volume = prefs.getInt("volume", volume);
   prefs.end();
@@ -115,7 +115,7 @@ void Audio_SetVolume(int pct, bool remember)
   volume = constrain(pct, 0, 100);
   board().setVolume(volume);
   if (remember) {
-    Preferences prefs;
+    Prefs prefs;
     prefs.begin("rlcd", false);
     prefs.putInt("volume", volume);
     prefs.end();

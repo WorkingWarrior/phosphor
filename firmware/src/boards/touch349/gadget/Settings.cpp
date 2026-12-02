@@ -2,7 +2,7 @@
 
 #include "Settings.h"
 #include <LittleFS.h>
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include <esp_littlefs.h>
 #include <esp_partition.h>
 #include "Stations.h"
@@ -198,7 +198,7 @@ static String rescueOldSettings()
   static const uint32_t OLD_ADDR = 0x610000, OLD_SIZE = 0x9E0000;
   const esp_partition_t *now = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "ffat");
   if (!now || now->address == OLD_ADDR) return "";  // still the old table: nothing moved yet
-  Preferences p;
+  Prefs p;
   p.begin("fsmove", false);
   bool done = p.getBool("done", false);
   p.putBool("done", true);

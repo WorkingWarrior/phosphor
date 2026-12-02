@@ -10,7 +10,7 @@
 #include "src/core/Audio.h"
 #include "src/core/Watchdog.h"
 #include "src/core/HttpServer.h"
-#include <Preferences.h>
+#include "src/core/Prefs.h"
 #ifndef BOARD_TOUCH349
 #error "Phosphor only supports the Waveshare ESP32-S3-Touch-LCD-3.49: build with -DBOARD_TOUCH349 (see build.sh)"
 #endif
@@ -147,7 +147,7 @@ static void applyTheme(bool inverted)
 static void toggleTheme()
 {
   applyTheme(!state.inverted);
-  Preferences prefs;
+  Prefs prefs;
   prefs.begin("rlcd", false);
   prefs.putBool("inverted", state.inverted);
   prefs.end();
@@ -211,7 +211,7 @@ void setup()
   loop_task = xTaskGetCurrentTaskHandle();
 
   board().begin();
-  Preferences prefs;
+  Prefs prefs;
   prefs.begin("rlcd", true);
   applyTheme(prefs.getBool("inverted", false));
   prefs.end();

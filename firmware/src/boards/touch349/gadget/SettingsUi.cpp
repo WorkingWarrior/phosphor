@@ -2,7 +2,7 @@
 
 #include "SettingsUi.h"
 #include <HTTPClient.h>
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include <WiFi.h>
 #include <ricmoo_qrcode.h>
 #include "ClockFaces.h"
@@ -115,7 +115,7 @@ static const uint8_t CYCLES[] = { 0, 1, 5, 15 };  // auto page, minutes
 // State
 // ---------------------------------------------------------------------------------------------------------------------
 
-static Preferences prefs;
+static Prefs prefs;
 static bool prefs_open = false;
 static int sel = 0;       // selected item
 static int help_page = 0;

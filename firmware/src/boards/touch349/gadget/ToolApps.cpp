@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "ToolApps.h"
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include <esp_random.h>
 #include "../../../core/Board.h"
 #include "../../../core/state.h"
@@ -143,7 +143,7 @@ static void iconBreathe(int x, int y, uint16_t c) { sprite(ICON_BREATHE, 12, x, 
 static void iconScore(int x, int y, uint16_t c) { sprite(ICON_SCORE, 9, x, y + 6, 4, c); }
 static void iconLamp(int x, int y, uint16_t c) { sprite(ICON_LAMP, 12, x, y, 4, c); }
 
-static Preferences tools_prefs;
+static Prefs tools_prefs;
 static bool tools_prefs_open = false;
 static void openPrefs()
 {

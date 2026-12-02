@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "RadioFace.h"
-#include <Preferences.h>
+#include "../../../core/Prefs.h"
 #include <math.h>
 #include "Radio.h"
 #include "Theme.h"
@@ -18,7 +18,7 @@ enum Eq : uint8_t { BARS, PEAKS, MIRROR, VU, SCOPE, EQ_COUNT };
 static const char *const SLOT_KEYS[SLOT_COUNT] = { "dancers", "cassette", "none" };
 static const char *const EQ_KEYS[EQ_COUNT] = { "bars", "peaks", "mirror", "vu", "scope" };
 
-static Preferences prefs;
+static Prefs prefs;
 static int slot = -1, eq = -1;  // -1 = not read yet
 
 static void load()
