@@ -18,7 +18,3 @@ idf_build_get_property(project_ver PROJECT_VER)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_TOUCH349 "FW_VERSION=\"${project_ver}\"")
 # App tables leave the optional callbacks out on purpose.
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers)
-# v6 renamed esp_lcd_panel_dev_config_t::color_space to rgb_ele_order; the vendored axs15231b (kept unmodified for now)
-# still uses the old name.
-set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/../src/boards/touch349/ExternLib/axs15231b/esp_lcd_axs15231b.c"
-  PROPERTIES COMPILE_DEFINITIONS "color_space=rgb_ele_order")
