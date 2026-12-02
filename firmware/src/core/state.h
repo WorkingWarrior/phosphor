@@ -9,6 +9,7 @@
 #define FW_VERSION "dev"
 #endif
 
+// Keep App last and MODE_NAMES (net.cpp) in the same order.
 enum class Mode { Clock, Info, Message, Image, Aquarium, AquariumNight, Radio, Weather, Timer, Snow, Fire, Sea, Study, Wave, Lava, Hourglass, Settings, Tools, Play, App };
 
 struct DeviceState {

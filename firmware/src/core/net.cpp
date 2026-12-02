@@ -163,10 +163,13 @@ const climate=s.temp_c||s.humidity?` · ${s.temp_c.toFixed(1)}° · ${Math.round
 $('info').textContent=`${s.ip}${climate} · firmware ${s.fw}`});
 </script></body></html>)HTML";
 
+// The page names of /status and POST /page, in the order of enum class Mode.
+static const char *const MODE_NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
+static_assert(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]) == (size_t)Mode::App + 1, "MODE_NAMES must match enum Mode");
+
 static void sendStatus(http::Req &r)
 {
   char json[960];
-  static const char *MODE_NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
   const char *mode = MODE_NAMES[(int)state.mode];
   uint32_t uh0, uh1;
   UpdateCheck_Heap(uh0, uh1);
@@ -310,10 +313,9 @@ static void setupRoutes()
 
   // Any page by name (see MODE_NAMES); the board's own pages included.
   http::on("/page", HTTP_POST, [](http::Req &r) {
-    static const char *NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
     std::string name = r.arg("name");
-    for (int i = 0; i < (int)(sizeof(NAMES) / sizeof(NAMES[0])); i++) {
-      if (name == NAMES[i]) {
+    for (int i = 0; i < (int)(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0])); i++) {
+      if (name == MODE_NAMES[i]) {
         state.mode = (Mode)i;
         state.mode_until_ms = 0;
         state.dirty = true;
