@@ -57,27 +57,12 @@ static bool versionField(const std::string &body, char *out, size_t cap)
   return true;
 }
 
-// The precompiled mbedTLS allocates from internal RAM only, and a handshake needs more than the ~48 KB the radio and the
-// pages leave free (the request failed with -1 there). For the length of this one request its allocator is pointed at
-// PSRAM (internal as the fallback), then put back to the stock one: the internal heap is not touched, so nothing else stutters.
-extern "C" {
-int mbedtls_platform_set_calloc_free(void *(*calloc_func)(size_t, size_t), void (*free_func)(void *));
-}
-static void *psramCalloc(size_t n, size_t size)
-{
-  void *p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-}
-static void *internalCalloc(size_t n, size_t size) { return heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); }  // the stock setting (CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC)
-static void psramFree(void *p) { heap_caps_free(p); }
-
 // One request. Returns true when the manifest was read (whatever it said).
 static bool check()
 {
   heap_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   bool ok = false;
   char remote[24] = "";
-  mbedtls_platform_set_calloc_free(psramCalloc, psramFree);
   {
     std::string body;
     int code = Http_Get(MANIFEST_URL, body, 8000, 4096);  // the file is under 1 KB
@@ -88,7 +73,6 @@ static bool check()
       ESP_LOGW("update", "HTTP %d", code);
     }
   }  // the TLS session is freed inside Http_Get
-  mbedtls_platform_set_calloc_free(internalCalloc, psramFree);
   heap_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   ESP_LOGI("update", "free heap %u -> %u B, remote %s", (unsigned)heap_before, (unsigned)heap_after, ok ? remote : "(none)");
   if (!ok) return false;
