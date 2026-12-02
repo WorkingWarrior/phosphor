@@ -401,3 +401,99 @@ tools/, design/, assets/, docs/, media/   (bez zmian)
 - **Szybkie poprawki:** kroki 1–14.
 - **Właściwy refaktor:** 15–21.
 - **Ostrożnie:** 22–26 oraz R-02 (dotyka startu radia) i Q-01 (format zapisu, więc sprawdzić odczyt starego pliku).
+
+---
+
+## 8. Weryfikacja ustaleń i realizacja (gałąź `cleanup/post-idf-audit`, 2026-12-02)
+
+Każde ustalenie zostało przed naprawą sprawdzone niezależnie (ścieżka w kodzie, źródła IDF 6.1, gdzie się dało: test
+hosta). Nic z poniższego nie było testowane na płytce, chyba że napisano inaczej. Lista testów sprzętowych: koniec sekcji.
+
+### Status
+
+| ID | Weryfikacja | Status | Commit |
+|---|---|---|---|
+| R-01 | potwierdzone | naprawione: alokator mbedTLS nie jest już na stałe przestawiany na wewnętrzny RAM | `20aa206` |
+| Q-01 | potwierdzone | naprawione: zapis atomowy, bez `remove` przed `rename` | `ee0d72e` |
+| R-03 | potwierdzone | naprawione: termin 15 s na cały formularz, `body[512]`, 400 dla pól za długich i hasła > 64 | `681b7d6` |
+| R-04 | potwierdzone; **P3** zamiast P2 (40 s timeout nadal łapie zawieszenie zadań) | naprawione: maska idle CPU0/CPU1 z `sdkconfig` zachowana | `eaeef8e` |
+| R-02 | wyścig potwierdzony w kodzie (assert lwIP `tcpip.c:454`, jeśli okno trafi); częstość **niepotwierdzona** | naprawione: `Radio_Select()` zamiast Play+Stop | `1cebd4b` |
+| Q-04 | potwierdzone (`putField` w `Wifi.cpp` obsługuje 64 B bez NUL) | naprawione | `e246a74` |
+| Q-02 | potwierdzone z korektą: `state.inverted` był żywy (czytany z NVS) | naprawione: odpytywanie w `tick()`, łańcuch KEY i odwracanie usunięte; `/status` zawsze `"inverted":false` | `f2a8dc8` |
+| Q-03 | potwierdzone z korektą: `audio_init` to zadanie przejściowe; przed startem radia głośność w `/status` to 70 | naprawione: `Audio.cpp/.h` usunięte, `/status` i `/beep` korzystają z głośnika płytki | `e831588` |
+| B-07 | potwierdzone (24 ostrzeżenia z `Px.h`, 5 innych miejsc, reszta `format-truncation`) | naprawione w kodzie; usunięte `-Wno-error=format-truncation`; 40 → 0 ostrzeżeń | `68a14b9` |
+| Q-11, Q-13 | potwierdzone | naprawione (martwe symbole, nieaktualne komentarze, wskazówka attestation w CI) | `6edddf1` |
+| A-01 | potwierdzone | naprawione: jedna `MODE_NAMES` + `static_assert` (test negatywny: build pada). `AquariumNight` zostaje: usunięcie zmieniłoby `POST /page` z 200 na 400 | `5b73f05` |
+| A-02 | potwierdzone | naprawione: `Board::statusExtra()`, rdzeń nie include'uje `Motion.h` | `30a954e` |
+| B-02, B-03 | potwierdzone | naprawione: usunięte `driver`, `spi_flash`, `vfs` z `PRIV_REQUIRES`; `CONFIGURE_DEPENDS` (osłonięte przed trybem skryptu IDF) | `5dae05c` |
+| B-08 | — (decyzja użytkownika) | naprawione: jedna linia w vendorowanym sterowniku, flaga usunięta; kod obiektowy identyczny (objdump) | `f7bdc1e` |
+| B-04, B-05 | potwierdzone | naprawione: `runner_fair_test` i `tools/check_layout.py` (7 kontroli zgodności z `partitions.csv`) w CI. B-05: kontrola zamiast jednego źródła | `2fcf501`, `33a9df5` |
+| Q-06, Q-07 | potwierdzone | naprawione: `ttl` w zakresie 0..30 dni (README), `icy-metaint` ≤ 0 lub nieliczbowe → brak metadanych (górny limit 65536 z `1042570` cofnięty po przeglądzie) | `1042570`, `7bae799`, `b557fa9` |
+| R-07 | potwierdzone; P3 | naprawione: mutex jako statyczna zmienna lokalna (gwarancje `cxx_guards`) | `7783dda` |
+| R-05, R-09 | potwierdzone | naprawione: kontrole NULL w Snowglobe, Radio, RadioStream, I2C (`ESP_ERR_NO_MEM`) | `3d708fd` |
+| Q-05 | potwierdzone | naprawione: `ESP_ERROR_CHECK_WITHOUT_ABORT` (błąd w logu, zachowanie bez zmian) | `35c565a` |
+| Q-09 | potwierdzone z korektą: **4** kopie, nie 3 | naprawione: `core/Weekday.h` + test hosta (36 525 dni vs `mktime`) | `223b4ad` |
+| Q-08 | potwierdzone | naprawione: Portal używa `http::urlDecode` (równoważność: fuzz 200 tys. ciągów) | `e0e761c` |
+| Q-12 | potwierdzone | naprawione | `a26c13a` |
+| B-06 | potwierdzone | naprawione: `esp_clk_tree_src_get_freq_hz` zamiast `soc/rtc.h` | `af62714` |
+| B-01 | **korekta**: CI działa na forku (run 46939414106: build ✓, `pages` ✗, bo Pages nie jest włączone na forku). Fork nie ma tagów, więc wersja w CI to `bc66d3a`. Akcje na Node 20 są przestarzałe | otwarte: decyzja właściciela (włączyć Pages lub ograniczyć job; wypchnąć tagi) | — |
+| R-06 | wymaga pomiaru na płytce | otwarte | — |
+| R-08 | potwierdzone | celowo bez zmian: zmniejszenie stosu `esp_timer` wymaga testu mDNS i Wi-Fi na płytce | — |
+| Q-10 | potwierdzone | celowo pominięte: masowa zmiana ~190 miejsc w 25 plikach, sprzeczna z zakazem masowych zmian bez związku z naprawą | — |
+
+### Nowe ustalenia (nienaprawione)
+
+- `Settings::begin()` nie odzyskuje pliku tymczasowego (`TMP_PATH`), jeśli zasilanie zniknęło między zapisem a `rename`.
+  Po Q-01 stary plik zostaje nietknięty, więc ustawienia nie giną, ale tracona jest tylko ostatnia zmiana.
+- Migracja v1.1 ustawia flagę „wykonano” przed odczytem starych danych: przerwanie w tym oknie pomija migrację na zawsze.
+- Przy błędzie `fclose` w zapisie ustawień deskryptor nie jest zwalniany.
+- Radio ustawia `ready=true` także wtedy, gdy init I2S lub kodeka się nie powiódł.
+- `UPDATE_TEST_VERSION`: celowy, udokumentowany punkt testowy; bez zmian.
+
+### Metryki przed i po (czysty build, ten sam `sdkconfig`)
+
+| | `bc66d3a` | po porządkach |
+|---|---|---|
+| `phosphor.bin` | 1 780 640 B | 1 779 072 B (−1 568) |
+| Flash `.text` | 1 155 044 | 1 152 940 |
+| Flash `.rodata` | 499 552 | 500 008 |
+| DIRAM użyte | 207 341 / 341 760 | 205 479 (−1 862) |
+| `.bss` | 98 200 | 96 256 (−1 944) |
+| IRAM | 16 384 / 16 384 (pełny) | 16 384 / 16 384 (bez zmian, nadal pełny) |
+| Ostrzeżenia kompilatora | 40 (16 unikalnych) | 0 |
+| Zadania | `audio_init` (przejściowe) | usunięte; pozostałe stosy bez zmian |
+| Zależności | — | bez nowych; `esp_ringbuf`, `driver`, `spi_flash`, `vfs` usunięte z `PRIV_REQUIRES` |
+
+Szczegóły: `audit/baseline/` i `audit/after/` (rozmiary z `HEAD`; ostrzeżenia z czystego builda).
+
+### Niezależny przegląd i CI
+
+Przegląd wszystkich commitów (`git diff bc66d3a..HEAD`, osobny agent, tylko odczyt):
+- **błąd:** `check_layout.py` czytał nieśledzony `firmware/sdkconfig`, więc w CI padał (potwierdził to też pierwszy przebieg CI).
+  Naprawione: offset z `sdkconfig.defaults`;
+- **ryzyko:** górny limit `icy-metaint` bez uzasadnienia. Naprawione w `b557fa9`;
+- **drobne, bez zmian:**
+  - opis w `681b7d6` jest nieścisły: stary kod zapisywał hasło **obcięte**, nie puste (IDF 6.1 `httpd_parse.c`); poprawka jest właściwa.
+    Klient spoza przeglądarki z nazwą dłuższą niż ~33 znaki po zakodowaniu dostaje teraz 400 zamiast obciętej nazwy;
+  - gdy `RadioStream_Begin` zawiedzie, `inbuf` i `url_mx` nie są zwalniane (jednorazowo, radio i tak zostaje wyłączone);
+  - błąd `esp_clk_tree_src_get_freq_hz` nie jest logowany (Info pokazałoby 0 MHz);
+  - kopia `weekday()` w RTC dla miesiąca 13 zwraca teraz 0 zamiast wyliczonej wartości.
+- pozostałe commity: bez uwag.
+
+CI (workflow_dispatch na `cleanup/post-idf-audit`): run 46977332176 na `7bae799` padł na `check_layout.py` (patrz wyżej); run 46977552172 na `33a9df5` zielony: testy hosta i build w `espressif/idf:v6.1`, 0 ostrzeżeń. Ostrzeżenie GitHuba: akcje na Node 20 są przestarzałe. Job `pages` uruchamia się tylko przy push na `main`,
+`release` tylko dla tagów, więc na gałęzi oba są pominięte.
+
+### Testy na płytce (niewykonane)
+
+1. Portal: formularz wysyłany powoli (`nc`, bajt co kilka sekund) zostaje przerwany po ~15 s; normalny zapis działa.
+2. Improv: 64-znakowy klucz hex PSK zostaje przyjęty i sieć się łączy.
+3. Dotyk: tap, swipe, długie przytrzymanie; BOOT i PWR (krótko i długo); wybudzanie z uśpienia.
+4. `/beep` i `/status` (`volume`, `speaker`, `"inverted":false`, pola knock).
+5. Radio: start z zapisaną stacją bez odtwarzania; wybór stacji; restart w pętli bez asserta lwIP.
+6. TWDT: `esp_task_wdt_status(xTaskGetIdleTaskHandleForCore(0))` zwraca `ESP_OK`.
+7. Strona Info pokazuje 240 MHz.
+8. Snowglobe i pozostałe strony rysują się poprawnie.
+9. Ekran po zmianie w `axs15231b` (kolory, orientacja).
+10. OTA z tokenem i potwierdzenie obrazu po restarcie.
+11. Zapis ustawień i odczyt pliku zapisanego przez starą wersję.
+12. Pomiar stosu `radio_net` na stacji HTTPS (R-06).

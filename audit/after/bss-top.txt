@@ -1,0 +1,25 @@
+3fcaac18 00000340 b buildPoses()::g
+3fcb0774 00000348 b drops
+3fcaaf5c 00000380 b poses
+3fcab5e4 000003c0 b (anonymous namespace)::flames
+3fcb2ba8 00000400 b foam
+3fcb65ac 000004a0 b dns_table
+3fcb9c64 000004ac B gWpaSm
+3fcb34ac 00000500 b sI
+3fcac39c 00000550 b rain
+3fcb7864 000005a0 B s_wifi_nvs
+3fcb5846 000005b4 b packet$6
+3fca65c4 000005e8 b grid
+3fcb1cdd 00000627 b pship
+3fca360c 00000764 b s_coredump_stack
+3fca7784 00000780 b outblk
+3fca6fe8 00000780 b radioTask(void*)::beep_buf
+3fcb4b04 00000834 b cat()::mask
+3fcab9a4 00000898 b (anonymous namespace)::fl
+3fcb39ac 00000a00 b sy
+3fcad900 00000d48 b gfl
+3fcac964 00000df0 b settings::cur
+3fcb7f50 00000f88 B g_cnxMgr
+3fca42c2 00001a90 b sky
+3fca7f04 00002000 b pcm
+3fcae690 000020d0 b flakes

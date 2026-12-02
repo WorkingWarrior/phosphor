@@ -1,0 +1,9 @@
+warnings: 0 total, 0 unique
+1779072 phosphor.bin
+total_size 1778951
+Flash Code: used 1152940 / total 0 (free 0)  .text=1152940
+Flash Data: used 500280 / total 0 (free 0)  .rodata=500008 .appdesc=256 .tdata=16
+DIRAM: used 205479 / total 341760 (free 136281)  .bss=96256 .text=83447 .data=25776
+IRAM: used 16384 / total 16384 (free 0)  .text=15356 .vectors=1028
+RTC FAST: used 112 / total 8192 (free 8080)  .text=84 .rtc_reserved=24 .force_fast=4
+RTC SLOW: used 36 / total 8192 (free 8156)  .force_slow=36
