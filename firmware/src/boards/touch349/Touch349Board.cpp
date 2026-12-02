@@ -9,13 +9,16 @@
 #include "gadget/Radio.h"
 #include "gadget/Motion.h"
 #include <Preferences.h>
+#include <HWCDC.h>
 #include <driver/gpio.h>
+#include <esp_sleep.h>
 #include <driver/ledc.h>
 #include <driver/spi_master.h>
 #include <esp_lcd_io_spi.h>
 #include <esp_lcd_panel_io.h>
 #include "ExternLib/axs15231b/esp_lcd_axs15231b.h"
 #include "../../core/net.h"
+#include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
 #include "../../hw/i2c_equipment.h"
 
@@ -68,6 +71,10 @@
 // The main loop sleeps at most this long with nothing to poll (it also serves the web server, so requests wait up to
 // this much longer).
 #define LOOP_IDLE_MS 50
+// Night sleep (V2, on battery): after this long without a touch or a button the screen goes dark, Wi-Fi goes off and
+// the chip sleeps in steps of NIGHT_STEP_S, checking between them whether the night, or the sleep, is over.
+#define NIGHT_QUIET_MS 60000
+#define NIGHT_STEP_S 30
 
 #define BUTTON_DEBOUNCE_MS 30
 #define POWER_OFF_HOLD_MS 3000
@@ -664,13 +671,87 @@ bool Touch349Board::touchWanted()
   bool fresh = n != edges_seen_;
   edges_seen_ = n;
   if (digitalRead(V2_EXIO_INT_PIN) == LOW && expander_) {
-    uint8_t in;
-    if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
-    i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1);
-    if (expander_mx_) xSemaphoreGive(expander_mx_);
+    clearExpanderIrq();
     return true;
   }
   return fresh;
+}
+
+// Reading the input port releases the expander's interrupt line.
+void Touch349Board::clearExpanderIrq()
+{
+  uint8_t in;
+  if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
+  i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1);
+  if (expander_mx_) xSemaphoreGive(expander_mx_);
+}
+
+// Night sleep, V2 only (the wake-up needs the touch interrupt on GPIO8). Not on USB: neither a host on the USB port
+// nor "charging" (inferred from the battery voltage, see adc_bsp.cpp, so a charger is noticed only after a while).
+// Light sleep with the radio off: a touch (through the expander), PWR or BOOT pulls their line low and wakes the chip;
+// every NIGHT_STEP_S it checks whether it may go on sleeping (the night is over, the alarm is near). Then the screen
+// comes back and Wi-Fi reconnects. A touch that woke it is swallowed like one on the dark screen.
+void Touch349Board::sleepIfDue()
+{
+  if (!touch_irq_ || !expander_) return;
+  if (millis() - last_input_ms_ < NIGHT_QUIET_MS || touching_ || pwr_down_ms_ || boot_down_ms_) return;
+  if (state.charging || HWCDC::isPlugged() || !Gadget_MaySleep(now())) return;
+
+  Serial.println("sleep: night, on battery");
+  Serial.flush();
+  setDisplayOn(false);
+  Motion_Sleep(true);
+  Net_Sleep(true);
+  const gpio_num_t pins[] = { (gpio_num_t)V2_EXIO_INT_PIN, (gpio_num_t)BOOT_PIN, (gpio_num_t)PWR_PIN };
+  for (gpio_num_t p : pins) {
+    gpio_intr_disable(p);
+    gpio_wakeup_enable(p, GPIO_INTR_LOW_LEVEL);
+  }
+  esp_sleep_enable_gpio_wakeup();
+  esp_sleep_enable_timer_wakeup((uint64_t)NIGHT_STEP_S * 1000000ULL);
+
+  bool by_hand = false;
+  for (;;) {
+    clearExpanderIrq();  // a latched input would wake the chip at once
+    if (digitalRead(BOOT_PIN) == LOW || digitalRead(PWR_PIN) == LOW) {
+      by_hand = true;
+      break;
+    }
+    esp_light_sleep_start();
+    Watchdog_Feed();
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
+      int x, y;
+      if (digitalRead(BOOT_PIN) == LOW || digitalRead(PWR_PIN) == LOW || readTouch(x, y)) {
+        by_hand = true;
+        break;
+      }
+      continue;  // another expander input (the RTC): sleep on
+    }
+    rtc_valid_ = false;
+    if (!Gadget_MaySleep(now())) break;
+  }
+
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  for (gpio_num_t p : pins) gpio_wakeup_disable(p);
+  gpio_set_intr_type((gpio_num_t)V2_EXIO_INT_PIN, GPIO_INTR_NEGEDGE);
+  gpio_set_intr_type((gpio_num_t)BOOT_PIN, GPIO_INTR_ANYEDGE);
+  gpio_set_intr_type((gpio_num_t)PWR_PIN, GPIO_INTR_ANYEDGE);
+  for (gpio_num_t p : pins) gpio_intr_enable(p);
+  Net_Sleep(false);
+  Motion_Sleep(false);
+  rtc_valid_ = false;
+  last_input_ms_ = millis();
+  if (by_hand) {  // the touch or press that woke it does nothing else
+    touching_ = true;
+    touch_x0_ = touch_x_ = -1000;
+    pwr_armed_ = digitalRead(PWR_PIN) == HIGH;
+    if (digitalRead(BOOT_PIN) == LOW) {
+      boot_down_ms_ = millis();
+      boot_held_ = true;
+    }
+  }
+  setDisplayOn(true);
+  Serial.printf("sleep: awake (%s)\n", by_hand ? "hand" : "night over or alarm near");
 }
 
 // True while a finger is on the glass.
@@ -736,6 +817,7 @@ void Touch349Board::trackGesture(bool down, int x, int y, uint32_t now_ms)
 void Touch349Board::checkButtons(uint32_t now_ms)
 {
   bool pwr = digitalRead(PWR_PIN) == LOW;
+  if (pwr || digitalRead(BOOT_PIN) == LOW) last_input_ms_ = now_ms;
   if (!pwr_armed_) {
     pwr_armed_ = !pwr;
   } else if (pwr) {
@@ -796,6 +878,7 @@ bool Touch349Board::keyDown()
     last_poll_ms_ = now_ms;
     int x = 0, y = 0;
     bool down = touchWanted() && readTouch(x, y);
+    if (down) last_input_ms_ = now_ms;
     if (!display_on_) {
       if (down && !touching_) {
         setDisplayOn(true);  // a touch wakes the dark screen, and does nothing else

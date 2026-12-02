@@ -31,6 +31,9 @@ bool Gadget_PageShown(int i);
 void Gadget_PageSetShown(int i, bool shown);  // saved in the settings file ("hide=")
 // A back button was pressed; true if the gadget used it (stopping a ringing alarm), then the board ignores it.
 bool Gadget_ButtonPressed();
+// Night sleep is allowed now: inside the night window, nothing ringing, counting down or playing, and the alarm not due
+// within NIGHT_ALARM_LEAD_MIN (Wi-Fi needs the time to come back for the radio).
+bool Gadget_MaySleep(const DateTime &now);
 // HTTP /cmd: radio (station index | next | stop | toggle), vol (0..100), alarm (HH:MM | on | off), timer (start |
 // reset | +N / -N minutes | seconds), sky (preview a Sky index, "n" suffix = night, -1 = the real one). Answers with
 // the gadget state as JSON; empty for an unknown command.

@@ -9,4 +9,5 @@
 void Study_Draw(const char *corner_text);  // advances one frame (call every ~50 ms) and draws
 void Study_Tap();
 void Study_Reset();
+bool Study_Running();  // the pomodoro counts down (focus or break)
 void Study_Tick();  // keeps the pomodoro running on other pages

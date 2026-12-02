@@ -1527,6 +1527,18 @@ void Gadget_PageSetShown(int i, bool shown)
   state.dirty = true;
 }
 
+#define NIGHT_ALARM_LEAD_MIN 2
+
+bool Gadget_MaySleep(const DateTime &now)
+{
+  int a, b, m = now.hour * 60 + now.minute;
+  if (!settings::nightWindow(settings::nightMode(), a, b)) return false;
+  if (!(a < b ? m >= a && m < b : m >= a || m < b)) return false;
+  if (ringing || phase == Phase::Running || phase == Phase::Done || Radio_On() || Study_Running()) return false;
+  if (alarm_on && (alarm_h * 60 + alarm_m - m + 1440) % 1440 <= NIGHT_ALARM_LEAD_MIN) return false;
+  return true;
+}
+
 bool Gadget_ButtonPressed()
 {
   if (phase == Phase::Done) {

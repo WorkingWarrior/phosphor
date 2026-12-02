@@ -12,6 +12,8 @@ bool Motion_Ok();
 // Motion_ExpanderEdge from its GPIO8 interrupt.
 bool Motion_UseWakeInterrupt();
 void Motion_ExpanderEdge();
+// Accelerometer off (and with it the any-motion interrupt) for a night sleep, and back on.
+void Motion_Sleep(bool asleep);
 void Motion_Update();
 // Smoothed gravity (where things fall) in screen axes (x right, y down, z out of the glass), in g.
 void Motion_Gravity(float &x, float &y, float &z);

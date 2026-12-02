@@ -566,6 +566,18 @@ void Net_Loop()
   }
 }
 
+void Net_Sleep(bool asleep)
+{
+  if (asleep) {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin();
+    last_retry_ms = millis();
+  }
+}
+
 bool Net_Connected()
 {
   return WiFi.status() == WL_CONNECTED;

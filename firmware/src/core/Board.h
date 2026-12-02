@@ -78,6 +78,8 @@ class Board {
   // How long the main loop may sleep before the board needs it again (polling buttons or touch). An interrupt can
   // wake it sooner with Board_WakeLoopFromIsr().
   virtual uint32_t idleMs() { return 5; }
+  // Sleeps here (radio off) while the board decides it may, e.g. at night on battery; returns once awake again.
+  virtual void sleepIfDue() {}
   // POST /cmd name=..&arg=..: board-specific commands; empty reply = unknown.
   virtual String command(const String &name, const String &arg) { return String(); }
   // GET /settings page, GET/POST /api/settings in the board's text format; nullptr / empty = no settings page.

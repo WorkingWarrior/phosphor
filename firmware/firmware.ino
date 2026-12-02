@@ -223,6 +223,7 @@ void setup()
 void loop()
 {
   Watchdog_Feed();
+  board().sleepIfDue();
   Net_Loop();
   handleKey();
 

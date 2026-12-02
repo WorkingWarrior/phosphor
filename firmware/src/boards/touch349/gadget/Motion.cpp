@@ -215,6 +215,11 @@ bool Motion_UseWakeInterrupt()
   return done;
 }
 
+void Motion_Sleep(bool asleep)
+{
+  if (ok) writeReg(REG_CTRL7, asleep ? 0x00 : wake_irq ? 0x21 : 0x01);
+}
+
 // From the GPIO8 interrupt: something on the expander changed, maybe the motion engine.
 void IRAM_ATTR Motion_ExpanderEdge()
 {
