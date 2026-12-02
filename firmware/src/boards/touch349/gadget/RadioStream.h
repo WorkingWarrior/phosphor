@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "RadioDec.h"
 
-void RadioStream_Begin(void (*on_title)(const char *));
+bool RadioStream_Begin(void (*on_title)(const char *));  // false: no memory for the ring
 // Starts (or switches to) a stream; nullptr or "" stops it. Returns the new generation number.
 uint32_t RadioStream_Open(const char *url);
 // The generation whose bytes are in the buffer now, and its codec; until it equals the one Open returned, the

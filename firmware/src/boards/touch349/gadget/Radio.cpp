@@ -668,7 +668,10 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
     ESP_LOGE("radio", "I2S init failed");
   }
   inbuf = (uint8_t *)heap_caps_malloc(IN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  RadioStream_Begin(onTitle);
+  if (!inbuf || !RadioStream_Begin(onTitle)) {
+    ESP_LOGE("radio", "no memory for the stream buffers, radio off");
+    return;
+  }
   xTaskCreatePinnedToCore(radioTask, "radio", RADIO_STACK, nullptr, 3, &task, 0);
   ready = true;
   ESP_LOGI("radio", "ready");

@@ -138,6 +138,14 @@ static void run(const char *url, uint32_t gen)
 
   uint8_t *rbuf = (uint8_t *)heap_caps_malloc(READ_CHUNK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   char *meta = (char *)heap_caps_malloc(16 * 255 + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!rbuf || !meta) {
+    ESP_LOGE(TAG, "no memory for the read buffers");
+    heap_caps_free(rbuf);
+    heap_caps_free(meta);
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+    return;
+  }
   RadioCodec codec = hdr_codec;
   int to_meta = meta_int;  // audio bytes before the next metadata block
   int meta_len = -1, meta_got = 0;
@@ -211,13 +219,15 @@ static void netTask(void *)
   }
 }
 
-void RadioStream_Begin(void (*on_title)(const char *))
+bool RadioStream_Begin(void (*on_title)(const char *))
 {
   title_cb = on_title;
   url_mx = xSemaphoreCreateMutex();
   uint8_t *store = (uint8_t *)heap_caps_malloc(RING_BYTES + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!store) return false;
   ring = xStreamBufferCreateStatic(RING_BYTES, 1, store, &ring_struct);
   xTaskCreatePinnedToCore(netTask, "radio_net", 6144, nullptr, 4, &task, 0);
+  return true;
 }
 
 uint32_t RadioStream_Open(const char *url)

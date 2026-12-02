@@ -102,10 +102,17 @@ static void paintLight(bool on)
     }
 }
 
-static void build()
+// False without the memory for it: nothing is drawn then, and the next frame tries again.
+static bool build()
 {
   scene = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   solid = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!scene || !solid) {
+    heap_caps_free(scene);
+    heap_caps_free(solid);
+    scene = solid = nullptr;
+    return false;
+  }
   memset(solid, 0, W * H);
   t_scene = scene;
   t_solid = solid;
@@ -152,6 +159,7 @@ static void build()
     if (x % 5 == 0) put(x, g - 5, N6, true), put(x, g - 4, D2, true), put(x, g - 3, D2, true), put(x, g - 2, D2, true);
     put(x, g - 3, D3, true);
   }
+  return true;
 }
 
 void Snowglobe_Stir(float strength)
@@ -565,10 +573,16 @@ static bool inDome(int x, int y)
   return dx * dx + dy * dy < (GR - 1) * (GR - 1) && y < GBASE;
 }
 
-static void buildGlobe()
+static bool buildGlobe()
 {
   gscene = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   gsolid = (uint8_t *)heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!gscene || !gsolid) {
+    heap_caps_free(gscene);
+    heap_caps_free(gsolid);
+    gscene = gsolid = nullptr;
+    return false;
+  }
   t_scene = gscene;
   t_solid = gsolid;
   memset(gscene, NIGHT, W * H);
@@ -629,6 +643,7 @@ static void buildGlobe()
   for (int y = TABLE; y < H; y++)
     for (int x = 0; x < W; x++)
       put(x, y, y == TABLE ? D3 : (y == H - 1 || hash32(x / 3 * 17 + y * 101) % 9 == 0) ? D1 : D2, true);
+  return true;
 }
 
 static bool gblocked(int x, int y) { return (unsigned)x >= (unsigned)W || (unsigned)y >= (unsigned)H || gsolid[y * W + x]; }
@@ -753,7 +768,7 @@ static void holidayGlobe()
 
 static void drawGlobe(const char *corner_text)
 {
-  if (!gscene) buildGlobe();
+  if (!gscene && !buildGlobe()) return;
   if (!globe_ready) globeInit();
   if (shake_pending) {
     shake_pending = false;
@@ -805,7 +820,7 @@ void Snowglobe_Draw(const char *corner_text)
   }
   snow_retro = false;
   deer_ground = -1;
-  if (!scene) build();
+  if (!scene && !build()) return;
   t_scene = scene;
   t_solid = solid;
   frame_no++;
