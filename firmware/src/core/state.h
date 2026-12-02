@@ -20,7 +20,6 @@ struct DeviceState {
   int64_t mode_until_ms = 0;     // 0 = message/image stays until KEY
   uint8_t *image = nullptr;       // pushed image, board().frameBytes() in PSRAM
   bool dirty = true;              // full redraw requested
-  bool inverted = false;          // light-on-dark theme (KEY double tap), kept in NVS
   float temp_c = NAN;
   float humi = NAN;
   float batt_v = 0;

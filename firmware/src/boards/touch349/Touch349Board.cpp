@@ -893,8 +893,15 @@ void Touch349Board::checkButtons(int64_t now_ms)
   }
 }
 
-// A tap on the glass is reported as a short key press; with the screen off the glass does nothing.
-bool Touch349Board::keyDown()
+// Before the pages tick, so a gesture's page change or redraw is drawn on the same loop round.
+void Touch349Board::tick(const DateTime &now)
+{
+  pollInput();
+  Gadget_Tick(now);
+}
+
+// The buttons every loop round, the glass every TOUCH_POLL_MS; with the screen off a touch only wakes it.
+void Touch349Board::pollInput()
 {
   int64_t now_ms = (esp_timer_get_time() / 1000);
   checkButtons(now_ms);
@@ -920,7 +927,6 @@ bool Touch349Board::keyDown()
       trackGesture(down, x, y, now_ms);
     }
   }
-  return false;  // the gadget handles touches itself
 }
 
 #endif  // BOARD_TOUCH349

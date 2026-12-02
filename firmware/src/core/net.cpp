@@ -184,7 +184,7 @@ static void sendStatus(http::Req &r)
            isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
            (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
-           Audio_Ready() ? "true" : "false", Audio_Volume(), state.inverted ? "true" : "false", board().displayOn(), board().brightness(), board().dimLevel(),
+           Audio_Ready() ? "true" : "false", Audio_Volume(), "false", board().displayOn(), board().brightness(), board().dimLevel(),
            Watchdog_ResetReason(), board().boardRevision(), knock);
   r.send(200, "application/json", json);
 }

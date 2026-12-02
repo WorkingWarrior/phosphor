@@ -19,7 +19,6 @@
 #include "../src/core/Audio.h"
 #include "../src/core/Watchdog.h"
 #include "../src/core/HttpServer.h"
-#include "../src/core/Prefs.h"
 #include "../src/core/Improv.h"
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
@@ -36,9 +35,6 @@ Board &board()
 }
 
 #define SENSOR_INTERVAL_MS 5000
-#define LONG_PRESS_MS 5000
-#define VOLUME_HOLD_MS 1000
-#define DOUBLE_TAP_MS 400
 
 // Seconds between compile and the sketch running on the board (USB upload).
 #define UPLOAD_DELAY_S 25
@@ -62,8 +58,6 @@ void Board_WakeLoop()
 {
   if (loop_task) xTaskNotifyGive(loop_task);
 }
-
-static const int VOLUME_STEPS[] = { 25, 45, 65, 85, 100 };
 
 static const char *BUILD_MONTHS[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
@@ -119,96 +113,6 @@ static void readSensors()
   state.charging = s.charging;
 }
 
-static void onShortPress()
-{
-  state.mode = state.mode == Mode::Clock ? Mode::Info : state.home;
-  state.mode_until_ms = 0;
-  state.dirty = true;
-}
-
-// A short message page that goes back by itself, for button feedback.
-static void showBrief(const char *title, const std::string &text)
-{
-  state.message_title = title;
-  state.message = text;
-  state.mode = Mode::Message;
-  state.mode_until_ms = (esp_timer_get_time() / 1000) + 1500;
-  state.dirty = true;
-}
-
-// Next volume step, wrapping round to the quietest; a beep at the new level so it can be heard.
-static void stepVolume()
-{
-  int next = VOLUME_STEPS[0];
-  for (int v : VOLUME_STEPS) {
-    if (v > Audio_Volume()) {
-      next = v;
-      break;
-    }
-  }
-  Audio_SetVolume(next, true);
-  Audio_Beep(880, 150);
-  showBrief("Volume", "%" + std::to_string(next));
-}
-
-static void applyTheme(bool inverted)
-{
-  state.inverted = inverted;
-  board().setInverted(inverted);
-}
-
-static void toggleTheme()
-{
-  applyTheme(!state.inverted);
-  Prefs prefs;
-  prefs.begin("rlcd", false);
-  prefs.putBool("inverted", state.inverted);
-  prefs.end();
-}
-
-// KEY gestures are told apart on release: a tap waits DOUBLE_TAP_MS for a second one (only on boards with a theme
-// to switch, so elsewhere a tap acts at once).
-static void handleKey()
-{
-  static int64_t down_ms = 0, tap_ms = 0;
-  static bool long_done = false;
-  bool down = board().keyDown();
-  int64_t now = (esp_timer_get_time() / 1000);
-  if (down && !down_ms) {
-    down_ms = now;
-    long_done = false;
-  }
-  if (down && !long_done && now - down_ms > LONG_PRESS_MS) {
-    long_done = true;
-    board().showNotice("Resetting Wi-Fi", "Setup network will open");
-    vTaskDelay(pdMS_TO_TICKS(1500));
-    Net_ResetWifi();
-  }
-  if (!down && down_ms) {
-    int64_t held = now - down_ms;
-    down_ms = 0;
-    if (long_done || held <= 30) {
-      // Wi-Fi reset already handled, or contact bounce
-    } else if (held >= VOLUME_HOLD_MS) {
-      tap_ms = 0;
-      if (Audio_Ready()) {
-        stepVolume();
-      }
-    } else if (tap_ms) {
-      tap_ms = 0;
-      toggleTheme();
-    } else if (board().canInvert()) {
-      tap_ms = now;
-    } else {
-      onShortPress();
-    }
-  }
-  if (tap_ms && !down && now - tap_ms >= DOUBLE_TAP_MS) {
-    tap_ms = 0;
-    onShortPress();
-  }
-}
-
 static void audioInitTask(void *)
 {
   ESP_LOGI("audio", "starting");
@@ -225,10 +129,6 @@ static void setup()
   loop_task = xTaskGetCurrentTaskHandle();
 
   board().begin();
-  Prefs prefs;
-  prefs.begin("rlcd", true);
-  applyTheme(prefs.getBool("inverted", false));
-  prefs.end();
   syncClockFromBuild();
   readSensors();
 
@@ -246,7 +146,6 @@ static void loop()
   Watchdog_Feed();
   board().sleepIfDue();
   Net_Loop();
-  handleKey();
 
   if (state.mode_until_ms && (esp_timer_get_time() / 1000) - state.mode_until_ms > 0) {
     state.mode = state.home;

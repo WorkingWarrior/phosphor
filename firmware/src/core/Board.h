@@ -41,9 +41,6 @@ class Board {
   virtual void render(const DateTime &now) = 0;
   // Copies what the panel shows now into out (frameFormat(), frameBytes() long), for GET /screen on local pages.
   virtual bool snapshot(uint8_t *out) { return false; }
-  // Light-on-dark theme for every page. Boards that cannot invert ignore it (KEY double tap is then off).
-  virtual bool canInvert() const { return false; }
-  virtual void setInverted(bool on) {}
   virtual void showSetup(const char *ap_name) = 0;
   virtual void showNotice(const char *title, const char *line) = 0;
 
@@ -72,7 +69,7 @@ class Board {
   virtual int displayOn() const { return -1; }
 
   // A board that runs its own pages with touch navigation (the 3.49 bar as a desk gadget): home is the clock, the
-  // board turns touches into page changes itself (keyDown() stays false), tick() runs every loop, and animated pages
+  // board reads its touch and buttons and turns them into page changes in tick(), which runs every loop, and animated pages
   // ask for a redraw every frameIntervalMs().
   virtual bool ownsPages() const { return false; }
   virtual void tick(const DateTime &now) {}
@@ -94,7 +91,6 @@ class Board {
   virtual DateTime now() = 0;
   virtual void setTime(const DateTime &t) = 0;
   virtual Sensors readSensors() = 0;
-  virtual bool keyDown() = 0;
 };
 
 // The board this firmware is built for (defined in main/main.cpp).

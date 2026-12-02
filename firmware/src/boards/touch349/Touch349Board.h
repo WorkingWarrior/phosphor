@@ -65,7 +65,6 @@ class Touch349Board : public Board {
   int ownSpeakerVolume() const override;
   void setOwnSpeakerVolume(int pct) override;
   void ownSpeakerBeep(int hz, int ms) override;
-  bool keyDown() override;
   void setBrightness(int pct, bool show_level = true) override;
   int brightness() const override { return brightness_pct_; }
   void setDim(int pct) override;
@@ -74,7 +73,7 @@ class Touch349Board : public Board {
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out) override;
   bool ownsPages() const override { return true; }
-  void tick(const DateTime &now) override { Gadget_Tick(now); }
+  void tick(const DateTime &now) override;
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
   uint32_t idleMs() override;
   void sleepIfDue() override;
@@ -101,6 +100,7 @@ class Touch349Board : public Board {
   bool readTouch(int &x, int &y);
   void trackGesture(bool down, int x, int y, int64_t now_ms);
   void checkButtons(int64_t now_ms);
+  void pollInput();
   void stepBrightness();
   void powerOff();
   void setDuty(int pct);
