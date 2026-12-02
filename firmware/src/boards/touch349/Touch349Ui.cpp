@@ -10,7 +10,7 @@
 #include "../../core/Str.h"
 #include <esp_heap_caps.h>
 #include <esp_chip_info.h>
-#include <soc/rtc.h>
+#include <esp_clk_tree.h>
 #include <esp_timer.h>
 #include "Touch349Board.h"
 #include "../../core/net.h"
@@ -148,9 +148,9 @@ static void drawInfoPage(const DateTime &now)
   row(T("Firmware"), FW_VERSION);
   esp_chip_info_t chip;
   esp_chip_info(&chip);
-  rtc_cpu_freq_config_t cpu;
-  rtc_clk_cpu_freq_get_config(&cpu);
-  snprintf(text, sizeof(text), "ESP32-S3 rev %d, %lu MHz", chip.revision, (unsigned long)cpu.freq_mhz);
+  uint32_t cpu_hz = 0;
+  esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_CPU, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &cpu_hz);
+  snprintf(text, sizeof(text), "ESP32-S3 rev %d, %lu MHz", chip.revision, (unsigned long)(cpu_hz / 1000000));
   row(T("Chip"), text);
   snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", now.year, now.month, now.day, now.hour, now.minute, now.second);
   row(T("Time"), text);
