@@ -9,7 +9,9 @@
 # else `git describe --tags --always` (v1.0.2, or v1.0.2-3-g1a2b3c4 between releases), else "dev".
 #
 # Needs arduino-cli with the esp32:esp32 core installed (arduino-cli core install esp32:esp32).
-# U8g2 is installed from the Library Manager; ESP32-audioI2S is vendored in libraries/.
+# U8g2 is installed from the Library Manager. The radio decodes MP3 and AAC with Espressif's esp_audio_codec, a prebuilt
+# library (Espressif licence, for Espressif chips only, not part of this repository): the first build downloads it from
+# the Espressif component registry into .cache/ and checks its SHA-256.
 # Besides the app image, build/phosphor-full.bin is written: bootloader + partitions + boot_app0 + app merged into one
 # file that is flashed at offset 0x0 (for web installers or `esptool write_flash 0x0 build/phosphor-full.bin`).
 # The flash layout is firmware/partitions.csv (it overrides the scheme in FQBN): 4.5 MB app slots and an "assets"
@@ -24,11 +26,13 @@ BUILD="build"
 FQBN="esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,CDCOnBoot=cdc"
 APP_MAX=4718592        # app0/app1 in firmware/partitions.csv (0x480000)
 ASSETS_OFFSET=0x910000 # the assets partition
-# The radio stations are MP3 and AAC; the other decoders of the vendored ESP32-audioI2S stay out of the image.
 # USE_ESP_IDF_LOG: ESP_LOGx stay ESP-IDF's own log; without it Arduino.h turns them into its log_x, cut by CORE_DEBUG_LEVEL.
 # LOG_LOCAL_LEVEL=3: our ESP_LOGI lines are compiled in (the core's sdkconfig keeps only errors); setup() lets them out.
-DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS -DUSE_ESP_IDF_LOG -DLOG_LOCAL_LEVEL=3"
+DEFINES="-DBOARD_TOUCH349 -DUSE_ESP_IDF_LOG -DLOG_LOCAL_LEVEL=3"
 U8G2_VERSION="2.36.18"
+EAC_VERSION="2.6.2"
+EAC_SHA256="6f9f06958b195bc3631cc092120ac00e21fa54594ef47c60950503f237bd809e"
+EAC_DIR=".cache/esp_audio_codec-${EAC_VERSION}"
 
 VERSION="${PHOSPHOR_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
 
@@ -40,10 +44,31 @@ command -v arduino-cli >/dev/null || { echo "arduino-cli not found: https://ardu
 
 arduino-cli lib install "U8g2@${U8G2_VERSION}"
 
+if [[ ! -f "$EAC_DIR/lib/esp32s3/libesp_audio_codec.a" ]]; then
+  ZIP=".cache/esp_audio_codec-${EAC_VERSION}.zip"
+  mkdir -p .cache
+  echo "Downloading esp_audio_codec ${EAC_VERSION} ..."
+  curl -fsSL --max-time 300 -o "$ZIP.part" \
+    "https://components-file.espressif.com/components/espressif/esp_audio_codec/${EAC_VERSION}/espressif__esp_audio_codec-v${EAC_VERSION}.zip"
+  SUM="$( (command -v sha256sum >/dev/null && sha256sum "$ZIP.part" || shasum -a 256 "$ZIP.part") | cut -d' ' -f1)"
+  if [[ "$SUM" != "$EAC_SHA256" ]]; then
+    rm -f "$ZIP.part"
+    echo "esp_audio_codec download: SHA-256 mismatch ($SUM)"
+    exit 1
+  fi
+  mv "$ZIP.part" "$ZIP"
+  rm -rf "$EAC_DIR.tmp"
+  unzip -q "$ZIP" -d "$EAC_DIR.tmp"
+  mv "$EAC_DIR.tmp" "$EAC_DIR"
+fi
+EAC="$PWD/$EAC_DIR"
+EAC_INCLUDES="-I$EAC/include -I$EAC/include/decoder -I$EAC/include/decoder/impl"
+
 arduino-cli compile --fqbn "$FQBN" \
   --libraries libraries \
-  --build-property "compiler.c.extra_flags=${DEFINES}" \
-  --build-property "compiler.cpp.extra_flags=${DEFINES} -DFW_VERSION=\"${VERSION}\"" \
+  --build-property "compiler.c.extra_flags=${DEFINES} ${EAC_INCLUDES}" \
+  --build-property "compiler.cpp.extra_flags=${DEFINES} ${EAC_INCLUDES} -DFW_VERSION=\"${VERSION}\"" \
+  --build-property "compiler.libraries.ldflags=-L$EAC/lib/esp32s3 -lesp_audio_codec" \
   --build-property "upload.maximum_size=${APP_MAX}" \
   --build-path "$BUILD" "$SKETCH"
 

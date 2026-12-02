@@ -10,8 +10,12 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include <atomic>
-#include <Audio.h>
+#include <driver/i2s_std.h>
+#include "RadioStream.h"
+#include "RadioDec.h"
 #include <math.h>
+#include <string.h>
+#include <esp_heap_caps.h>
 
 // Waveshare ESP32-S3-Touch-LCD-3.49 audio: ES8311 DAC on the main I2C bus, I2S pins as in the vendor demo.
 #define I2S_MCLK_PIN 7
@@ -28,7 +32,7 @@
 static I2cMasterBus *bus = nullptr;
 static i2c_master_dev_handle_t codec = nullptr;
 static void (*amp)(bool) = nullptr;
-static Audio *audio = nullptr;
+static i2s_chan_handle_t tx = nullptr;
 static volatile bool ready = false;
 
 static volatile bool cmd_pending = false;
@@ -373,17 +377,26 @@ void Radio_Beep(int hz, int ms, int count, int gap_ms)
   wake();
 }
 
-// Called by the audio library with every decoded block (48 kHz stereo, after volume).
-void audio_process_i2s(int16_t *outBuff, int32_t validSamples, bool *continueI2S)
-{
-  spectrumFeed(outBuff, validSamples);
-  if (beepActive()) {
-    beepMix(outBuff, validSamples, false);
-  }
-  *continueI2S = true;
-}
-
 // ---------- stream ----------
+
+#define OUT_FRAMES 480          // one I2S write: 10 ms at 48 kHz
+#define IN_BYTES (12 * 1024)    // framer window: the largest ADTS frame (8 KiB) plus the next header
+#define PREBUFFER_BYTES (12 * 1024)
+#define RADIO_STACK 6144        // esp_audio_codec used ~2.3 KiB of it in a measured run
+
+static float gain = 0.36f;
+static uint32_t my_gen = 0;
+static RadioCodec dec_codec = RadioCodec::None;
+static uint8_t *inbuf = nullptr;
+static int in_len = 0;
+static bool prebuffering = true;
+static int16_t pcm[RADIO_DEC_MAX_SAMPLES];
+static int16_t outblk[OUT_FRAMES * 2];
+static int out_n = 0;
+static float rs_pos = 0;
+static int rs_prev = 0;
+static int64_t last_out_ms = 0;
+static int64_t connect_ms = 0;
 
 static void applyVolume()
 {
@@ -396,15 +409,139 @@ static void applyVolume()
       v = 4 + (v - 4) * (int)t / (int)ramp_ms;
     }
   }
-  static int last = -1;
-  if (v != last) {
-    audio->setVolume(v);
-    last = v;
+  gain = (float)(v * v) / 10000.0f;  // square law, as the audio library had it
+}
+
+// Every block goes out here: 48 kHz stereo after volume, then the spectrum sees it and beeps are mixed in.
+static void flushOut()
+{
+  if (!out_n) return;
+  spectrumFeed(outblk, out_n);
+  if (beepActive()) {
+    beepMix(outblk, out_n, false);
+  }
+  size_t written = 0;
+  i2s_channel_write(tx, outblk, out_n * 4, &written, 1000);
+  out_n = 0;
+  last_out_ms = esp_timer_get_time() / 1000;
+}
+
+// Mono mix (one speaker), linear resampling to 48 kHz, volume.
+static void emit(const int16_t *in, int frames, int rate, int ch)
+{
+  float step = (float)rate / 48000.0f;
+  for (int j = 0; j < frames; j++) {
+    int m = ch == 1 ? in[j] : (in[ch * j] + in[ch * j + 1]) / 2;
+    while (rs_pos < 1.0f) {
+      float v = ((float)rs_prev + (float)(m - rs_prev) * rs_pos) * gain;
+      int16_t s = (int16_t)std::clamp((int)v, -32768, 32767);
+      outblk[2 * out_n] = s;
+      outblk[2 * out_n + 1] = s;
+      if (++out_n == OUT_FRAMES) flushOut();
+      rs_pos += step;
+    }
+    rs_pos -= 1.0f;
+    rs_prev = m;
+  }
+}
+
+static int mp3Len(const uint8_t *h)
+{
+  if (h[0] != 0xFF || (h[1] & 0xE0) != 0xE0) return 0;
+  int ver = (h[1] >> 3) & 3;  // 0 MPEG 2.5, 1 reserved, 2 MPEG 2, 3 MPEG 1
+  int layer = (h[1] >> 1) & 3;
+  int bri = h[2] >> 4, sri = (h[2] >> 2) & 3, pad = (h[2] >> 1) & 1;
+  if (ver == 1 || layer != 1 || bri == 0 || bri == 15 || sri == 3) return 0;  // Layer III only, no free format
+  static const uint16_t br1[] = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320 };
+  static const uint16_t br2[] = { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160 };
+  static const uint16_t srt[] = { 44100, 48000, 32000 };
+  int rate = srt[sri] >> (ver == 3 ? 0 : ver == 2 ? 1 : 2);
+  return (ver == 3 ? 144000 * br1[bri] : 72000 * br2[bri]) / rate + pad;
+}
+
+static int adtsLen(const uint8_t *h)
+{
+  if (h[0] != 0xFF || (h[1] & 0xF6) != 0xF0 || ((h[2] >> 2) & 15) > 12) return 0;
+  int len = ((h[3] & 3) << 11) | (h[4] << 3) | (h[5] >> 5);
+  return len >= 7 ? len : 0;
+}
+
+static void resetPipe()
+{
+  RadioDec_Close();
+  dec_codec = RadioCodec::None;
+  in_len = 0;
+  out_n = 0;
+  rs_pos = 0;
+  rs_prev = 0;
+  prebuffering = true;
+  last_out_ms = 0;  // the previous stream's last block may share the connect millisecond
+}
+
+// One step of the pipeline: take bytes from the ring, find one frame, decode it, play it.
+static void pump()
+{
+  if (RadioStream_Gen() != my_gen || RadioStream_Codec() == RadioCodec::None) {
+    vTaskDelay(pdMS_TO_TICKS(20));  // headers not in yet, or the connection failed (the stall timer handles that)
+    return;
+  }
+  RadioCodec c = RadioStream_Codec();
+  if (c != dec_codec) {
+    if (!RadioDec_Open(c)) {
+      ESP_LOGE("radio", "decoder open failed");
+      vTaskDelay(pdMS_TO_TICKS(100));
+      return;
+    }
+    dec_codec = c;
+    ESP_LOGI("radio", "%s", c == RadioCodec::Mp3 ? "MP3" : "AAC");
+  }
+  if (prebuffering) {
+    if (RadioStream_Available() < PREBUFFER_BYTES) {
+      vTaskDelay(pdMS_TO_TICKS(20));
+      return;
+    }
+    prebuffering = false;
+  }
+  if (in_len < IN_BYTES) {
+    in_len += RadioStream_Read(inbuf + in_len, IN_BYTES - in_len, 0);
+  }
+  int (*flen)(const uint8_t *) = c == RadioCodec::Mp3 ? mp3Len : adtsLen;
+  int i = 0, len = 0;
+  while (i + 6 <= in_len) {
+    int l = flen(inbuf + i);
+    if (l) {
+      if (i + l + 6 > in_len) break;  // the whole frame and the next header are not in yet
+      if (flen(inbuf + i + l)) {
+        len = l;
+        break;
+      }
+    }
+    i++;
+  }
+  if (!len) {
+    // no whole frame: keep the tail that may start one, and wait for the ring
+    if (i + 6 > in_len) i = std::max(0, in_len - 5);
+    if (in_len == IN_BYTES && i == 0) i = 1;  // window full of nothing usable
+    memmove(inbuf, inbuf + i, in_len - i);
+    in_len -= i;
+    if (RadioStream_Available() == 0) {
+      prebuffering = true;  // ran dry: gather a buffer again instead of stuttering
+    }
+    return;
+  }
+  int rate = 0, ch = 0;
+  int n = RadioDec_Decode(inbuf + i, len, pcm, rate, ch);
+  i += len;
+  memmove(inbuf, inbuf + i, in_len - i);
+  in_len -= i;
+  if (n > 0 && rate > 0) {
+    emit(pcm, n, rate, ch);  // a frame that did not decode (n < 0) is skipped
   }
 }
 
 static void connect(int idx)
 {
+  connect_ms = esp_timer_get_time() / 1000;
   if (idx >= 0) station = idx;
   rstate = RadioState::Connecting;
   xSemaphoreTake(title_mx, portMAX_DELAY);
@@ -414,7 +551,14 @@ static void connect(int idx)
   ESP_LOGI("radio", "connect, internal free=%u largest=%u",
                 heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  audio->connecttohost(url_cur);
+  resetPipe();
+  my_gen = RadioStream_Open(url_cur);
+}
+
+static void stopStream()
+{
+  resetPipe();
+  my_gen = RadioStream_Open(nullptr);
 }
 
 static void radioTask(void *)
@@ -432,17 +576,20 @@ static void radioTask(void *)
         strlcpy(url_cur, want_url, sizeof(url_cur));
         connect(want_station);
       } else {
-        audio->stopSong();
+        stopStream();
         rstate = RadioState::Off;
       }
     }
     bool streaming = rstate == RadioState::Connecting || rstate == RadioState::Playing;
+    bool running = false;
     if (streaming) {
       applyVolume();
-      audio->loop();
-      if (audio->isRunning()) {
+      pump();
+      running = last_out_ms >= connect_ms && (esp_timer_get_time() / 1000) - last_out_ms < 1000;
+      if (running) {
         if (rstate == RadioState::Connecting) {
           rstate = RadioState::Playing;
+          ESP_LOGI("radio", "playing after %d ms", (int)(esp_timer_get_time() / 1000 - connect_ms));
         }
         last_ok_ms = (esp_timer_get_time() / 1000);
         last_sound_ms = (esp_timer_get_time() / 1000);
@@ -452,12 +599,12 @@ static void radioTask(void *)
           last_ok_ms = (esp_timer_get_time() / 1000);
           connect(station);
         } else {
-          audio->stopSong();
+          stopStream();
           rstate = RadioState::Failed;
         }
       }
     }
-    if (beepActive() && !audio->isRunning()) {
+    if (beepActive() && !running) {
       if (!amp_on) {
         amp(true);
         amp_on = true;
@@ -465,7 +612,7 @@ static void radioTask(void *)
       }
       beepMix(beep_buf, 480, true);
       size_t written = 0;
-      i2s_channel_write(audio->getTxHandle(), beep_buf, sizeof(beep_buf), &written, 100);
+      i2s_channel_write(tx, beep_buf, sizeof(beep_buf), &written, 100);
       last_sound_ms = (esp_timer_get_time() / 1000);
       continue;
     }
@@ -474,13 +621,38 @@ static void radioTask(void *)
       amp(sounding);
       amp_on = sounding;
     }
-    if (streaming) {
-      vTaskDelay(pdMS_TO_TICKS(1));
-    } else {
+    if (!streaming) {
       int64_t quiet = (esp_timer_get_time() / 1000) - last_sound_ms;
       ulTaskNotifyTake(pdTRUE, amp_on ? pdMS_TO_TICKS(quiet < AMP_OFF_AFTER_MS ? AMP_OFF_AFTER_MS - quiet : 1) : portMAX_DELAY);
     }
   }
+}
+
+// 48 kHz, 16 bit stereo, MCLK = 256 fs (what codecBegin set the ES8311 for). TX only.
+static bool i2sBegin()
+{
+  i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  cc.dma_desc_num = 8;
+  cc.dma_frame_num = OUT_FRAMES;
+  cc.auto_clear = true;  // silence when nothing is written
+  if (i2s_new_channel(&cc, &tx, nullptr) != ESP_OK) return false;
+  i2s_std_config_t sc = {};
+  sc.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(48000);
+  sc.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+  sc.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+  sc.gpio_cfg.mclk = (gpio_num_t)I2S_MCLK_PIN;
+  sc.gpio_cfg.bclk = (gpio_num_t)I2S_BCLK_PIN;
+  sc.gpio_cfg.ws = (gpio_num_t)I2S_LRC_PIN;
+  sc.gpio_cfg.dout = (gpio_num_t)I2S_DOUT_PIN;
+  sc.gpio_cfg.din = I2S_GPIO_UNUSED;
+  return i2s_channel_init_std_mode(tx, &sc) == ESP_OK && i2s_channel_enable(tx) == ESP_OK;
+}
+
+static void onTitle(const char *t)
+{
+  xSemaphoreTake(title_mx, portMAX_DELAY);
+  strlcpy(title, t, sizeof(title));
+  xSemaphoreGive(title_mx);
 }
 
 void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
@@ -492,29 +664,12 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   if (!codecBegin()) {
     ESP_LOGE("radio", "ES8311 not answering");
   }
-  Audio::audio_info_callback = [](Audio::msg_t m) {
-    if ((m.e == Audio::evt_info || m.e == Audio::evt_log) && m.msg) {
-      ESP_LOGI("radio", "%s", m.msg);
-    }
-    if (m.e == Audio::evt_streamtitle && m.msg) {
-      xSemaphoreTake(title_mx, portMAX_DELAY);
-      strlcpy(title, m.msg, sizeof(title));
-      xSemaphoreGive(title_mx);
-    }
-  };
-  // This board only plays audio. RX alone would reserve ~32 KiB of internal DMA RAM needed by TLS.
-  audio = new Audio(0, false);
-  // No setAudioTaskCore(0) here: the constructor already starts the audio task on core 0. The call stops and restarts it, and
-  // both tasks share one static TCB and stack, so a delete that was still pending when the new task was created corrupted
-  // the scheduler lists (IDLE0 stack canary / uxListRemove panic at boot, depending on layout and timing).
-  if (!audio->setPinout(I2S_BCLK_PIN, I2S_LRC_PIN, I2S_DOUT_PIN, I2S_MCLK_PIN)) {
-    ESP_LOGE("radio", "I2S pinout failed");
+  if (!i2sBegin()) {
+    ESP_LOGE("radio", "I2S init failed");
   }
-  audio->forceMono(true);  // one speaker
-  audio->setConnectionTimeout(3000, 6000);
-  audio->setVolumeSteps(100);
-  audio->setVolume(volume_pct);
-  xTaskCreatePinnedToCore(radioTask, "radio", 8192, nullptr, 3, &task, 0);
+  inbuf = (uint8_t *)heap_caps_malloc(IN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  RadioStream_Begin(onTitle);
+  xTaskCreatePinnedToCore(radioTask, "radio", RADIO_STACK, nullptr, 3, &task, 0);
   ready = true;
   ESP_LOGI("radio", "ready");
 }

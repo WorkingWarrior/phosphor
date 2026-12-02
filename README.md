@@ -220,8 +220,10 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 
 ## Credits and license
 
-GPL-3.0, see [LICENSE](LICENSE). Uses [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) (GPL-3.0,
-vendored in `libraries/`), [QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `libraries/`),
+GPL-3.0, see [LICENSE](LICENSE). The radio decodes with Espressif's
+[esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec), a closed-source prebuilt
+library under Espressif's own licence (for Espressif chips only); it is not in this repository, `build.sh` downloads
+it. Also uses [QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `libraries/`),
 [U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause),
 the Espressif AXS15231B display and touch drivers
 (Apache-2.0) and [ESP Web Tools](https://esphome.github.io/esp-web-tools/) for the installer.
