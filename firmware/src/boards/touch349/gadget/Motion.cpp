@@ -11,12 +11,13 @@
 #define REG_AX_L 0x35
 #define REG_RESET 0x60
 
-// Sampling: a small task (core 0) reads the accelerometer every 2 ms while the chip makes a new sample every 1 ms (1 kHz,
+// Sampling: a small task (core 0) reads the accelerometer every 2 ms (on pages that take knocks; slower or not at all on
+// the others, see want()) while the chip makes a new sample every 1 ms (1 kHz,
 // no low pass: CTRL5 stays 0). The old way read it from the main loop every 15 ms or more at ~235 Hz and compared two
 // consecutive samples, so a desk knock (a burst a few ms long) was usually missed between two reads. Now the task tracks
 // how far the magnitude jumps off a slow baseline and keeps the peak, so it sees the spike however short it is. The
 // hardware tap engine was not used: it needs a CTRL9 command sequence and tuned thresholds, reports on an interrupt line
-// this board does not wire, and is made for the device being tapped, not for a table.
+// only the V2 board wires (through the TCA9554 to GPIO8), and is made for the device being tapped, not for a table.
 static I2cMasterBus *bus = nullptr;
 static i2c_master_dev_handle_t dev = nullptr;
 static bool ok = false;
@@ -28,6 +29,21 @@ static volatile uint32_t knock_quiet_until = 0;
 // peak of the last ~4 s in 1 s buckets (for /status)
 static volatile float peak_bucket[4] = { 0, 0, 0, 0 };
 static volatile uint32_t peak_sec[4] = { 0, 0, 0, 0 };
+
+// The rate follows what the pages ask for: a page that takes knocks gets 2 ms reads, one that only reads gravity or
+// shake gets 20 ms, and with nobody asking for a second the task sleeps until the next call (no I2C traffic at all).
+static const uint32_t WANT_HOLD_MS = 1000;
+static const TickType_t KNOCK_TICKS = 2, TILT_TICKS = 20;
+static TaskHandle_t task = nullptr;
+static volatile uint32_t want_knock_ms = 0, want_tilt_ms = 0;
+static volatile bool idle = false;
+static volatile uint32_t reads_sec = 0, reads_n = 0, reads_rate = 0;  // reads per second, for /status
+
+static void want(volatile uint32_t &when)
+{
+  when = millis();
+  if (idle && task) xTaskNotifyGive(task);
+}
 
 // A knock: the magnitude jumps this far off its baseline (g). Noise at 1 kHz is about 0.005 g, a speaker beep about 0.03 g.
 static const float KNOCK_G = 0.12f;
@@ -50,10 +66,27 @@ static void sampleTask(void *)
   uint32_t last = millis();
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
-    vTaskDelayUntil(&wake, 2);
+    uint32_t t = millis();
+    if (t - want_knock_ms < WANT_HOLD_MS) {
+      vTaskDelayUntil(&wake, KNOCK_TICKS);
+    } else if (t - want_tilt_ms < WANT_HOLD_MS) {
+      vTaskDelayUntil(&wake, TILT_TICKS);
+    } else {
+      idle = true;
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      idle = false;
+      wake = xTaskGetTickCount();  // or vTaskDelayUntil would run the missed periods back to back
+      last = millis();             // the filters see one short step, not the whole sleep
+    }
     uint8_t b[6];
     if (bus->i2c_read_buff(dev, REG_AX_L, b, 6) != ESP_OK) continue;
     uint32_t now = millis();
+    if (now / 1000 != reads_sec) {
+      reads_rate = now / 1000 == reads_sec + 1 ? reads_n : 0;
+      reads_sec = now / 1000;
+      reads_n = 0;
+    }
+    reads_n = reads_n + 1;
     float dt = min(0.05f, max(0.001f, (now - last) / 1000.0f));
     last = now;
     float s[3];
@@ -111,7 +144,7 @@ bool Motion_Begin(I2cMasterBus *b)
        && writeReg(REG_CTRL5, 0x00)  // no low pass filter
        && writeReg(REG_CTRL7, 0x01); // accelerometer on
   Serial.printf("motion: QMI8658 %s\n", ok ? "on" : "failed");
-  if (ok) xTaskCreatePinnedToCore(sampleTask, "motion", 4096, nullptr, 2, nullptr, 0);
+  if (ok) xTaskCreatePinnedToCore(sampleTask, "motion", 4096, nullptr, 2, &task, 0);
   return ok;
 }
 
@@ -122,6 +155,7 @@ void Motion_Update() {}
 
 void Motion_Gravity(float &x, float &y, float &z)
 {
+  want(want_tilt_ms);
   x = grav[0];
   y = grav[1];
   z = grav[2];
@@ -134,16 +168,23 @@ void Motion_Raw(float &x, float &y, float &z)
   z = raw[2];
 }
 
-float Motion_Shake() { return shake; }
+float Motion_Shake()
+{
+  want(want_tilt_ms);
+  return shake;
+}
 
 bool Motion_TakeKnock()
 {
+  want(want_knock_ms);
   bool k = knock;
   knock = false;
   return k;
 }
 
 uint32_t Motion_KnockCount() { return knock_count; }
+
+uint32_t Motion_ReadRate() { return millis() / 1000 - reads_sec <= 1 ? reads_rate : 0; }
 
 float Motion_KnockPeak()
 {

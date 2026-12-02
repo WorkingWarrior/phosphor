@@ -1,7 +1,7 @@
 #pragma once
 
 // QMI8658 motion sensor (accelerometer only) on the main I2C bus: where "down" is on the screen, shakes and knocks on
-// the desk. Sampled at 1 kHz by its own task.
+// the desk. Sampled by its own task, as fast as the page on screen needs (see Motion.cpp).
 
 #include <Arduino.h>
 #include "../../../hw/i2c_bsp.h"
@@ -20,3 +20,5 @@ bool Motion_TakeKnock();
 // Diagnostics for /status: knocks counted since boot, and the biggest jump off the baseline (g) in the last ~4 s.
 uint32_t Motion_KnockCount();
 float Motion_KnockPeak();
+// Accelerometer reads in the last full second (500 on knock pages, 50 on tilt pages, 0 when nobody asks).
+uint32_t Motion_ReadRate();

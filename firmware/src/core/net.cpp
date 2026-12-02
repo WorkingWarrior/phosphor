@@ -161,10 +161,10 @@ static void sendStatus()
   const char *mode = MODE_NAMES[(int)state.mode];
   uint32_t uh0, uh1;
   UpdateCheck_Heap(uh0, uh1);
-  char knock[64] = "";
+  char knock[80] = "";
 #ifdef BOARD_TOUCH349
-  // knock diagnostics: knocks since boot, and the biggest jump off the baseline (g) in the last ~4 s
-  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f", (unsigned long)Motion_KnockCount(), Motion_KnockPeak());
+  // knock diagnostics: knocks since boot, and the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads per second
+  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(), Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
 #endif
   snprintf(json, sizeof(json),
            "{\"name\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"mode\":\"%s\","
