@@ -4,6 +4,8 @@
 // sitting there with Wi-Fi up and nothing else working. While a long HTTP request (OTA) keeps making progress, the loop
 // waiting for it keeps feeding it (http::lock).
 
+#include <sdkconfig.h>
+#include <esp_bit_defs.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
 
@@ -14,6 +16,13 @@ inline void Watchdog_Begin()
   esp_task_wdt_config_t cfg = {};
   cfg.timeout_ms = WATCHDOG_S * 1000;
   cfg.trigger_panic = true;
+  // keep the idle-task checks sdkconfig asks for: a mask of 0 here would unsubscribe them
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0
+  cfg.idle_core_mask |= BIT(0);
+#endif
+#if CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1
+  cfg.idle_core_mask |= BIT(1);
+#endif
   if (esp_task_wdt_reconfigure(&cfg) != ESP_OK) {
     esp_task_wdt_init(&cfg);
   }
