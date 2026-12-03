@@ -536,3 +536,26 @@ Bez osoby przy płytce: HTTP w sieci lokalnej i port USB (log, reset). Zrzuty ek
   - Kod sterownika jest ten sam w nowej wersji.
   - Po OTA nowe firmware przeszło dwa restarty programowe bez problemu, ale pierwotny wyzwalacz nie jest znany.
 - **Do zrobienia:** odtworzenie (np. odłączenie hosta lub uśpienie portu USB w trakcie pracy) przed jakąkolwiek zmianą.
+
+#### Dalsze ustalenia (3.12)
+
+- **Fakty z kodu IDF v6.1:**
+  - `esp_system_reset_modules_on_exit()` (`esp_system/port/soc/esp32s3/system_internal.c`) przy restarcie programowym i po panice resetuje Wi-Fi/BT, timery, SPI, UART, MCPWM, DMA i kryptografię. USB-Serial-JTAG nie jest resetowany, więc jego rejestry, w tym `INT_ENA`, przechodzą przez `RTC_SW_CPU_RST`.
+  - `usb_serial_jtag_driver_install()` tylko dopisuje `SERIAL_OUT_RECV_PKT` do `INT_ENA` (`|=`) i nie czyści pozostałych bitów.
+  - ISR obsługuje tylko `SERIAL_IN_EMPTY` i `SERIAL_OUT_RECV_PKT`. Inny włączony i ustawiony bit przerwania nie zostałby skasowany i ISR wywoływałby się bez końca.
+  - W panice ze starego firmware rejestr A7 = `0x60038000`, czyli adres bazowy USB-Serial-JTAG. Pozostałych rejestrów (np. A3 = `0x200`, bit `BUS_RESET`) nie da się przypisać bez ELF-a tamtej wersji. Zbudowano ją z niezacommitowanego portu na IDF (`git describe` = `033a24e`, commit jeszcze na Arduino), więc nie da się jej odtworzyć.
+- **Fakty z logu kernela hosta:**
+  - port `5-4.3` jest wspólny: między 21:08 a 22:48 (2.12) była w nim inna płytka, a Phosphor nie miał hosta USB;
+  - pętla już trwała w chwili podłączenia o 22:48;
+  - ostatnie OTA tamtego dnia było o 19:12, więc pętla zaczęła się między 19:12 a 22:48;
+  - okno nocne `night=2` zaczyna się o 23:00, więc nocne usypianie jej nie wywołało;
+  - restart programowy nie powoduje ponownego wyliczenia USB, więc log kernela nie pokazuje, czy zaczęła się przed odłączeniem o 21:08, czy po nim.
+- **Sprostowanie:** restart z przyczyną `usb` o 23:32 (2.12), który brałem za niewyjaśniony, wywołało otwarcie portu przez `serlog.py`.
+- **Test 3.12, nowe firmware (`dd45950`):** light sleep z podłączonym hostem (`night=4` z oknem 20:00–20:44, `sleep=2`, ustawienia potem przywrócone). Płytka spała od 20:36, obudziła się sama o 20:44, nie zrestartowała się (`reset: software`, uptime rośnie), a kernel nie odnotował żadnego zdarzenia USB. Wynik negatywny: ta ścieżka nie wywołuje pętli.
+- **Dodatkowy fakt:** 3.12 od 08:54 do 20:31 płytka pracowała na nowym firmware bez hosta USB i się nie zrestartowała (uptime od 23:41 2.12).
+- **Test 3.12, restart bez hosta USB (nowe firmware):** kabel odłączony o 20:51:20 (potwierdzone w logu kernela).
+  - Dwa restarty programowe przez `POST /assets` z tą samą paczką zasobów: o 20:51:35 i o 20:53:24, ten drugi po 99 s pracy bez hosta.
+  - Za każdym razem płytka wróciła do sieci po ~7 s (`reset: software`) i pracowała dalej (uptime 73 s minutę później).
+  - Wynik negatywny: na `dd45950` pętli nie udało się odtworzyć.
+- **Wniosek:** wyzwalacz z 2.12 pozostaje nieznany, a hipoteza o stanie USB-Serial-JTAG po restarcie jest niepotwierdzona. Zgodnie z zasadą „nie naprawiaj niepotwierdzonej hipotezy” kod pozostaje bez zmian.
+- **Jeśli pętla wróci:** przed resetem układu zapisać log z portu i zachować ELF dokładnie tej wersji, która jest wgrana, żeby zdekodować rejestry z paniki (`A3`, `INT_ST`).
