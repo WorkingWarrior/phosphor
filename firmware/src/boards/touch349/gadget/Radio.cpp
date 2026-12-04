@@ -727,6 +727,11 @@ void Radio_Toggle()
 
 RadioState Radio_State() { return cmd_pending ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
 bool Radio_On() { return want_on; }
+bool Radio_Active()
+{
+  RadioState s = Radio_State();
+  return s == RadioState::Connecting || s == RadioState::Playing;
+}
 int Radio_Station() { return station; }
 
 std::string Radio_Title()

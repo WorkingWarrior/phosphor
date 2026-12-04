@@ -211,7 +211,7 @@ static void startAlarm()
   state.mode = Mode::Clock;
   state.mode_until_ms = 0;
   state.dirty = true;
-  if (!Radio_On()) {
+  if (!Radio_Active()) {
     radio_by_alarm = true;
     Radio_Play(Radio_Station());
     Radio_RampVolume(60000);
@@ -952,7 +952,7 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
     prefs.remove("hints");
   }
   Weather_Begin();
-  UpdateCheck_Begin([]() { return Radio_On(); });  // check only; waits while the radio plays
+  UpdateCheck_Begin([]() { return Radio_Active(); });  // check only; waits while the radio plays
   Motion_Begin(bus);
 }
 
@@ -1187,7 +1187,7 @@ static void changeVolume(int delta)
   Radio_SetVolume(Radio_Volume() + delta);
   prefs.putUChar("volume", Radio_Volume());
   volume_shown_ms = (esp_timer_get_time() / 1000);
-  if (!Radio_On()) Radio_Beep(880, 60);  // something to hear the new level by
+  if (!Radio_Active()) Radio_Beep(880, 60);  // something to hear the new level by
   state.dirty = true;
 }
 
