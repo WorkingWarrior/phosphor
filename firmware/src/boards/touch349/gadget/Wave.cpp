@@ -869,7 +869,7 @@ static int whale_dir = 1;
 void Wave_Hold()
 {
   horn_t = 0;
-  if (Radio_Ready() && !Radio_On()) Radio_Beep(98, 1100);  // a long low blast, only if nothing else is playing
+  if (Radio_Ready() && !Radio_Active()) Radio_Beep(98, 1100);  // a long low blast, only if nothing else is playing
 }
 
 // Top centre of each of the four funnels, in screen pixels from the ship's pivot (waterline, middle), per drawn liner.

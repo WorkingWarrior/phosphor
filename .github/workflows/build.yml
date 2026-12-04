@@ -62,6 +62,16 @@ jobs:
           /tmp/runner_fair
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/weekday firmware/test/weekday_host_test.cpp
           /tmp/weekday
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/timezone firmware/test/timezone_host_test.cpp
+          /tmp/timezone
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/charge_trend firmware/test/charge_trend_host_test.cpp
+          /tmp/charge_trend
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/night_policy firmware/test/night_policy_host_test.cpp
+          /tmp/night_policy
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/power_log firmware/test/power_log_host_test.cpp
+          /tmp/power_log
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/battery_guard firmware/test/battery_guard_host_test.cpp
+          /tmp/battery_guard
           python3 tools/check_layout.py
 
       # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.

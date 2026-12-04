@@ -217,7 +217,7 @@ function parse(text) {
   return s;
 }
 function serialize() {
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nnight_from=${$('#night_from').value || '22:00'}\nnight_to=${$('#night_to').value || '07:00'}\nnight_dim=${$('#night_dim').value}\nsleep=${S.sleep}\nsleep_after=${$('#sleep_after').value}\nlowbatt=${$('#lowbatt').value}\nlowbatt_dim=${$('#lowbatt_dim').value}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nnight_from=${$('#night_from').value || '22:00'}\nnight_to=${$('#night_to').value || '07:00'}\nnight_dim=${$('#night_dim').value}\nsleep=${S.sleep}\nsleep_after=${$('#sleep_after').value}\nlowbatt=${$('#lowbatt').value}\nlowbatt_dim=${$('#lowbatt_dim').value}\nhide=${S.hide || ''}\ntz=${S.tz || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   return t;

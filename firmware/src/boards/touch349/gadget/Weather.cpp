@@ -114,7 +114,15 @@ static bool fetch()
   WeatherNow w;
   float v;
   size_t k = body.find("\"utc_offset_seconds\":");
-  if (k != std::string::npos) settings::setUtcOffset(atol(body.c_str() + k + 21));
+  if (k != std::string::npos) {
+    char zone[48] = "";
+    size_t z = body.find("\"timezone\":\"");  // the IANA name, "Europe/Warsaw"; not "timezone_abbreviation"
+    if (z != std::string::npos) {
+      size_t e = body.find('"', z + 12);
+      if (e != std::string::npos && e - (z + 12) < sizeof(zone)) snprintf(zone, sizeof(zone), "%.*s", (int)(e - (z + 12)), body.c_str() + z + 12);
+    }
+    settings::setZone(zone, atol(body.c_str() + k + 21));
+  }
   const char *cur = "\"current\":{";
   if (!numberAfter(body, cur, "\"temperature_2m\":", v)) return false;
   w.temp = lroundf(v);
