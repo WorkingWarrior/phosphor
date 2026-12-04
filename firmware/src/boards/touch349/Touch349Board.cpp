@@ -4,6 +4,7 @@
 // Pin map and panel setup follow Waveshare's Arduino examples (Examples/Arduino/09_LVGL_V8_Test).
 
 #include "Touch349Board.h"
+#include "Touch349Pins.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -43,8 +44,6 @@
 #define LCD_D3_PIN 14
 // V1 and V2 (PCB "Rev1.1") swap two pairs: backlight <-> expander INT, panel reset <-> panel TE.
 #define V1_LCD_RST_PIN 21
-#define V1_LCD_BL_PIN 8
-#define V2_LCD_BL_PIN 42
 
 #define I2C_SCL_PIN 48
 #define I2C_SDA_PIN 47
@@ -54,18 +53,7 @@
 #define RTC_ADDR 0x51
 #define TCA9554_ADDR 0x20
 #define TOUCH_ADDR 0x3b
-#define BOOT_PIN 0
-#define PWR_PIN 16  // the PWR key, low while pressed (Waveshare demo 07_BATT_PWR_Test)
 
-// TCA9554 registers and the pin that holds the battery power switch closed.
-#define TCA_REG_INPUT 0x00
-#define TCA_REG_OUTPUT 0x01
-#define TCA_REG_CONFIG 0x03
-#define TCA_EXIO_V2_BL_EN 1
-#define TCA_EXIO_BATTERY_LATCH 6
-#define TCA_EXIO_AMP 7  // speaker amplifier enable
-// V2: the TCA9554 interrupt output (any input that changes: TP_INT on EXIO0, the IMU on EXIO2/3, the RTC on EXIO4).
-#define V2_EXIO_INT_PIN 8
 
 // Native panel is portrait: 172 wide, 640 tall. Rows go out in chunks of this many native rows.
 #define NATIVE_W 172
@@ -82,10 +70,6 @@
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
-// Night sleep (V2, on battery unless the settings allow USB too): after settings::sleepAfterS() without a touch or a
-// button the screen goes dark, Wi-Fi goes off and the chip sleeps in steps of NIGHT_STEP_S, checking between them
-// whether the night, or the sleep, is over.
-#define NIGHT_STEP_S 30
 
 #define BUTTON_DEBOUNCE_MS 30
 #define POWER_OFF_HOLD_MS 3000
@@ -141,7 +125,6 @@ static void inputPullup(int pin, gpio_int_type_t edges = GPIO_INTR_DISABLE, gpio
   }
 }
 
-static bool pinLow(int pin) { return gpio_get_level((gpio_num_t)pin) == 0; }
 
 void Touch349Board::begin()
 {
@@ -169,6 +152,7 @@ void Touch349Board::begin()
 
   initPanel();
   initBacklight();
+  powerBegin();
   static Touch349Board *self = this;
   Gadget_Begin(canvas_, &i2c_, [](bool on) { self->setAmp(on); });
   if (touch_irq_) Motion_UseWakeInterrupt();
@@ -263,7 +247,6 @@ void Touch349Board::initPanel()
   bus.max_transfer_sz = NATIVE_W * CHUNK_ROWS * sizeof(uint16_t);
   ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO));
 
-  esp_lcd_panel_io_handle_t io = nullptr;
   esp_lcd_panel_io_spi_config_t io_cfg = {};
   io_cfg.cs_gpio_num = (gpio_num_t)LCD_CS_PIN;
   io_cfg.dc_gpio_num = GPIO_NUM_NC;
@@ -275,7 +258,7 @@ void Touch349Board::initPanel()
   io_cfg.lcd_cmd_bits = 32;
   io_cfg.lcd_param_bits = 8;
   io_cfg.flags.quad_mode = true;
-  ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(LCD_HOST, &io_cfg, &io));
+  ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(LCD_HOST, &io_cfg, &io_));  // kept: panel sleep commands (Touch349Power.cpp)
 
   static const uint8_t no_param[] = { 0x00 };
   static const axs15231b_lcd_init_cmd_t init_cmds[] = {
@@ -293,7 +276,7 @@ void Touch349Board::initPanel()
   panel_cfg.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
   panel_cfg.bits_per_pixel = 16;
   panel_cfg.vendor_config = &vendor;
-  ESP_ERROR_CHECK(esp_lcd_new_panel_axs15231b(io, &panel_cfg, &panel_));
+  ESP_ERROR_CHECK(esp_lcd_new_panel_axs15231b(io_, &panel_cfg, &panel_));
 
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
   detectRevision();
@@ -407,37 +390,6 @@ void Touch349Board::stepBrightness()
     level_dir_ = -level_dir_;
   }
   setBrightness(LEVELS[i + level_dir_]);
-}
-
-// Off: the picture collapses and the light goes out; the board keeps running (Wi-Fi, HTTP).
-// On: the next render unfolds the current page.
-void Touch349Board::setDisplayOn(bool on)
-{
-  if (on == display_on_) {
-    return;
-  }
-  level_until_ms_ = 0;
-  if (on) {
-    setPowerLatch(true);  // PWR hold may have opened it
-    display_on_ = true;
-    unfold_next_ = true;
-    state.dirty = true;
-    return;
-  }
-  if (shown_ && anim_) {
-    collapse(shown_);
-  }
-  fadeBacklight(lightPct(), 0, 100);
-  setDuty(0);
-  display_on_ = false;
-}
-
-// PWR held: dark screen, then the battery latch opens. On battery the board is off once PWR is let go; on USB it keeps
-// running with the screen off and the next PWR tap wakes it.
-void Touch349Board::powerOff()
-{
-  setDisplayOn(false);
-  setPowerLatch(false);
 }
 
 static void fill565(uint16_t *buf, uint16_t color, int count)
@@ -668,6 +620,7 @@ Sensors Touch349Board::readSensors()
   Sensors s;  // no temperature/humidity sensor on this board
   Adc_Update();
   s.battery_v = Adc_GetSmoothedVoltage();
+  batteryReading(s.battery_v, false);
   s.battery_pct = Adc_GetBatteryLevel();
   s.charging = Adc_IsCharging();
   return s;
@@ -712,74 +665,6 @@ void Touch349Board::clearExpanderIrq()
   if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
   i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1);
   if (expander_mx_) xSemaphoreGive(expander_mx_);
-}
-
-// Night sleep, V2 only (the wake-up needs the touch interrupt on GPIO8). Not on USB: neither a host on the USB port
-// nor "charging" (inferred from the battery voltage, see adc_bsp.cpp, so a charger is noticed only after a while).
-// Light sleep with the radio off: a touch (through the expander), PWR or BOOT pulls their line low and wakes the chip;
-// every NIGHT_STEP_S it checks whether it may go on sleeping (the night is over, the alarm is near). Then the screen
-// comes back and Wi-Fi reconnects. A touch that woke it is swallowed like one on the dark screen.
-void Touch349Board::sleepIfDue()
-{
-  if (!touch_irq_ || !expander_) return;
-  if ((esp_timer_get_time() / 1000) - last_input_ms_ < settings::sleepAfterS() * 1000LL || touching_ || pwr_down_ms_ || boot_down_ms_) return;
-  if ((settings::sleepMode() < 2 && (state.charging || usb_serial_jtag_is_connected())) || !Gadget_MaySleep(now())) return;
-
-  ESP_LOGI("sleep", "night, on battery");
-  usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(50));  // the line out before the radio and USB go quiet
-  setDisplayOn(false);
-  Motion_Sleep(true);
-  Net_Sleep(true);
-  const gpio_num_t pins[] = { (gpio_num_t)V2_EXIO_INT_PIN, (gpio_num_t)BOOT_PIN, (gpio_num_t)PWR_PIN };
-  for (gpio_num_t p : pins) {
-    gpio_intr_disable(p);
-    gpio_wakeup_enable(p, GPIO_INTR_LOW_LEVEL);
-  }
-  esp_sleep_enable_gpio_wakeup();
-  esp_sleep_enable_timer_wakeup((uint64_t)NIGHT_STEP_S * 1000000ULL);
-
-  bool by_hand = false;
-  for (;;) {
-    clearExpanderIrq();  // a latched input would wake the chip at once
-    if (pinLow(BOOT_PIN) || pinLow(PWR_PIN)) {
-      by_hand = true;
-      break;
-    }
-    esp_light_sleep_start();
-    Watchdog_Feed();
-    if (esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_GPIO)) {
-      int x, y;
-      if (pinLow(BOOT_PIN) || pinLow(PWR_PIN) || readTouch(x, y)) {
-        by_hand = true;
-        break;
-      }
-      continue;  // another expander input (the RTC): sleep on
-    }
-    rtc_valid_ = false;
-    if (!Gadget_MaySleep(now())) break;
-  }
-
-  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-  for (gpio_num_t p : pins) gpio_wakeup_disable(p);
-  gpio_set_intr_type((gpio_num_t)V2_EXIO_INT_PIN, GPIO_INTR_NEGEDGE);
-  gpio_set_intr_type((gpio_num_t)BOOT_PIN, GPIO_INTR_ANYEDGE);
-  gpio_set_intr_type((gpio_num_t)PWR_PIN, GPIO_INTR_ANYEDGE);
-  for (gpio_num_t p : pins) gpio_intr_enable(p);
-  Net_Sleep(false);
-  Motion_Sleep(false);
-  rtc_valid_ = false;
-  last_input_ms_ = (esp_timer_get_time() / 1000);
-  if (by_hand) {  // the touch or press that woke it does nothing else
-    touching_ = true;
-    touch_x0_ = touch_x_ = -1000;
-    pwr_armed_ = !pinLow(PWR_PIN);
-    if (pinLow(BOOT_PIN)) {
-      boot_down_ms_ = (esp_timer_get_time() / 1000);
-      boot_held_ = true;
-    }
-  }
-  setDisplayOn(true);
-  ESP_LOGI("sleep", "awake (%s)", by_hand ? "hand" : "night over or alarm near");
 }
 
 // True while a finger is on the glass.
@@ -891,16 +776,6 @@ void Touch349Board::checkButtons(int64_t now_ms)
       setDisplayOn(true);
     }
   }
-}
-
-// Knock diagnostics: knocks since boot, the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads
-// per second.
-std::string Touch349Board::statusExtra() const
-{
-  char knock[80];
-  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(),
-           Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
-  return knock;
 }
 
 // Before the pages tick, so a gesture's page change or redraw is drawn on the same loop round.

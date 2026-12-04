@@ -18,6 +18,7 @@
 #include "../../hw/i2c_bsp.h"
 #include "U8g2Canvas.h"
 #include "gadget/Gadget.h"
+#include "../../core/BatteryGuard.h"
 #include <algorithm>
 #include <string>
 
@@ -76,7 +77,8 @@ class Touch349Board : public Board {
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
   uint32_t idleMs() override;
   void sleepIfDue() override;
-  std::string command(const std::string &name, const std::string &arg) override { return Gadget_Command(name, arg); }
+  // "battsim" (Touch349Power.cpp) is the board's own; everything else is the gadget's.
+  std::string command(const std::string &name, const std::string &arg) override;
   const char *settingsPage() const override { return SETTINGS_PAGE; }
   std::string settingsText() override { return settings::text(); }
   bool applySettings(const std::string &body, std::string &err) override { return settings::apply(body, err); }
@@ -103,6 +105,15 @@ class Touch349Board : public Board {
   void pollInput();
   void stepBrightness();
   void powerOff();
+  // Power manager (Touch349Power.cpp): the one place that switches the screen, the backlight supply, the panel, the
+  // night light sleep and the low-battery cut-off, and that writes the power log.
+  void powerBegin();
+  void batteryReading(float volts, bool rest);  // every battery reading: awake (smoothed), or in the night sleep (fresh)
+  void nightSleep(NightInputs in);
+  void backlightPower(bool on);
+  void panelSleep(bool sleep);
+  void cutOff(uint16_t mv);
+  bool clearExpanderIrqLocked();  // the caller holds expander_mx_; false when the read failed
   void setDuty(int pct);
   void fadeBacklight(int from_pct, int to_pct, int ms);
   // Shows a finished picture: adds the brightness overlay while it is up, unfolds it after power-on, stays dark while
@@ -128,6 +139,7 @@ class Touch349Board : public Board {
   char rev_info_[24] = "";
   i2c_master_dev_handle_t touch_ = nullptr;
   esp_lcd_panel_handle_t panel_ = nullptr;
+  esp_lcd_panel_io_handle_t io_ = nullptr;
   SemaphoreHandle_t flush_done_ = nullptr;
   uint16_t *dma_[2] = {};       // two chunks of native rows, internal RAM for DMA, used in turn
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
@@ -165,6 +177,17 @@ class Touch349Board : public Board {
   uint32_t edges_seen_ = 0;
   bool touching_ = false;
   int touch_x0_ = 0, touch_y0_ = 0, touch_x_ = 0, touch_y_ = 0;
+
+  // power manager state (Touch349Power.cpp)
+  BatteryGuard guard_;
+  int64_t guard_quiet_until_ms_ = 0;  // a cut-off found external power: no new attempt before this
+  int64_t power_tick_ms_ = 0;
+  int8_t night_seen_ = -1, charge_seen_ = -1;  // last logged state, -1 = not known yet (no record at boot)
+  SleepBlock blocked_logged_ = SleepBlock::None;
+  bool panel_asleep_ = false;
+  int64_t panel_slept_ms_ = 0;
+  int batt_sim_mv_ = 0;  // "battsim": a simulated battery voltage for the cut-off test, until batt_sim_until_ms_
+  int64_t batt_sim_until_ms_ = 0;
   int64_t touch_down_ms_ = 0;
   bool long_sent_ = false;
   bool down_used_ = false;  // an open app acted on this touch at touch-down (a game): the release is no gesture

@@ -1029,8 +1029,8 @@ static void dimTick(const DateTime &now)
   if (now.second == last_sec) return;
   last_sec = now.second;
 
-  int a, b, m = now.hour * 60 + now.minute;
-  bool in = settings::nightWindow(settings::nightMode(), a, b) && (a < b ? m >= a && m < b : m >= a || m < b);
+  int a, b;
+  bool in = settings::nightWindow(settings::nightMode(), a, b) && nightInWindow(a, b, now.hour * 60 + now.minute);
   if (in != night_in) {
     night_in = in;
     if (in) {
@@ -1526,16 +1526,22 @@ void Gadget_PageSetShown(int i, bool shown)
   state.dirty = true;
 }
 
-#define NIGHT_ALARM_LEAD_MIN 2
-
-bool Gadget_MaySleep(const DateTime &now)
+NightInputs Gadget_NightInputs(const DateTime &now)
 {
-  int a, b, m = now.hour * 60 + now.minute;
-  if (!settings::sleepMode() || !settings::nightWindow(settings::nightMode(), a, b)) return false;
-  if (!(a < b ? m >= a && m < b : m >= a || m < b)) return false;
-  if (ringing || phase == Phase::Running || phase == Phase::Done || Radio_On() || Study_Running()) return false;
-  if (alarm_on && (alarm_h * 60 + alarm_m - m + 1440) % 1440 <= NIGHT_ALARM_LEAD_MIN) return false;
-  return true;
+  NightInputs in;
+  in.sleep_mode = settings::sleepMode();
+  in.has_window = settings::nightWindow(settings::nightMode(), in.start_min, in.end_min);
+  in.year = now.year;
+  in.hour = now.hour;
+  in.minute = now.minute;
+  in.second = now.second;
+  in.ringing = ringing;
+  in.timer_busy = phase == Phase::Running || phase == Phase::Done;
+  in.radio_active = Radio_Active();
+  in.study = Study_Running();
+  in.alarm_on = alarm_on;
+  in.alarm_min = alarm_h * 60 + alarm_m;
+  return in;
 }
 
 bool Gadget_ButtonPressed()
