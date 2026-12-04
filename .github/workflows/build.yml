@@ -66,6 +66,8 @@ jobs:
           /tmp/timezone
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/charge_trend firmware/test/charge_trend_host_test.cpp
           /tmp/charge_trend
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/night_policy firmware/test/night_policy_host_test.cpp
+          /tmp/night_policy
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/power_log firmware/test/power_log_host_test.cpp
           /tmp/power_log
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/battery_guard firmware/test/battery_guard_host_test.cpp
