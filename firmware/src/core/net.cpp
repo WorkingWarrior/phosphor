@@ -354,6 +354,11 @@ static void setupRoutes()
   });
 
   http::on("/cmd", HTTP_POST, [](http::Req &r) {
+    // battsim can switch the board off: like the settings, not from a page in a browser (a form cannot set headers)
+    if (r.arg("name") == "battsim" && !r.hasHeader("X-Phosphor")) {
+      r.send(403, "text/plain", "missing X-Phosphor header\n");
+      return;
+    }
     std::string reply = board().command(r.arg("name"), r.arg("arg"));
     if (reply.length()) {
       r.send(200, "application/json", reply + "\n");
