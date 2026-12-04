@@ -247,6 +247,7 @@ void Touch349Board::initPanel()
   bus.max_transfer_sz = NATIVE_W * CHUNK_ROWS * sizeof(uint16_t);
   ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO));
 
+  esp_lcd_panel_io_handle_t io = nullptr;
   esp_lcd_panel_io_spi_config_t io_cfg = {};
   io_cfg.cs_gpio_num = (gpio_num_t)LCD_CS_PIN;
   io_cfg.dc_gpio_num = GPIO_NUM_NC;
@@ -258,7 +259,7 @@ void Touch349Board::initPanel()
   io_cfg.lcd_cmd_bits = 32;
   io_cfg.lcd_param_bits = 8;
   io_cfg.flags.quad_mode = true;
-  ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(LCD_HOST, &io_cfg, &io_));  // kept: panel sleep commands (Touch349Power.cpp)
+  ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(LCD_HOST, &io_cfg, &io));
 
   static const uint8_t no_param[] = { 0x00 };
   static const axs15231b_lcd_init_cmd_t init_cmds[] = {
@@ -276,7 +277,7 @@ void Touch349Board::initPanel()
   panel_cfg.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
   panel_cfg.bits_per_pixel = 16;
   panel_cfg.vendor_config = &vendor;
-  ESP_ERROR_CHECK(esp_lcd_new_panel_axs15231b(io_, &panel_cfg, &panel_));
+  ESP_ERROR_CHECK(esp_lcd_new_panel_axs15231b(io, &panel_cfg, &panel_));
 
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
   detectRevision();
@@ -776,6 +777,16 @@ void Touch349Board::checkButtons(int64_t now_ms)
       setDisplayOn(true);
     }
   }
+}
+
+// Knock diagnostics: knocks since boot, the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads
+// per second.
+std::string Touch349Board::statusExtra() const
+{
+  char knock[80];
+  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(),
+           Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
+  return knock;
 }
 
 // Before the pages tick, so a gesture's page change or redraw is drawn on the same loop round.

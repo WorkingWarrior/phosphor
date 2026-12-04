@@ -105,14 +105,13 @@ class Touch349Board : public Board {
   void pollInput();
   void stepBrightness();
   void powerOff();
-  // Power manager (Touch349Power.cpp): the one place that switches the screen, the backlight supply, the panel, the
+  // Power manager (Touch349Power.cpp): the one place that switches the screen, the backlight supply, the
   // night light sleep and the low-battery cut-off, and that writes the power log.
   void powerBegin();
   void batteryReading(float volts, bool rest);  // every battery reading: awake (smoothed), or in the night sleep (fresh)
   void nightSleep(NightInputs in);
   void backlightPower(bool on);
-  void panelSleep(bool sleep);
-  void cutOff(uint16_t mv);
+  void cutOff(uint16_t mv, uint16_t thr);  // thr: the threshold the reading fell under (for the log)
   bool clearExpanderIrqLocked();  // the caller holds expander_mx_; false when the read failed
   void setDuty(int pct);
   void fadeBacklight(int from_pct, int to_pct, int ms);
@@ -139,7 +138,6 @@ class Touch349Board : public Board {
   char rev_info_[24] = "";
   i2c_master_dev_handle_t touch_ = nullptr;
   esp_lcd_panel_handle_t panel_ = nullptr;
-  esp_lcd_panel_io_handle_t io_ = nullptr;
   SemaphoreHandle_t flush_done_ = nullptr;
   uint16_t *dma_[2] = {};       // two chunks of native rows, internal RAM for DMA, used in turn
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
@@ -184,8 +182,6 @@ class Touch349Board : public Board {
   int64_t power_tick_ms_ = 0;
   int8_t night_seen_ = -1, charge_seen_ = -1;  // last logged state, -1 = not known yet (no record at boot)
   SleepBlock blocked_logged_ = SleepBlock::None;
-  bool panel_asleep_ = false;
-  int64_t panel_slept_ms_ = 0;
   int batt_sim_mv_ = 0;  // "battsim": a simulated battery voltage for the cut-off test, until batt_sim_until_ms_
   int64_t batt_sim_until_ms_ = 0;
   int64_t touch_down_ms_ = 0;

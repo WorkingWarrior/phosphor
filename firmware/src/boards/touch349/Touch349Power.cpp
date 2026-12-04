@@ -2,7 +2,11 @@
 
 // Power manager of the 3.49 bar: every change of the power state goes through here.
 // - Screen off/on (PWR tap, HTTP /display, a touch on the dark screen, the alarm): the picture collapses, the backlight
-//   PWM goes dark, then the backlight boost converter is switched off (BL_EN) and the panel sleeps; back on in reverse.
+//   PWM goes dark, then the backlight boost converter is switched off (BL_EN); back on in reverse.
+//   The panel itself is not put to sleep: the AXS15231B scans touch together with the display, and on the board
+//   (2026-12-04, audit T3) both Sleep In and Display Off stopped its touch interrupt (taps for minutes, no expander
+//   edge), Display Off after one stale report. A touch must wake the screen, and with the converter off the screen is
+//   already fully dark (checked on the board).
 // - Night light sleep: decided by NightPolicy.h from the gadget's state (Gadget_NightInputs) plus USB and charging;
 //   the chip sleeps in steps that end at the next clock event, and after every wake-up, whatever caused it, the
 //   decision is made again (clock, battery, USB host, charger).
@@ -22,8 +26,6 @@
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <driver/usb_serial_jtag.h>
-#include <esp_lcd_panel_io.h>
-#include <esp_lcd_panel_ops.h>
 #include <algorithm>
 #include <stdlib.h>
 #include "gadget/Gadget.h"
@@ -35,17 +37,6 @@
 #include "../../core/PowerLog.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
-
-// AXS15231B datasheet V0.5: Display On comes more than 120 ms after Sleep Out (power-on sequence, 7.x), and Sleep In is
-// followed by 120 ms before the panel may be left alone (deep standby sequence 1.5.5); the same 120 ms is kept between
-// a Sleep In and the next Sleep Out.
-#define PANEL_SLEEP_SETTLE_MS 120
-#define PANEL_CMD_SLPIN 0x10
-#define PANEL_CMD_SLPOUT 0x11
-// Whether the screen-off state puts the panel into Sleep In. The datasheet does not say whether the touch part keeps
-// scanning and raising TP_INT then; the board test (audit T3) decides, and if a touch no longer wakes the board this
-// becomes false and only Display Off is used.
-#define PANEL_SLEEP_IN 1
 
 // After the battery latch opens on battery, VSYS and the 3V3 rail collapse within milliseconds. Still running this
 // long after the release means VSYS is fed from USB (a charger the firmware cannot see).
@@ -59,12 +50,6 @@ static int64_t msNow() { return esp_timer_get_time() / 1000; }
 static uint16_t toMv(float v) { return v > 0 ? (uint16_t)lroundf(v * 1000) : 0; }
 
 static uint8_t pctByte() { return state.batt_pct >= 0 ? (uint8_t)state.batt_pct : 255; }
-
-// The QSPI framing of a panel command, as the vendor driver sends it (esp_lcd_axs15231b.c tx_param).
-static esp_err_t panelCmd(esp_lcd_panel_io_handle_t io, uint8_t cmd)
-{
-  return esp_lcd_panel_io_tx_param(io, (int)((0x02u << 24) | ((uint32_t)cmd << 8)), nullptr, 0);
-}
 
 void Touch349Board::powerBegin()
 {
@@ -103,16 +88,15 @@ void Touch349Board::batteryReading(float volts, bool rest)
     ESP_LOGW("power", "battery %u mV under %u mV, confirming", mv, guard_.threshold(rest));
     PowerLog_Add(PowerEvent::BatteryLow, now(), mv, pctByte(), rest, guard_.threshold(rest));
   } else if (a == GuardAction::CutOff) {
-    cutOff(mv);
+    cutOff(mv, guard_.threshold(rest));
   }
 }
 
 // Opens the battery latch. On battery the board is off a few ms later (PWR or USB starts it again); everything that
 // must survive is written before. Still running afterwards = external power: latch closed again, logged, and no new
 // attempt for a while.
-void Touch349Board::cutOff(uint16_t mv)
+void Touch349Board::cutOff(uint16_t mv, uint16_t thr)
 {
-  uint16_t thr = guard_.threshold(true);
   ESP_LOGW("power", "battery %u mV: cut-off", mv);
   PowerLog_Add(PowerEvent::CutOff, now(), mv, pctByte(), 0, thr);
   Prefs prefs;
@@ -177,31 +161,9 @@ void Touch349Board::backlightPower(bool on)
   }
 }
 
-void Touch349Board::panelSleep(bool sleep)
-{
-  if (!io_ || !panel_ || sleep == panel_asleep_) return;
-  if (sleep) {
-    esp_lcd_panel_disp_on_off(panel_, false);
-#if PANEL_SLEEP_IN
-    panelCmd(io_, PANEL_CMD_SLPIN);
-#endif
-    panel_slept_ms_ = msNow();
-    panel_asleep_ = true;
-    return;
-  }
-#if PANEL_SLEEP_IN
-  int64_t since = msNow() - panel_slept_ms_;
-  if (since < PANEL_SLEEP_SETTLE_MS) vTaskDelay(pdMS_TO_TICKS(PANEL_SLEEP_SETTLE_MS - since));
-  panelCmd(io_, PANEL_CMD_SLPOUT);
-  vTaskDelay(pdMS_TO_TICKS(PANEL_SLEEP_SETTLE_MS));
-#endif
-  esp_lcd_panel_disp_on_off(panel_, true);
-  panel_asleep_ = false;
-}
-
-// Off: the picture collapses, the light goes out, the backlight supply and the panel go to sleep; the board keeps
-// running (Wi-Fi, HTTP). On: panel and supply first, with the light dark, then the next render unfolds the current page
-// and brings the light up to lightPct().
+// Off: the picture collapses, the light goes out, the backlight supply is switched off; the board keeps running (Wi-Fi,
+// HTTP). On: the supply first, with the light dark, then the next render unfolds the current page and brings the light
+// up to lightPct().
 void Touch349Board::setDisplayOn(bool on)
 {
   if (on == display_on_) {
@@ -210,7 +172,6 @@ void Touch349Board::setDisplayOn(bool on)
   level_until_ms_ = 0;
   if (on) {
     setPowerLatch(true);  // PWR hold may have opened it
-    panelSleep(false);
     backlightPower(true);
     display_on_ = true;
     unfold_next_ = true;
@@ -224,7 +185,6 @@ void Touch349Board::setDisplayOn(bool on)
   fadeBacklight(lightPct(), 0, 100);
   setDuty(0);
   backlightPower(false);
-  panelSleep(true);
   display_on_ = false;
   Adc_LoadStep();  // the backlight's current is gone: the rise that follows is no charger
 }
@@ -390,16 +350,6 @@ void Touch349Board::nightSleep(NightInputs in)
   setDisplayOn(true);
   ESP_LOGI("sleep", "awake after %d s (%s), %u timer steps, %u stray wake-ups", (int)slept_s,
            by_hand ? "hand" : SLEEP_BLOCK_NAMES[(int)ended], timer_steps, strays);
-}
-
-// Knock diagnostics (knocks since boot, the biggest jump off the baseline in g in the last ~4 s, accelerometer reads
-// per second) and the power log (core/PowerLog.h): [seq, local time, event, arg, b, pct, mV, a, c, d], newest first.
-std::string Touch349Board::statusExtra() const
-{
-  char knock[80];
-  snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(),
-           Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
-  return std::string(knock) + ",\"power_log\":" + PowerLog_Json(POWERLOG_SLOTS);
 }
 
 #endif  // BOARD_TOUCH349
