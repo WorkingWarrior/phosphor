@@ -15,6 +15,10 @@
 #include <sys/stat.h>
 #include "Stations.h"
 #include "../../../core/net.h"
+#include "../../../core/TimeZone.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <time.h>
 
 namespace settings {
 
@@ -35,6 +39,7 @@ struct Values {
   int sleep = 1, sleep_after = 60;
   int lowbatt = 20, lowbatt_dim = 20;
   std::string hide;    // comma list of hidden page keys
+  std::string tz;      // POSIX TZ that replaces the automatic zone; empty = automatic
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
   RadioStation stations[MAX_STATIONS];
@@ -45,8 +50,13 @@ struct Values {
 static Values cur;
 static bool fs_ok = false;
 static uint32_t ver = 1;
-static volatile int pending_off = 0x7fffffff;
-static int applied_off = 0x7fffffff;
+// The zone the weather service reported (its fetch runs in another task) and the TZ string set from it last.
+static char pending_name[48] = "";
+static int pending_off = 0x7fffffff;
+static time_t pending_at = 0;  // when that offset was read (UTC); 0 = the clock was not set then
+static portMUX_TYPE zone_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool zone_dirty = false;  // a new zone, new settings: work the TZ string out again
+static std::string applied_tz;
 
 static void defaults(Values &v)
 {
@@ -105,6 +115,7 @@ static std::string serialize(const Values &v)
   out += "lowbatt=" + std::to_string(v.lowbatt) + "\n";
   out += "lowbatt_dim=" + std::to_string(v.lowbatt_dim) + "\n";
   out += "hide=" + v.hide + "\n";
+  out += "tz=" + v.tz + "\n";
   out += "focus=" + std::to_string(v.focus) + "\n";
   out += "short=" + std::to_string(v.short_b) + "\n";
   out += "long=" + std::to_string(v.long_b) + "\n";
@@ -150,6 +161,19 @@ static bool parse(const std::string &body, Values &v, std::string &err)
       str::trim(val);
       str::lower(val);
       v.hide = clean(val, 120);
+    }
+    else if (k == "tz") {
+      str::trim(val);
+      if (val.length() > 47) { err = "tz is at most 47 characters"; return false; }
+      for (char c : val)
+        if (c < 0x21 || c > 0x7e) { err = "tz must be printable ASCII without spaces"; return false; }
+      // A POSIX TZ string always carries the standard offset (a digit); a zone name like Europe/Warsaw does not, and the
+      // C library here has no zone database, so it would silently run on UTC.
+      if (!val.empty() && val.find_first_of("0123456789") == std::string::npos) {
+        err = "tz must be a POSIX TZ string such as CET-1CEST,M3.5.0,M10.5.0/3";
+        return false;
+      }
+      v.tz = val;
     }
     else if (k == "focus") v.focus = atol(val.c_str());
     else if (k == "short") v.short_b = atol(val.c_str());
@@ -288,13 +312,12 @@ bool apply(const std::string &body, std::string &err)
 {
   auto v = std::make_unique<Values>(cur);
   if (!parse(body, *v, err)) return false;
-  bool moved = fabsf(v->lat - cur.lat) > 0.0001f || fabsf(v->lon - cur.lon) > 0.0001f;
   cur = std::move(*v);
   if (!save(cur)) {
     err = "could not write the settings file";
     return false;
   }
-  if (moved) applied_off = 0x7fffffff;  // new city: take the next offset the weather reports
+  zone_dirty = true;  // new city or a new tz override: work the TZ string out again
   ver++;
   return true;
 }
@@ -346,20 +369,49 @@ const RadioGroup &group(int i) { return cur.groups[std::clamp(i, 0, cur.n_groups
 int stationCount() { return cur.n_stations; }
 const RadioStation &station(int i) { return cur.stations[std::clamp(i, 0, cur.n_stations - 1)]; }
 
-void setUtcOffset(int seconds) { pending_off = seconds; }
+void setZone(const char *iana, int seconds)
+{
+  portENTER_CRITICAL(&zone_mux);
+  strlcpy(pending_name, iana ? iana : "", sizeof(pending_name));
+  pending_off = seconds;
+  pending_at = time(nullptr);
+  zone_dirty = true;
+  portEXIT_CRITICAL(&zone_mux);
+}
+
+static void applyTz(const std::string &tz)
+{
+  if (tz == applied_tz) return;
+  applied_tz = tz;
+  Net_SetTimezone(tz.c_str());
+}
 
 void tick()
 {
+  if (!cur.tz.empty()) {  // the override wins over whatever the weather says
+    applyTz(cur.tz);
+    return;
+  }
+  const time_t VALID = 1704067200;  // 2024-01-01: before it the system clock is not set (no NTP answer yet)
+  portENTER_CRITICAL(&zone_mux);
+  bool dirty = zone_dirty;
+  char name[sizeof(pending_name)];
+  strlcpy(name, pending_name, sizeof(name));
   int off = pending_off;
-  if (off == 0x7fffffff || off == applied_off) return;
-  applied_off = off;
-  // POSIX TZ counts the other way: UTC+3 is "<+03>-3", UTC+5:30 is "<+0530>-5:30"
-  int a = std::abs(off) / 60, h = a / 60, m = a % 60;
-  char tz[32];
-  const char *sign = off >= 0 ? "+" : "-", *posix_sign = off >= 0 ? "-" : "";
-  if (m) snprintf(tz, sizeof(tz), "<%s%02d%02d>%s%d:%02d", sign, h, m, posix_sign, h, m);
-  else snprintf(tz, sizeof(tz), "<%s%02d>%s%d", sign, h, posix_sign, h);
-  Net_SetTimezone(tz);
+  time_t at = pending_at;
+  portEXIT_CRITICAL(&zone_mux);
+  if (!dirty || off == 0x7fffffff) return;
+  // The offset is read against the instant it was reported at, not the time now: hours later daylight saving may have
+  // changed and the old offset would read as the other half of the rule (a standard offset an hour off). Reported before
+  // the clock was set: the time now is the best guess, once there is one.
+  if (at < VALID) at = time(nullptr);
+  if (at < VALID) return;  // daylight saving cannot be told yet, try again
+  portENTER_CRITICAL(&zone_mux);
+  zone_dirty = false;
+  portEXIT_CRITICAL(&zone_mux);
+  char tz[48];
+  tz_posixFor(name, off, at, tz, sizeof(tz));
+  applyTz(tz);
 }
 
 }  // namespace settings

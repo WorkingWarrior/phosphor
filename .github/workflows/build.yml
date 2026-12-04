@@ -62,6 +62,8 @@ jobs:
           /tmp/runner_fair
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/weekday firmware/test/weekday_host_test.cpp
           /tmp/weekday
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/timezone firmware/test/timezone_host_test.cpp
+          /tmp/timezone
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/charge_trend firmware/test/charge_trend_host_test.cpp
           /tmp/charge_trend
           python3 tools/check_layout.py

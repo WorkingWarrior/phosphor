@@ -45,6 +45,7 @@
 #include "Wifi.h"
 #include "Watchdog.h"
 #include "state.h"
+#include "TimeZone.h"
 #include "UpdateCheck.h"
 #if __has_include("../../secrets.h")
 #include "../../secrets.h"
@@ -71,6 +72,8 @@ enum : uint32_t { SYNC_NTP = 1, SYNC_ZONE = 2 };
 static std::atomic<uint32_t> sync_wanted{ 0 };
 // The core builds with -mdisable-hardware-atomics, so exchange() and fetch_or() are calls to __atomic_*_4 in IDF's
 // newlib. For a variable in internal RAM, as this one, they are an S32C1I compare-and-swap loop without a lock.
+static const int32_t RTC_OFF_UNKNOWN = INT32_MIN;
+static int32_t rtc_off = RTC_OFF_UNKNOWN;  // the UTC offset the RTC's local time was last written under (NVS "rtc_off")
 static TickType_t last_retry = 0;  // when Net_Loop last tried the saved network
 
 static bool assets_ok = false;  // the asset pack upload of the current request so far
@@ -508,6 +511,9 @@ static void syncTime()
     return;
   }
   board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
+  int off = tz_offsetAt(secs);
+  rtc_off = off;
+  if (prefs.getInt("rtc_off", RTC_OFF_UNKNOWN) != off) prefs.putInt("rtc_off", off);
   time_synced_ms = (esp_timer_get_time() / 1000) | 1;
   ESP_LOGI("time", "RTC synced from NTP: %02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
 }
@@ -515,6 +521,10 @@ static void syncTime()
 void Net_Begin(bool force_portal)
 {
   prefs.begin("rlcd", false);
+  rtc_off = prefs.getInt("rtc_off", RTC_OFF_UNKNOWN);
+  // The zone before any network: Net_ZoneCheck needs it after a restart without Wi-Fi (startServices sets it again).
+  setenv("TZ", prefs.getString("tz", TZ_ISTANBUL).c_str(), 1);
+  tzset();
   state.name = prefs.getString("name", defaultName().c_str());
   state.home = Mode::Clock;
   state.mode = Mode::Clock;
@@ -570,6 +580,11 @@ void Net_Begin(bool force_portal)
 void Net_Loop()
 {
   Improv_Poll();
+  static TickType_t last_zone_check = 0;
+  if (xTaskGetTickCount() - last_zone_check > pdMS_TO_TICKS(60000)) {
+    last_zone_check = xTaskGetTickCount();
+    Net_ZoneCheck();
+  }
   if (Net_Connected()) {
     if (!services_started) {
       startServices();
@@ -620,4 +635,31 @@ void Net_SetTimezone(const char *posix_tz)
   tzset();
   if (time_synced_ms) sync_wanted.fetch_or(SYNC_ZONE);  // the system clock has NTP time: copy it again, in the new zone
   ESP_LOGI("time", "time zone: %s", posix_tz);
+}
+
+// The RTC holds local time written under rtc_off. If the zone's daylight saving changed since (the Wi-Fi was off all night,
+// so no NTP answer could say so), the same instant has another local time now: move the RTC to it.
+void Net_ZoneCheck()
+{
+  const char *tz = getenv("TZ");
+  if (rtc_off == RTC_OFF_UNKNOWN || !tz || !strchr(tz, ',')) return;  // only a TZ with daylight saving rules can shift
+  DateTime n = board().now();
+  if (n.year < 2024 || n.month < 1 || n.month > 12 || n.day < 1) return;  // no valid RTC reading: leave it alone
+  int new_off;
+  struct tm t;
+  if (!tz_rtcShift(n.year, n.month, n.day, n.hour, n.minute, n.second, rtc_off, new_off, t)) return;
+  board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
+  ESP_LOGI("time", "RTC moved to %02d:%02d:%02d (offset %+d s -> %+d s)", t.tm_hour, t.tm_min, t.tm_sec, rtc_off, new_off);
+  rtc_off = new_off;
+  prefs.putInt("rtc_off", new_off);
+}
+
+void Net_ForgetRtcZone()
+{
+  rtc_off = RTC_OFF_UNKNOWN;
+  Prefs p;  // main calls this before Net_Begin has opened the shared handle
+  if (p.begin("rlcd", false)) {
+    p.remove("rtc_off");
+    p.end();
+  }
 }

@@ -98,6 +98,7 @@ static void syncClockFromBuild()
   build.minute %= 60;
   build.hour %= 24;
   board().setTime(build);
+  Net_ForgetRtcZone();  // the build time is a guess, the offset it was written under is not known
 }
 
 static void readSensors()

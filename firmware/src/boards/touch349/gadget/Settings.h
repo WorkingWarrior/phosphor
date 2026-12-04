@@ -77,8 +77,9 @@ const RadioGroup &group(int i);
 int stationCount();
 const RadioStation &station(int i);
 
-// UTC offset reported by the weather service for the chosen city; sets the clock's time zone.
-void setUtcOffset(int seconds);
+// Zone name (IANA, e.g. "Europe/Warsaw") and UTC offset reported by the weather service for the chosen city; they set the
+// clock's time zone, with daylight saving rules for the zones TimeZone.h knows. The tz= setting overrides them.
+void setZone(const char *iana, int seconds);
 void tick();  // main loop: applies a new time zone
 
 }  // namespace settings

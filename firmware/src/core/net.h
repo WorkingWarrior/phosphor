@@ -15,3 +15,8 @@ int Net_Rssi();
 void Net_ResetWifi();
 // POSIX TZ string, e.g. "<+03>-3"; kept in NVS for the next boot, the RTC is resynced.
 void Net_SetTimezone(const char *posix_tz);
+// Corrects the RTC when the daylight saving offset changed while it could not be told (Wi-Fi off for the night). Reads the
+// RTC only, no Wi-Fi; cheap, safe to call often. Does nothing unless the offset the RTC was written under is known.
+void Net_ZoneCheck();
+// The RTC was set from something other than NTP, so the offset it holds is unknown: ZoneCheck stays idle until the next NTP sync.
+void Net_ForgetRtcZone();
