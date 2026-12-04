@@ -68,6 +68,8 @@ jobs:
           /tmp/charge_trend
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/power_log firmware/test/power_log_host_test.cpp
           /tmp/power_log
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/battery_guard firmware/test/battery_guard_host_test.cpp
+          /tmp/battery_guard
           python3 tools/check_layout.py
 
       # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.
