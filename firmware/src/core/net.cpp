@@ -2,6 +2,7 @@
 //
 //   GET  /         control page (send text or an image from any browser)
 //   GET  /status   JSON status
+//   GET  /power    the power log, newest first (core/PowerLog.h): [[seq, local time, event, arg, b, pct, mV, a, c, d], ...]
 //   GET  /screen   what is on screen now, local pages too, in the board's format (RGB565)
 //   POST /text     text=..., title=..., ttl=seconds
 //   POST /image    multipart file in the board's frame format (RGB565 640x172), ttl=seconds
@@ -46,6 +47,7 @@
 #include "Watchdog.h"
 #include "state.h"
 #include "TimeZone.h"
+#include "PowerLog.h"
 #include "UpdateCheck.h"
 #if __has_include("../../secrets.h")
 #include "../../secrets.h"
@@ -204,6 +206,12 @@ static void setupRoutes()
   });
 
   http::on("/status", HTTP_GET, sendStatus);
+
+  // Not in /status: 40 records are about 2 KB, more than its buffer.
+  http::on("/power", HTTP_GET, [](http::Req &r) {
+    std::string json = PowerLog_Json(POWERLOG_SLOTS) + "\n";
+    r.send(200, "application/json", json.c_str(), json.length());
+  });
 
   http::on("/screen", HTTP_GET, [](http::Req &r) {
     const uint8_t *buf = state.mode == Mode::Image ? state.image : nullptr;
