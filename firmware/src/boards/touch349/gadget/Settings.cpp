@@ -16,6 +16,7 @@
 #include "Stations.h"
 #include "../../../core/net.h"
 #include "../../../core/TimeZone.h"
+#include "../../../core/ZoneMailbox.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <time.h>
@@ -50,12 +51,14 @@ struct Values {
 static Values cur;
 static bool fs_ok = false;
 static uint32_t ver = 1;
-// The zone the weather service reported (its fetch runs in another task) and the TZ string set from it last.
-static char pending_name[48] = "";
-static int pending_off = 0x7fffffff;
-static time_t pending_at = 0;  // when that offset was read (UTC); 0 = the clock was not set then
-static portMUX_TYPE zone_mux = portMUX_INITIALIZER_UNLOCKED;
-static bool zone_dirty = false;  // a new zone, new settings: work the TZ string out again
+// The zone the weather service reported (its fetch runs in another task), handed to tick() in the main loop
+// (core/ZoneMailbox.h), and the TZ string set from it last (main loop only).
+struct ZoneLock {
+  portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  void lock() { portENTER_CRITICAL(&mux); }
+  void unlock() { portEXIT_CRITICAL(&mux); }
+};
+static ZoneMailbox<ZoneLock> zone;
 static std::string applied_tz;
 
 static void defaults(Values &v)
@@ -317,7 +320,7 @@ bool apply(const std::string &body, std::string &err)
     err = "could not write the settings file";
     return false;
   }
-  zone_dirty = true;  // new city or a new tz override: work the TZ string out again
+  zone.invalidate();  // new city or a new tz override: work the TZ string out again
   ver++;
   return true;
 }
@@ -369,15 +372,7 @@ const RadioGroup &group(int i) { return cur.groups[std::clamp(i, 0, cur.n_groups
 int stationCount() { return cur.n_stations; }
 const RadioStation &station(int i) { return cur.stations[std::clamp(i, 0, cur.n_stations - 1)]; }
 
-void setZone(const char *iana, int seconds)
-{
-  portENTER_CRITICAL(&zone_mux);
-  strlcpy(pending_name, iana ? iana : "", sizeof(pending_name));
-  pending_off = seconds;
-  pending_at = time(nullptr);
-  zone_dirty = true;
-  portEXIT_CRITICAL(&zone_mux);
-}
+void setZone(const char *iana, int seconds) { zone.publish(iana, seconds, time(nullptr)); }
 
 static void applyTz(const std::string &tz)
 {
@@ -393,25 +388,18 @@ void tick()
     return;
   }
   const time_t VALID = 1704067200;  // 2024-01-01: before it the system clock is not set (no NTP answer yet)
-  portENTER_CRITICAL(&zone_mux);
-  bool dirty = zone_dirty;
-  char name[sizeof(pending_name)];
-  strlcpy(name, pending_name, sizeof(name));
-  int off = pending_off;
-  time_t at = pending_at;
-  portEXIT_CRITICAL(&zone_mux);
-  if (!dirty || off == 0x7fffffff) return;
+  ZoneReport r;
+  uint32_t gen;
+  if (!zone.take(r, gen) || r.off == ZONE_OFF_UNKNOWN) return;
   // The offset is read against the instant it was reported at, not the time now: hours later daylight saving may have
   // changed and the old offset would read as the other half of the rule (a standard offset an hour off). Reported before
   // the clock was set: the time now is the best guess, once there is one.
-  if (at < VALID) at = time(nullptr);
-  if (at < VALID) return;  // daylight saving cannot be told yet, try again
-  portENTER_CRITICAL(&zone_mux);
-  zone_dirty = false;
-  portEXIT_CRITICAL(&zone_mux);
+  time_t at = r.at >= VALID ? r.at : time(nullptr);
+  if (at < VALID) return;  // daylight saving cannot be told yet: stays pending, tried again
   char tz[48];
-  tz_posixFor(name, off, at, tz, sizeof(tz));
+  tz_posixFor(r.name, r.off, at, tz, sizeof(tz));
   applyTz(tz);
+  zone.ack(gen);  // a report published since take() has a newer generation and stays pending
 }
 
 }  // namespace settings

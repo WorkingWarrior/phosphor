@@ -415,3 +415,20 @@ Pozostałe uwagi z przeglądu kodu (niski priorytet, nie poprawione):
 - `tick()` nie stosuje offsetu bez NTP;
 - próg pełnego naładowania w `ChargeTrend` bez histerezy;
 - brak blokady na `ChargeTrend` między zadaniami.
+
+## 13. Review follow-up (2026-12-16)
+
+Fixes after the independent code review of PR #1, on the same branch; the current design is documented in English in
+`architecture/power-management.md`.
+
+- P1 light sleep: `esp_light_sleep_start()`, the timer and the GPIO wake-up setup are checked; refused or failed entries
+  are paused and retried with a bound (`SleepEntryFailures`, `NightPolicy.h`), then the sleep gives up, restores the
+  device through the common exit path and holds off for 15 min (`SleepBlock::SleepFailing`). New log event `SleepFailed`,
+  wake cause `SleepError`.
+- P1 time zone race: `Settings.cpp` publishes the zone through `core/ZoneMailbox.h` (generation counter, snapshot and
+  generation taken together, acknowledged after applying). The HTTP-side `zone_dirty` write without the lock is gone too.
+- P2 cut-off wait: bounded to 5 s (`LatchReleaseCheck`, `BatteryGuard.h`); PWR held past it leaves the latch open and the
+  check runs on from the main loop; nothing closes the latch while it runs. New log event `CutOffHeld`.
+- The `DstShift` event (12.5) is now written by `Net_ZoneCheck`.
+- Host tests: `night_policy`, `battery_guard` extended, new `zone_mailbox` (incl. a two-thread run). Board validation of
+  these fixes: pending, as everything in 12.5.

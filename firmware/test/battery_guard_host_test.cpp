@@ -96,6 +96,56 @@ int main()
   CHECK(BatteryGuard::REARM_MV > BatteryGuard::CUTOFF_REST_MV && BatteryGuard::CUTOFF_REST_MV > BatteryGuard::CUTOFF_LOAD_MV,
         "threshold order");
 
+  // P2: after the latch release, external power vs. PWR held (LatchReleaseCheck)
+  {
+    // PWR up all the time: external power proven after EXTERNAL_MS, inside the blocking window
+    LatchReleaseCheck c;
+    c.start(1000);
+    uint32_t t = 1000;
+    bool ext = false;
+    while (!c.blockExpired(t) && !ext) ext = c.feed(t += 50, false);
+    CHECK(ext && t - 1000 == LatchReleaseCheck::EXTERNAL_MS, "external after %u ms", (unsigned)(t - 1000));
+    CHECK(!c.active(), "check still active after the verdict");
+  }
+  {
+    // PWR held for good (a stuck key): never "external", and the blocking part ends after BLOCK_MS
+    LatchReleaseCheck c;
+    c.start(0);
+    uint32_t t = 0;
+    int steps = 0;
+    while (!c.blockExpired(t)) {
+      CHECK(!c.feed(t += 50, true), "held PWR read as external at %u ms", (unsigned)t);
+      steps++;
+    }
+    CHECK(t == LatchReleaseCheck::BLOCK_MS && steps == (int)(LatchReleaseCheck::BLOCK_MS / 50), "blocked %u ms", (unsigned)t);
+    CHECK(c.active(), "the check must go on from the loop with the latch open");
+    // the loop keeps feeding: still held an hour later -> still no verdict; let go -> external after EXTERNAL_MS
+    for (; t < 3600000; t += 1000) CHECK(!c.feed(t, true), "held for an hour read as external");
+    uint32_t last_down = t - 1000;  // the window runs from the last sample that saw PWR down
+    while (!c.feed(t, false)) t += 50;
+    CHECK(t - last_down == LatchReleaseCheck::EXTERNAL_MS, "after release: %u ms", (unsigned)(t - last_down));
+  }
+  {
+    // PWR bouncing (taps every second): each press restarts the window, no verdict while it goes on
+    LatchReleaseCheck c;
+    c.start(0);
+    bool ext = false;
+    for (uint32_t t = 50; t < 20000; t += 50) ext |= c.feed(t, t % 1000 < 100);
+    CHECK(!ext, "taps every second proved external power");
+    // a cancelled or finished check never reports and never blocks
+    c.cancel();
+    CHECK(!c.feed(30000, false) && !c.blockExpired(60000), "inactive check acted");
+  }
+  {
+    // millisecond counter wrap (uint32_t, ~49.7 days): differences stay right
+    LatchReleaseCheck c;
+    uint32_t t = 0xFFFFFFFFu - 1000;
+    c.start(t);
+    bool ext = false;
+    for (int i = 0; i < 100 && !ext; i++) ext = c.feed(t += 50, false);
+    CHECK(ext && !c.blockExpired(t), "wrap: external %d", ext);
+  }
+
   std::printf("%s: %d failure(s)\n", fails ? "FAILED" : "ok", fails);
   return fails ? 1 : 0;
 }

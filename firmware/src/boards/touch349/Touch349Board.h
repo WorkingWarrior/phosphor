@@ -112,6 +112,8 @@ class Touch349Board : public Board {
   void nightSleep(NightInputs in);
   void backlightPower(bool on);
   void cutOff(uint16_t mv, uint16_t thr);  // thr: the threshold the reading fell under (for the log)
+  void pollLatchCheck();   // main loop: a cut-off that waits for PWR to come up
+  void cutOffSurvived();   // still running with the latch open: external power
   bool clearExpanderIrqLocked();  // the caller holds expander_mx_; false when the read failed
   void setDuty(int pct);
   void fadeBacklight(int from_pct, int to_pct, int ms);
@@ -179,6 +181,10 @@ class Touch349Board : public Board {
   // power manager state (Touch349Power.cpp)
   BatteryGuard guard_;
   int64_t guard_quiet_until_ms_ = 0;  // a cut-off found external power: no new attempt before this
+  LatchReleaseCheck latch_check_;     // active from a cut-off's latch release until external power is proven
+  uint16_t cut_mv_ = 0, cut_thr_ = 0; // the cut-off in progress, for the log
+  bool cut_was_on_ = false;           // the screen was on when it began: back on if external power is proven
+  int64_t sleep_holdoff_until_ms_ = 0;  // a night sleep gave up after failed entries: no new one before this
   int64_t power_tick_ms_ = 0;
   int8_t night_seen_ = -1, charge_seen_ = -1;  // last logged state, -1 = not known yet (no record at boot)
   SleepBlock blocked_logged_ = SleepBlock::None;

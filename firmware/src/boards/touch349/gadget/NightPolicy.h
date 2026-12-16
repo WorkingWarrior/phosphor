@@ -21,11 +21,13 @@ enum class SleepBlock : uint8_t {
   Study,         // a study session runs
   UsbHost,       // sleep=1 and a USB host is connected
   Charging,      // sleep=1 and the battery reads as charging
+  SleepFailing,  // light sleep could not be entered several times in a row: no new attempt for NIGHT_SLEEP_HOLDOFF_S
   COUNT
 };
 
 const char *const SLEEP_BLOCK_NAMES[] = { "none", "disabled", "not_night", "clock_invalid", "alarm_near", "ringing",
-                                          "timer", "radio", "study", "usb_host", "charging" };
+                                          "timer", "radio", "study", "usb_host", "charging",
+                                          "sleep_failing" };
 static_assert(sizeof(SLEEP_BLOCK_NAMES) / sizeof(SLEEP_BLOCK_NAMES[0]) == (int)SleepBlock::COUNT, "a name per block");
 
 // The radio needs Wi-Fi back before the alarm, so the board wakes this many minutes early.
@@ -41,6 +43,7 @@ struct NightInputs {
   bool alarm_on = false;
   int alarm_min = 0;           // alarm, minute of the day
   bool usb_host = false, charging = false;
+  bool sleep_holdoff = false;  // the last night sleep gave up after failed light-sleep entries (SleepEntryFailures)
 };
 
 // Inside [start, end) of a window that may wrap past midnight.
@@ -64,6 +67,7 @@ inline SleepBlock nightSleepBlock(const NightInputs &in)
   if (in.alarm_on && (in.alarm_min - m + 1440) % 1440 <= NIGHT_ALARM_LEAD_MIN) return SleepBlock::AlarmNear;
   if (in.sleep_mode < 2 && in.usb_host) return SleepBlock::UsbHost;
   if (in.sleep_mode < 2 && in.charging) return SleepBlock::Charging;
+  if (in.sleep_holdoff) return SleepBlock::SleepFailing;
   return SleepBlock::None;
 }
 
@@ -83,3 +87,36 @@ inline int nightSecondsToEvent(const NightInputs &in, int max_s)
   if (in.alarm_on) best = std::min(best, until((in.alarm_min - NIGHT_ALARM_LEAD_MIN + 1440) % 1440));
   return best < 1 ? 1 : best;
 }
+
+// Failed light-sleep entries (esp_light_sleep_start() or the step's timer wake-up refused). Each failure costs an awake
+// pause that grows with the run of failures, so a cause that persists can never turn the sleep loop into a busy loop;
+// after NIGHT_SLEEP_MAX_FAILS in a row, or at once for a failure that cannot go away by itself (the task's stack is not
+// in internal RAM), the night sleep gives up and the board stays awake for NIGHT_SLEEP_HOLDOFF_S before it tries again.
+// A refused entry is often harmless (a wake-up line went low just before: a hand on the glass), so one is no reason to
+// give up. A step that really slept ends the run.
+#define NIGHT_SLEEP_MAX_FAILS 5
+#define NIGHT_SLEEP_BACKOFF_MS 500       // the pause after the n-th failure in a row: n * this, at most the cap
+#define NIGHT_SLEEP_BACKOFF_MAX_MS 2000
+#define NIGHT_SLEEP_HOLDOFF_S (15 * 60)
+
+class SleepEntryFailures {
+ public:
+  // One failed entry. Returns false when the night sleep must give up; else pause_ms is the awake pause before the next
+  // attempt.
+  bool onFailure(bool permanent, uint32_t &pause_ms)
+  {
+    total_++;
+    run_++;
+    pause_ms = 0;
+    if (permanent || run_ >= NIGHT_SLEEP_MAX_FAILS) return false;
+    pause_ms = std::min<uint32_t>((uint32_t)run_ * NIGHT_SLEEP_BACKOFF_MS, NIGHT_SLEEP_BACKOFF_MAX_MS);
+    return true;
+  }
+  void onSlept() { run_ = 0; }
+  int run() const { return run_; }
+  int total() const { return total_; }
+
+ private:
+  int run_ = 0;    // failures in a row
+  int total_ = 0;  // in this night sleep
+};

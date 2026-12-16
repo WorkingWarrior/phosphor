@@ -69,3 +69,37 @@ class BatteryGuard {
   uint32_t last_ms_ = 0;
   bool after_cut_ = false;
 };
+
+// After the battery latch is released: is the board still running because of external power, or only because PWR is
+// held (the PWR circuit feeds SYS_EN past the latch)? External power is proven once PWR has been up for EXTERNAL_MS in
+// one go. The caller blocks for at most BLOCK_MS: a PWR that stays down (a stuck key, a hand on it) must not keep the
+// main loop, and with it the UI, HTTP and the watchdog's purpose, waiting without end. Past that the latch stays open
+// (the hardware protection is untouched: on battery the board goes off the moment PWR comes up) and the board keeps
+// feeding the check from its loop.
+class LatchReleaseCheck {
+ public:
+  static constexpr uint32_t EXTERNAL_MS = 2000;
+  static constexpr uint32_t BLOCK_MS = 5000;
+
+  void start(uint32_t now_ms)
+  {
+    start_ms_ = up_since_ms_ = now_ms;
+    active_ = true;
+  }
+  // One look at PWR; true = external power proven (the check ends).
+  bool feed(uint32_t now_ms, bool pwr_down)
+  {
+    if (!active_) return false;
+    if (pwr_down) up_since_ms_ = now_ms;
+    if (now_ms - up_since_ms_ < EXTERNAL_MS) return false;
+    active_ = false;
+    return true;
+  }
+  bool active() const { return active_; }
+  bool blockExpired(uint32_t now_ms) const { return active_ && now_ms - start_ms_ >= BLOCK_MS; }
+  void cancel() { active_ = false; }
+
+ private:
+  uint32_t start_ms_ = 0, up_since_ms_ = 0;
+  bool active_ = false;
+};

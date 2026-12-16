@@ -142,6 +142,55 @@ int main()
   CHECK(sleepLoopExit(in, 0) == 6 * 3600 + 28 * 60, "alarm lead: %d", sleepLoopExit(in, 0));
   CHECK(sleepLoopExit(in, 10) == 6 * 3600 + 28 * 60, "alarm lead, strays: %d", sleepLoopExit(in, 10));
 
+  // a night sleep that gave up after failed entries holds off: the last reason, after every user-facing one
+  in = night(3, 0);
+  in.sleep_holdoff = true;
+  CHECK(nightSleepBlock(in) == SleepBlock::SleepFailing, "holdoff: %s", name(nightSleepBlock(in)));
+  in.radio_active = true;
+  CHECK(nightSleepBlock(in) == SleepBlock::Radio, "radio before holdoff: %s", name(nightSleepBlock(in)));
+  in = night(12, 0);
+  in.sleep_holdoff = true;
+  CHECK(nightSleepBlock(in) == SleepBlock::NotNight, "holdoff by day: %s", name(nightSleepBlock(in)));
+
+  // P1: failed light-sleep entries. A cause that persists ends the sleep after NIGHT_SLEEP_MAX_FAILS attempts, every
+  // attempt after an awake pause, so the loop can never spin; the total pause stays far below the watchdog (40 s).
+  {
+    SleepEntryFailures f;
+    uint32_t pause = 0, total_pause = 0;
+    int attempts = 0;
+    while (f.onFailure(false, pause)) {
+      attempts++;
+      CHECK(pause >= NIGHT_SLEEP_BACKOFF_MS && pause <= NIGHT_SLEEP_BACKOFF_MAX_MS, "pause %u", (unsigned)pause);
+      total_pause += pause;
+      CHECK(attempts < 100, "never gives up");
+      if (attempts >= 100) break;
+    }
+    CHECK(attempts == NIGHT_SLEEP_MAX_FAILS - 1, "retries before giving up: %d", attempts);
+    CHECK(f.total() == NIGHT_SLEEP_MAX_FAILS && pause == 0, "total %d, pause %u", f.total(), (unsigned)pause);
+    CHECK(total_pause == 500 + 1000 + 1500 + 2000, "total pause %u ms", (unsigned)total_pause);
+  }
+  {
+    // pauses grow, then hold at the cap; a step that really slept ends the run (isolated refusals never add up)
+    SleepEntryFailures f;
+    uint32_t p1, p2;
+    f.onFailure(false, p1);
+    f.onFailure(false, p2);
+    CHECK(p2 > p1, "pause grows: %u then %u", (unsigned)p1, (unsigned)p2);
+    for (int night_step = 0; night_step < 1000; night_step++) {
+      uint32_t p;
+      CHECK(f.onFailure(false, p), "an isolated refusal gave up at step %d", night_step);
+      f.onSlept();
+    }
+    CHECK(f.run() == 0 && f.total() == 1002, "run %d total %d", f.run(), f.total());
+  }
+  {
+    // a failure that cannot go away by itself (ESP_ERR_NOT_ALLOWED: stack not in internal RAM) gives up at once
+    SleepEntryFailures f;
+    uint32_t p = 123;
+    CHECK(!f.onFailure(true, p) && p == 0, "permanent failure retried");
+  }
+  CHECK(NIGHT_SLEEP_HOLDOFF_S >= 60, "holdoff too short to stop a sleep/wake cycle");
+
   std::printf("%s: %d failure(s)\n", fails ? "FAILED" : "ok", fails);
   return fails ? 1 : 0;
 }

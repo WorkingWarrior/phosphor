@@ -31,10 +31,15 @@ enum class PowerEvent : uint8_t {
   BatteryLow,     // a = the cut-off threshold in mV; the voltage stays under it, the cut-off is being confirmed
   CutOff,         // a = threshold mV: the battery latch is released now
   CutOffSkipped,  // arg = 1: still running after the release, so on external power; arg = 2: USB host present
-  DstShift,       // a = new UTC offset in minutes + 1440 (the RTC moved to the new local time)
+  DstShift,       // a = new UTC offset in minutes + 1440 (the RTC moved to the new local time), c = old one, same
+  SleepFailed,    // arg = stage (1 wake-up sources, 2 light-sleep entry, 3 the step's timer), b = failures in a row,
+                  // a = the esp_err_t (low 16 bits), c = failures in this night sleep; d = 1: the sleep gave up
+  CutOffHeld,     // a = threshold mV: PWR still held when the external-power check timed out; the latch stays open,
+                  // so on battery the board goes off when PWR is let go (the PWR circuit bypasses the latch)
 };
 
-enum class WakeCause : uint8_t { None = 0, Touch, PwrKey, BootKey, Policy, Battery };
+// Battery: a cut-off is waiting for PWR to be let go; SleepError: light sleep could not be entered (see SleepFailed).
+enum class WakeCause : uint8_t { None = 0, Touch, PwrKey, BootKey, Policy, Battery, SleepError };
 
 #define POWERLOG_SLOTS 40
 

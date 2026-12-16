@@ -663,6 +663,7 @@ void Net_ZoneCheck()
   if (!tz_rtcShift(n.year, n.month, n.day, n.hour, n.minute, n.second, rtc_off, new_off, t)) return;
   board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
   ESP_LOGI("time", "RTC moved to %02d:%02d:%02d (offset %+d s -> %+d s)", t.tm_hour, t.tm_min, t.tm_sec, rtc_off, new_off);
+  PowerLog_Add(PowerEvent::DstShift, board().now(), 0, 255, 0, (uint16_t)(new_off / 60 + 1440), (uint16_t)(rtc_off / 60 + 1440));
   rtc_off = new_off;
   prefs.putInt("rtc_off", new_off);
 }
