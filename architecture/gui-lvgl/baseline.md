@@ -120,13 +120,8 @@ Build warnings: 0 (`./build.sh`).
 
 ## Stage 2 tasks carried over
 
-- **Attribute the 348 048 B of PSRAM** missing after stage 1 beyond the frame buffer: per-allocation accounting
-  (LVGL allocator, `heap_caps` by caps, before/after `lv_init` and the first refresh) and a check across a long run
-  with repeated page and theme cycling. Report it as a leak or not only on that evidence. (Observation, not analysed:
-  in the Degraded run above, without LVGL, free PSRAM read 6 928 332 B at 40 s uptime, against 7 149 520 B at stage 0.)
-- **Measure render, composition and transfer separately**: legacy render (into the canvas), LVGL composition (refresh,
-  draw into the frame buffer), panel transfer (`push_frame`), each timed on its own span so no cost is counted twice
-  (today `render_us` includes `present()`, so it includes the LVGL refresh and the push).
+- **Attribute the 348 048 B of PSRAM** — done in stage 2, see "Stage 2 results" below.
+- **Measure render, composition and transfer separately** — done in stage 2, see "Stage 2 results" below.
 
 ## Deviations from the design in stages 0-1
 
@@ -142,3 +137,38 @@ Build warnings: 0 (`./build.sh`).
 | NVS: `cycle` and `xmas` are in the `ui` namespace | the roadmap's contract table was wrong; the freeze test follows the code | `03` stage 0 table |
 | `menu-05` (CITY) of every theme not in `reference/` | it shows the owner's location | `reference/index.json` |
 | The bridge costs ~9-10 ms per frame (lava and wave lose 3-5 fps) | full-frame PSRAM copy by LVGL; removed by the stage 2-3 screens | findings above |
+
+## Stage 2 results
+
+### PSRAM: the 348 048 B are not a stage 1 cost [HW] V2
+
+The stage 1 table compared two different histories: stage 0 was read 54 s after boot, stage 1 at 615 s, after
+`capture_screens.py` and the touch tests had run. Measured again, both firmwares from a fresh boot with the same steps
+(`app-flash`, clock page, no radio):
+
+| step | stage 0 (95b407e) | stage 2 branch (LVGL bridge) | difference |
+|---|---|---|---|
+| 40 s after boot | 7 149 520 | 6 924 656 | 224 864 |
+| after the first `GET /screen` | 6 928 332 (−221 188) | 6 703 468 (−221 188) | 224 864 |
+| each theme on clock, radio, weather, aquarium | 6 928 332 | 6 703 468 | 224 864 |
+| after a full `capture_screens.py` run | 6 806 176 (−122 156) | **6 581 312** (−122 156) | 224 864 |
+
+- The constant difference, 224 864 B, is the LVGL frame buffer (220 164 B with the allocator header, boot log) plus
+  LVGL's own heap (4 524 B in 44 blocks, counted by the allocator; peak since boot 4 904 B) plus 176 B.
+- The rest of the stage 1 figure is the same on stage 0: the `/screen` snapshot buffer, allocated on the first request
+  and kept (221 188 B, the existing contract, `02` 5.3), and 122 156 B kept after the capture run's history (pages,
+  apps, settings items, skies and system pages in every theme). The stage 2 branch reproduces the stage 1 reading to the
+  byte (6 581 312) after the same history.
+- Not a leak on this evidence: the theme loop changes nothing on either firmware, and the totals match after identical
+  histories. What the 122 156 B are (scene state, decoded pictures, pushed-image buffer, ...) is the same code on both
+  firmwares; it is left to the stage 3 leak check (enter/leave and theme cycles), not attributed here.
+- Instrumentation kept: the boot log prints what each step of `ui::init` takes from PSRAM, and `/diag` reports LVGL's
+  heap (`heap.lvgl.used/peak/blocks`).
+
+### Frame time split [HOST]
+
+`/diag` `frames` now reports three spans that never overlap: `render_us_*` (the legacy drawing, with the LVGL refresh
+and the push that `present()` runs inside it subtracted), `compose_us_*` (an LVGL refresh, push excluded) and
+`push_us_*` (transfer; a failed attempt counts too). Each has `last`, `max` and `avg` over the window. Before stage 2,
+`render_us` included compose and push, and push was also reported on its own (counted twice).
+

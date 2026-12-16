@@ -30,6 +30,11 @@ void radioDry();                     // the ring ran dry while playing, prebuffe
 // I2S interrupt (on_send_q_ovf): the DMA queue had nothing new to send.
 void radioUnderrunFromIsr();
 
+// Where /diag reads the UI's heap use from (LVGL's own allocations, PSRAM): bytes now, the most since boot, blocks.
+// Any task.
+struct UiHeap { uint32_t used, peak, blocks; };
+void setUiHeapSource(UiHeap (*source)());
+
 // The JSON body of GET /diag. Rates (wake-ups/s, fps, CPU shares) cover the time since the previous call, or since
 // boot on the first one. page_names[i] names page i of frameRendered.
 std::string json(const char *const *page_names, int pages);

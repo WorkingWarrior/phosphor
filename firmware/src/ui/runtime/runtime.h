@@ -37,6 +37,9 @@ struct Hooks {
 // hooks, frame() returns the picture last presented. Returns true when LVGL runs.
 bool init(const Hooks &hooks);
 bool ready();
+// LVGL's heap (PSRAM): bytes and blocks held now, the most bytes since boot. Any task.
+struct HeapUse { uint32_t used, peak, blocks; };
+HeapUse heapUse();
 // The caller is the task that owns the UI. Others (HTTP handlers) must not present; they ask the loop to redraw.
 bool isOwner();
 // Draws a finished 640x172 RGB565 picture through the bridge screen and sends it to the panel, now. The picture must

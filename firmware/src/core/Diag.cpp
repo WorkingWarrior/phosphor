@@ -21,7 +21,8 @@ std::atomic<uint32_t> wakes{0};
 std::atomic<uint32_t> rendered{0}, render_last{0}, render_max{0}, render_sum{0};
 std::atomic<uint32_t> composed{0}, compose_last{0}, compose_max{0}, compose_sum{0};
 std::atomic<uint32_t> pushed{0}, push_last{0}, push_max{0}, push_sum{0};
-uint32_t nested_us = 0;  // compose and transfer time since renderBegin(); main loop task only
+uint32_t nested_us = 0;
+std::atomic<UiHeap (*)()> ui_heap{nullptr};  // compose and transfer time since renderBegin(); main loop task only
 std::atomic<uint32_t> flush_timeouts{0};
 std::atomic<uint32_t> page_frames[MAX_PAGES];
 
@@ -83,6 +84,8 @@ struct Window {
 void loopWake() { wakes.fetch_add(1, std::memory_order_relaxed); }
 
 void renderBegin() { nested_us = 0; }
+
+void setUiHeapSource(UiHeap (*source)()) { ui_heap.store(source, std::memory_order_release); }
 
 void frameRendered(int page, uint32_t us)
 {
@@ -179,6 +182,10 @@ std::string json(const char *const *page_names, int pages)
   heap(s, "internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, false);
   heap(s, "dma", MALLOC_CAP_DMA, false);
   heap(s, "psram", MALLOC_CAP_SPIRAM, true);
+  if (auto src = ui_heap.load(std::memory_order_acquire)) {
+    UiHeap u = src();
+    add(s, ",\"lvgl\":{\"used\":%u,\"peak\":%u,\"blocks\":%u}", (unsigned)u.used, (unsigned)u.peak, (unsigned)u.blocks);
+  }
   s += "},\"tasks\":[";
 
   // Stack high-water marks (bytes still never used) and the share of CPU time over the window, of both cores.

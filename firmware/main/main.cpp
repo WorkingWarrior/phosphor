@@ -5,6 +5,7 @@
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
 #include "../src/core/Diag.h"
+#include "esp_heap_caps.h"
 #include "../src/core/state.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -129,6 +130,8 @@ static void setup()
   board().showNotice("Phosphor", "Connecting to Wi-Fi...");
   Net_Begin(false);
   ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
+  ESP_LOGI("main", "after setup: psram free %u, internal free %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   Watchdog_Begin();  // after Wi-Fi setup, which may wait for someone at the portal
 }
 

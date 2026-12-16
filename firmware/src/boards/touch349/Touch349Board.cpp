@@ -185,6 +185,10 @@ void Touch349Board::initPanel()
     else diag::flushTimeout(us);
   };
   hooks.composed = [](uint32_t us) { diag::frameComposed(us); };
+  diag::setUiHeapSource([] {
+    ui::HeapUse h = ui::heapUse();
+    return diag::UiHeap{ h.used, h.peak, h.blocks };
+  });
   if (!ui::init(hooks)) {
     // ui::init released what it had made and runs Degraded: pictures straight to the panel, touch without LVGL.
     ESP_LOGE("touch349", "UI runtime unavailable (out of memory): running without LVGL");
