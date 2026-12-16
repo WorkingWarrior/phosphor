@@ -8,13 +8,15 @@
 
 namespace ui::screens {
 
-enum class Kind : uint8_t { None, Clock, Gallery };
+enum class Kind : uint8_t { None, Clock, Timer, Gallery };
 
 // The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
 void setTheme(theme::Id id);
 // Shows the clock (building it when another or no screen is up) and updates it; art: a 640x172 RGB565 picture to
 // show behind it (the machine themes' scenes), nullptr for the theme's surface. False in Degraded.
 bool clock(const model::ClockView &v, const uint16_t *art);
+// Shows the egg timer; art: the legacy picture and rocket, art_changed: its pixels changed. False in Degraded.
+bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed);
 // The development gallery (CONFIG_PHOSPHOR_UI_GALLERY); overlays: the volume and banner overlays on top (the
 // brightness overlay's scrim would hide them; POST /brightness shows it).
 // False in Degraded or when the gallery is not built.

@@ -25,10 +25,7 @@ void RadioFaces_Border();
 void WeatherFaces_Draw(const WeatherFace &face);
 void MachineLabel(const std::string &s, int x, int y, uint16_t color, bool shadow = false);
 void MachinePanel(int x, int y, int w, int h);
-void MachineShade(int x, int y, int w, int h);
 void MachineTemperature(const std::string &s, int x, int y, bool amiga, bool atari);
-
-void MachineReading(const std::string &s, int x, int y, int w, uint16_t color, bool scroll = true, bool outline = false);
 
 std::string MachineFit(const std::string &s, int cells);
 int MachineTextWidth(const std::string &s);

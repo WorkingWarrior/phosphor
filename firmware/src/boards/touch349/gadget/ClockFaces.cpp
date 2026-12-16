@@ -118,15 +118,6 @@ void ClockFaces_Banner(const std::string &line)
 void MachineLabel(const std::string &s, int x, int y, uint16_t color, bool shadow) { label(s, x, y, color, shadow); }
 void MachinePanel(int x, int y, int w, int h) { panel(x, y, w, h); }
 
-void MachineShade(int x0, int y0, int w, int h)
-{
-  // 3/8 of the picture: the 2600 column reads like a dark glass over the scene, still light enough to see through.
-  for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) {
-    uint16_t &c = canvas()[y * W + x];
-    c = ((c >> 2) & 0x39E7) + ((c >> 3) & 0x18E3);
-  }
-}
-
 std::string MachineFit(const std::string &s, int cells)
 {
   const char *p = s.c_str(), *begin = p;
@@ -192,24 +183,6 @@ void MachineTemperature(const std::string &s, int x, int y, bool amiga, bool ata
     rect(dx+d-edge, y+d-edge, 4+2*edge, 16+2*edge, ink);
     rect(dx+12+d-edge, y+d-edge, 4+2*edge, 16+2*edge, ink);
   }
-}
-
-// One bounded text path for all machine HUDs, including UTF-8 titles and weather readings.
-void MachineReading(const std::string &s, int x, int y, int w, uint16_t col, bool scroll, bool outline)
-{
-  int width = textWidth(s.c_str(), 2);
-  int span = width + 48, off = scroll && width > w ? (int)(((esp_timer_get_time() / 1000) / 35) % span) : 0;
-  clip(x,y-4,x+w,y+20);
-  auto draw = [&](int xx) {
-    if (outline) {
-      label(s,xx-2,y,0); label(s,xx+2,y,0);
-      label(s,xx,y-2,0); label(s,xx,y+2,0);
-    }
-    label(s,xx,y,col);
-  };
-  draw(x-off);
-  if (scroll && width>w) draw(x-off+span);
-  noClip();
 }
 
 void RadioFaces_Draw(const RadioFaceData &f)

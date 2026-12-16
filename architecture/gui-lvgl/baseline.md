@@ -258,6 +258,23 @@ Not checked: the alarm ringing on the native clock (it sounds and saves prefs on
 gate), the banner overlay on the clock (no command shows it on demand; it shows on an update notice or a page hint),
 Degraded mode (no fault injected this stage; the code falls back to the U8g2 system clock page).
 
+### 3a: timer page native [HW] V2
+
+`ui/screens/timer_screen`: digits, title, set time and state (`fx::dot_label`, long lines scroll with LVGL's circular
+long mode), progress as an `lv_bar`, five step buttons. Data as `model::TimerView`. The machine picture and the rocket
+are still legacy, drawn into the canvas and shown as a picture (`screens/kit.h`, shared with the clock); unlike the
+clock's sky they are redrawn and invalidated only when they can change (entering the page, a theme switch, the launch
+running). Touch still goes through the legacy zones (the buttons are not LVGL click targets yet). Deleted:
+`drawTimer`, `TimerFaces.cpp/.h`, `MachineShade`, `MachineReading`.
+
+Checked on the board: the four themes (idle), a tap on "+1 MIN" (10:00 → 11:00), a 20 s run (running digits,
+progress, "RUNNING" line) and the end (hot digits, rocket launch with smoke, "TIME'S UP!"), reset. The owner's 10:00
+setting was restored after the test.
+
+Running timer, VFD, 10 s window: page cadence 16.6/s (the legacy 60 ms), 16.6 pushes/s (the progress bar moves every
+frame on a 20 s timer), render 0.6 ms, compose avg 3.0 / max 15.4 ms, push 14.0 ms, main task CPU 14.1 %. No stage 0
+figure exists for this page; the next comparison is against the legacy timer on the stage 0 firmware at closure.
+
 ### Regressions and risks after 3a
 
 | Item | State |

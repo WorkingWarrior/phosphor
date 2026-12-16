@@ -23,3 +23,14 @@ why, and which captures show it. The owner reviews this list against `reference/
 | Amiga clock, right panel | Lit/shaded panel edges are LVGL borders on two sides each; the darkening is a 50 % black background | A native style (bg opacity, border sides) instead of halving every pixel under the panel; the same result within rounding |
 | 2600 clock, right column shade | A black background at opacity 160/255 (62.5 %) | Native style instead of the legacy shift-and-add (which kept 3/8 of the picture); same darkness within rounding |
 | Clock, wake from screen off | The page lights at once; the unfold transition is not played on the native clock | The unfold is a frame-copy effect of the bridge (`anim_` buffer); a native transition belongs to `crt_transition` (not in this stage) |
+
+## Stage 3a: timer
+
+| Where | Change | Why |
+|---|---|---|
+| All themes, progress | An `lv_bar` (track in the theme's ghost, indicator in the accent on VFD, the bright text color on the machines); the VFD glow is an outline on the indicator | Native widget instead of two rectangles drawn per frame |
+| Amiga, step buttons | The theme's panel style (surface with the light bevel border) instead of a grey box with a two-sided bevel | One shared style for the Workbench panels |
+| Machines, digits | The theme's digit face (`fx::digits`) at the legacy cell sizes; the colon is a narrow glyph on Amiga and 2600 (a full cell before) | Same renderer as the clock; the C64 keeps a full-cell colon and gets a timer-specific style (the light BASIC wash with a dark rim, as before) |
+| 2600, digits | The theme's shadow (blue, 4 px) instead of a black shadow and black rim | The timer uses the theme's digit style like the clock |
+| Column texts | Long lines roll round with LVGL's circular label scroll; the title is clipped at the screen edge (as before) | Native long mode instead of a hand-rolled scroll offset |
+| C64, state line when the time is up | The theme accent (BASIC green) instead of the C64 red | The palette has no separate alert color; adding one is a theme-table change left for review |

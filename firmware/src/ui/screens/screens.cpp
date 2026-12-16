@@ -4,6 +4,7 @@
 
 #include "clock_screen.h"
 #include "gallery.h"
+#include "timer_screen.h"
 #include "../components/banner.h"
 #include "../components/brightness_overlay.h"
 #include "../components/volume_overlay.h"
@@ -15,6 +16,7 @@ namespace ui::screens {
 namespace {
 Kind kind_ = Kind::None;
 ClockScreen *clock_ = nullptr;
+TimerScreen *timer_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -23,6 +25,10 @@ void leave()
   if (clock_) {
     clockDelete(clock_);
     clock_ = nullptr;
+  }
+  if (timer_) {
+    timerDelete(timer_);
+    timer_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -51,6 +57,19 @@ bool clock(const model::ClockView &v, const uint16_t *art)
     kind_ = Kind::Clock;
   }
   clockUpdate(clock_, v, art);
+  return true;
+}
+
+bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Timer) {
+    leave();
+    timer_ = timerCreate(layer);
+    kind_ = Kind::Timer;
+  }
+  timerUpdate(timer_, v, art, art_changed);
   return true;
 }
 

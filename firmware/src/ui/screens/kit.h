@@ -1,0 +1,88 @@
+#pragma once
+// Small helpers the screens share (internal to ui/screens): plain styled objects, legacy-positioned dot text, change-only
+// setters, and the full-screen RGB565 picture that carries a legacy scene under a native screen until it migrates.
+#include "lvgl.h"
+#include "../fx/dot_label.h"
+#include "../runtime/runtime.h"
+#include "../theme/styles.h"
+#include "../theme/theme_def.h"
+
+namespace ui::screens {
+
+inline lv_color_t C(theme::Rgb v) { return lv_color_hex(v); }
+
+inline lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c, lv_opa_t opa = LV_OPA_COVER)
+{
+  lv_obj_t *o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_set_clickable(o, false);
+  lv_obj_set_scrollable(o, false);
+  lv_obj_set_pos(o, x, y);
+  lv_obj_set_size(o, w, h);
+  lv_obj_set_style_bg_color(o, c, 0);
+  lv_obj_set_style_bg_opa(o, opa, 0);
+  return o;
+}
+
+// Text whose cells start at y, like the legacy kit's text(x, y): a dot font line starts two pitches above its cells.
+inline lv_obj_t *text(lv_obj_t *parent, const fx::DotLook &look, int x, int y, const char *s = "")
+{
+  lv_obj_t *l = fx::dotLabel(parent, look, s);
+  lv_obj_set_pos(l, x, y - 2 * look.p);
+  return l;
+}
+
+inline void setInk(lv_obj_t *l, lv_color_t ink, bool glow = false, lv_color_t glow_c = lv_color_black())
+{
+  fx::dotLabelInk(l, ink, glow, glow_c);
+}
+
+// Only changes: setting a flag or a style invalidates the object even when nothing changes.
+inline void show(lv_obj_t *o, bool on)
+{
+  if (lv_obj_is_hidden(o) == on) lv_obj_set_hidden(o, !on);
+}
+
+inline void bgColor(lv_obj_t *o, lv_color_t c)
+{
+  if (!lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), c)) lv_obj_set_style_bg_color(o, c, 0);
+}
+
+// A text's ink as textLook gives it (color and glow), set only when it changes.
+inline void setLook(lv_obj_t *l, const theme::ThemeDef &t, theme::Ink ink)
+{
+  fx::DotLook k = theme::textLook(t, ink, 2);
+  fx::dotLabelInk(l, k.ink, k.glow, k.glow_c);
+}
+
+// A 640x172 RGB565 picture from the legacy renderer (a scene, a pushed picture) behind the native objects.
+struct Picture {
+  lv_obj_t *img = nullptr;
+  lv_image_dsc_t dsc = {};
+};
+
+inline void pictureInit(Picture &p, lv_obj_t *parent)
+{
+  p.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+  p.dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+  p.dsc.header.w = W;
+  p.dsc.header.h = H;
+  p.dsc.header.stride = W * 2;
+  p.dsc.data_size = W * H * 2;
+  p.img = lv_image_create(parent);
+  lv_obj_set_clickable(p.img, false);
+  lv_obj_set_hidden(p.img, true);
+}
+
+// px: the picture, nullptr hides it. changed: its pixels changed since the last call (only then is it redrawn).
+inline void pictureSet(Picture &p, const uint16_t *px, bool changed)
+{
+  show(p.img, px != nullptr);
+  if (!px) return;
+  bool first = lv_image_get_src(p.img) != &p.dsc || p.dsc.data != (const uint8_t *)px;
+  p.dsc.data = (const uint8_t *)px;
+  if (lv_image_get_src(p.img) != &p.dsc) lv_image_set_src(p.img, &p.dsc);
+  if (changed || first) lv_obj_invalidate(p.img);
+}
+
+}  // namespace ui::screens

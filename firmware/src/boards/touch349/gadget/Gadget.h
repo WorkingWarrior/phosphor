@@ -23,6 +23,10 @@ void Gadget_Render(const DateTime &now);
 // scene, drawn into the canvas; nullptr when the theme has none).
 void Gadget_ClockView(const DateTime &now, model::ClockView &v);
 const uint16_t *Gadget_ClockArt();
+void Gadget_TimerView(model::TimerView &v);
+// The timer's legacy picture and rocket in the canvas. fresh: the canvas may hold something else (redraw it);
+// changed: set when the pixels changed.
+const uint16_t *Gadget_TimerArt(bool fresh, bool &changed);
 // What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
 void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.

@@ -262,13 +262,13 @@ static void drawMessagePage()
 
 void Touch349Board::render(const DateTime &now)
 {
-  if (state.mode == Mode::Clock) {
+  if (state.mode == Mode::Clock || state.mode == Mode::Timer) {
     if (!ui::isOwner()) {  // an HTTP handler: LVGL is the main loop's, which redraws on its next pass
       state.dirty = true;
       return;
     }
     if (renderNative(now)) return;
-    // Degraded (no LVGL): the system clock page below.
+    // Degraded (no LVGL): the system clock page below (transitional, goes with the legacy renderer).
   } else if (Gadget_Draws(state.mode)) {
     Gadget_Render(now);
     pushCanvas();
@@ -282,7 +282,8 @@ void Touch349Board::render(const DateTime &now)
   u8g2_ClearBuffer(u8g2);
   u8g2_SetDrawColor(u8g2, 1);
   switch (state.mode) {
-    case Mode::Clock: drawClockPage(now); break;
+    case Mode::Clock:
+    case Mode::Timer: drawClockPage(now); break;  // Degraded: the native pages fall back to the system clock
     case Mode::Info: drawInfoPage(now); break;
     case Mode::Message: drawMessagePage(); break;
     default: break;
@@ -291,7 +292,7 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// The native pages (ui/screens): the clock so far (batch 3a). False in Degraded.
+// The native pages (ui/screens): clock and timer so far (batch 3a). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme((ui::theme::Id)theme::current());
@@ -301,9 +302,18 @@ bool Touch349Board::renderNative(const DateTime &now)
     if (display_on_) ui::commit();
     return true;
   }
-  model::ClockView v;
-  Gadget_ClockView(now, v);
-  if (!ui::screens::clock(v, Gadget_ClockArt())) return false;
+  if (!ui::nativeLayer()) return false;
+  if (state.mode == Mode::Timer) {
+    model::TimerView v;
+    Gadget_TimerView(v);
+    bool changed = false;
+    const uint16_t *art = Gadget_TimerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
+    ui::screens::timer(v, art, changed);
+  } else {
+    model::ClockView v;
+    Gadget_ClockView(now, v);
+    ui::screens::clock(v, Gadget_ClockArt());
+  }
   ui::showNative(true);
   syncOverlays(true);
   if (!display_on_) return true;

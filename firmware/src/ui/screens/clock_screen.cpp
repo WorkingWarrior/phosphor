@@ -8,6 +8,7 @@
 #include "../fx/sprite.h"
 #include "../runtime/runtime.h"
 #include "../theme/styles.h"
+#include "kit.h"
 
 namespace ui::screens {
 
@@ -21,45 +22,6 @@ const char *const ARROW[] = { "..#..", ".###.", "#.#.#", "..#..", "..#.." };
 const char *const BOLT[] = { "..##", ".##.", "####", ".##.", "##.." };
 
 constexpr int COL = 412, COL2 = 492;  // the right column's two text columns
-
-lv_color_t C(theme::Rgb v) { return lv_color_hex(v); }
-
-lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c, lv_opa_t opa = LV_OPA_COVER)
-{
-  lv_obj_t *o = lv_obj_create(parent);
-  lv_obj_remove_style_all(o);
-  lv_obj_set_clickable(o, false);
-  lv_obj_set_scrollable(o, false);
-  lv_obj_set_pos(o, x, y);
-  lv_obj_set_size(o, w, h);
-  lv_obj_set_style_bg_color(o, c, 0);
-  lv_obj_set_style_bg_opa(o, opa, 0);
-  return o;
-}
-
-// Text whose cells start at y, like the legacy kit's text(x, y): a dot font line starts two pitches above its cells.
-lv_obj_t *text(lv_obj_t *parent, const fx::DotLook &look, int x, int y, const char *s = "")
-{
-  lv_obj_t *l = fx::dotLabel(parent, look, s);
-  lv_obj_set_pos(l, x, y - 2 * look.p);
-  return l;
-}
-
-void setInk(lv_obj_t *l, lv_color_t ink, bool glow = false, lv_color_t glow_c = lv_color_black())
-{
-  fx::dotLabelInk(l, ink, glow, glow_c);
-}
-
-// Only changes: setting a flag or a style invalidates the object even when nothing changes.
-void show(lv_obj_t *o, bool on)
-{
-  if (lv_obj_is_hidden(o) == on) lv_obj_set_hidden(o, !on);
-}
-
-void bgColor(lv_obj_t *o, lv_color_t c)
-{
-  if (!lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), c)) lv_obj_set_style_bg_color(o, c, 0);
-}
 
 // The 60 stops of the seconds around the screen edge, from the top middle clockwise.
 void perimeter(int i, int &x, int &y)
@@ -94,7 +56,8 @@ void marksDraw(lv_event_t *e)
 struct ClockScreen {
   Id id;
   bool machine, amiga, atari, c64;
-  lv_obj_t *root = nullptr, *art = nullptr, *digits = nullptr;
+  lv_obj_t *root = nullptr, *digits = nullptr;
+  Picture art;
   lv_obj_t *sec_glow = nullptr, *sec_dot = nullptr;
   // The right column (VFD, Amiga, 2600).
   lv_obj_t *al = nullptr, *period = nullptr, *weekday = nullptr, *date = nullptr, *arrow = nullptr, *new_lbl = nullptr;
@@ -103,7 +66,6 @@ struct ClockScreen {
   // The C64's BASIC screen.
   lv_obj_t *update = nullptr, *cursor = nullptr, *line = nullptr, *line_date = nullptr, *line_alarm = nullptr,
            *line_batt = nullptr, *line_bolt = nullptr;
-  lv_image_dsc_t art_dsc = {};
   int second = -1, batt_w = -1;
 };
 
@@ -205,15 +167,7 @@ ClockScreen *clockCreate(lv_obj_t *parent)
   lv_obj_set_size(c->root, W, H);
   lv_obj_add_style(c->root, &theme::styles().surface, 0);
 
-  c->art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-  c->art_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-  c->art_dsc.header.w = W;
-  c->art_dsc.header.h = H;
-  c->art_dsc.header.stride = W * 2;
-  c->art_dsc.data_size = W * H * 2;
-  c->art = lv_image_create(c->root);
-  lv_obj_set_clickable(c->art, false);
-  lv_obj_set_hidden(c->art, true);
+  pictureInit(c->art, c->root);
 
   if (!c->c64) {
     if (!c->machine) {
@@ -363,12 +317,7 @@ static void updateBasic(ClockScreen *c, const model::ClockView &v, const theme::
 void clockUpdate(ClockScreen *c, const model::ClockView &v, const uint16_t *art)
 {
   const theme::ThemeDef &t = theme::current();
-  show(c->art, art != nullptr);
-  if (art) {
-    c->art_dsc.data = (const uint8_t *)art;
-    if (lv_image_get_src(c->art) != &c->art_dsc) lv_image_set_src(c->art, &c->art_dsc);
-    lv_obj_invalidate(c->art);  // the scene moves: redrawn every frame, as the legacy page was
-  }
+  pictureSet(c->art, art, true);  // the scene moves: redrawn every frame, as the legacy page was
   fx::digitsSet(c->digits, v.time.c_str());
   if (c->c64) {
     updateBasic(c, v, t);

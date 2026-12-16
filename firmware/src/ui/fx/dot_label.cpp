@@ -89,6 +89,15 @@ void dotLabelInk(lv_obj_t *dl, lv_color_t ink, bool glow, lv_color_t glow_c)
   }
 }
 
+void dotLabelScroll(lv_obj_t *dl, int width)
+{
+  for (uint32_t i = 0; i < lv_obj_get_child_count(dl); i++) {
+    lv_obj_t *l = lv_obj_get_child(dl, (int32_t)i);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_set_width(l, width);
+  }
+}
+
 void dotLabelSpace(lv_obj_t *dl, int px)
 {
   if (lv_obj_get_style_text_letter_space(dotLabelMain(dl), LV_PART_MAIN) == px) return;

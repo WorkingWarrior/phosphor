@@ -24,4 +24,19 @@ struct ClockView {
   std::string batt_label;  // "BATT " (translated)
 };
 
+// The egg timer page (batch 3a).
+struct TimerView {
+  enum class State : uint8_t { Idle, Running, Paused, Done };
+  std::string digits;      // " M:SS" or "MM:SS", five characters
+  std::string title;       // "TIMER"
+  std::string setting;     // "SET 10:00"
+  std::string state_line;  // "TAP: START", "RUNNING", ...
+  const char *buttons[5] = {};  // -1, +1, +5, +10 MIN and RESET (translated)
+  State state = State::Idle;
+  bool digits_lit = true;  // blink phase: paused or done blink the digits
+  bool state_lit = true;   // done blinks the state line too
+  bool armed = false;      // a time is set (the idle line says start, not pick)
+  int progress = 0;        // 0..1000 of the set time gone
+};
+
 }  // namespace model

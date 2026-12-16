@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include "ClockFaces.h"
-#include "TimerFaces.h"
+#include "Rocket.h"
 #include "Apps.h"
 #include "RetroScene.h"
 #include "../../../core/Prefs.h"
@@ -724,66 +724,47 @@ static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };
 static const char *const COUNT_LABELS[] = { N_("-1 MIN"), N_("+1 MIN"), N_("+5 MIN"), N_("+10 MIN"), "RESET" };
 static const char *countLabel(int i) { return i == 4 ? TCTX("count", "RESET") : T(COUNT_LABELS[i]); }
 
-static void drawTimer()
+void Gadget_TimerView(model::TimerView &v)
 {
-  bool running = egg.phase() == Phase::Running, done = egg.phase() == Phase::Done;
-
+  using S = model::TimerView::State;
+  Phase ph = egg.phase();
+  bool done = ph == Phase::Done;
+  v.state = ph == Phase::Running ? S::Running : ph == Phase::Paused ? S::Paused : done ? S::Done : S::Idle;
   int32_t left_s = (eggLeftMs() + 999) / 1000;
-  bool show = egg.phase() != Phase::Paused || blinkOn(400);
-  Ink big = done ? Ink{ HOT, HOTH, GHOST } : Ink{ LIT, HALO, GHOST };
-  if (!show || (done && !blinkOn(300))) big = Ink{ GHOST, NONE, GHOST };
-  std::string digits = mss(left_s);
-  if (digits.length() < 5) digits = " " + digits;
-  if (theme::current() != theme::VFD) {
-    TimerFace f;
-    f.digits = digits;
-    f.title = T("TIMER");
-    f.launch_ms = done ? (uint32_t)((esp_timer_get_time() / 1000) - egg.doneMs()) : 0;
-    f.setting = std::string(T("SET ")) + mss(egg.setS());
-    f.running = running; f.paused = egg.phase() == Phase::Paused; f.done = done;
-    f.visible = show && (!done || blinkOn(300));
-    f.state = running ? T("RUNNING") : f.paused ? T("PAUSED") :
-              done ? T("TIME'S UP!") : egg.setS() ? T("TAP: START") : T("PICK A TIME");
-    int32_t total = std::max<int32_t>(1, egg.setS() * 1000);
-    f.progress = egg.phase() == Phase::Idle ? 0 : done ? 604 : std::clamp((int)(604 * (1 - (float)eggLeftMs()/total)),0,604);
-    for (int i=0;i<5;i++) f.buttons[i] = countLabel(i);
-    if (TimerFaces_Draw(f)) return;
-  }
-  clear();
-  seg(digits.c_str(), 20, 12, 70, 100, 12, 12, big);
-  Rocket_Draw(done, done ? (uint32_t)((esp_timer_get_time() / 1000) - egg.doneMs()) : 0);
-
-  text(T("TIMER"), 470, 16, 3, 2, LIT_INK);
-  text((std::string(T("SET ")) + mss(egg.setS())).c_str(), 470, 50, 2, DIM_INK);
-  const char *l1 = egg.setS() ? T("TAP: START") : T("PICK A TIME");
-  Ink ink = GHOST_INK;
-  if (running) {
-    l1 = T("RUNNING");
-    ink = LIT_INK;
-  } else if (egg.phase() == Phase::Paused) {
-    l1 = T("PAUSED");
-    ink = DIM_INK;
-  } else if (done) {
-    l1 = T("TIME'S UP!");
-    ink = HOT_INK;
-  }
-  text(l1, 470, 84, 2, ink);
-
-  // progress
+  v.digits = mss(left_s);
+  if (v.digits.length() < 5) v.digits = " " + v.digits;
+  v.digits_lit = ph != Phase::Paused || blinkOn(400);
+  if (done && !blinkOn(300)) v.digits_lit = false;
+  v.state_lit = !done || blinkOn(300);
+  v.title = T("TIMER");
+  v.setting = std::string(T("SET ")) + mss(egg.setS());
+  v.armed = egg.setS() > 0;
+  v.state_line = ph == Phase::Running ? T("RUNNING") : ph == Phase::Paused ? T("PAUSED") :
+                 done ? T("TIME'S UP!") : v.armed ? T("TAP: START") : T("PICK A TIME");
   int32_t total = std::max<int32_t>(1, egg.setS() * 1000);
-  int w = 604, fill = egg.phase() == Phase::Idle ? 0 : done ? w : std::clamp((int)(w * (1 - (float)eggLeftMs() / total)), 0, w);
-  rect(20, 122, w, 4, GHOST);
-  if (fill > 0) {
-    rect(19, 121, fill + 2, 6, HOTH);
-    rect(20, 122, fill, 4, HOT);
-  }
+  v.progress = ph == Phase::Idle ? 0 : done ? 1000 : std::clamp((int)(1000 * (1 - (float)eggLeftMs() / total)), 0, 1000);
+  for (int i = 0; i < 5; i++) v.buttons[i] = countLabel(i);
+}
 
-  for (int i = 0; i < 5; i++) {
-    int x = 16 + i * 122;
-    const char *n = countLabel(i);
-    frame(x, 136, 116, 28, i == 4 ? GHOST : DIM);
-    text(n, x + 58 - textWidth(n, 2) / 2, 143, 2, i == 4 ? DIM_INK : LIT_INK);
+// The timer's legacy layer: the theme's picture (machines) and the rocket, redrawn only when it can have changed
+// (fresh: the canvas may hold another page; a theme switch; the launch running).
+const uint16_t *Gadget_TimerArt(bool fresh, bool &changed)
+{
+  static int last_theme = -1;
+  static bool last_done = false;
+  bool done = egg.phase() == Phase::Done;
+  uint32_t launch = done ? (uint32_t)((esp_timer_get_time() / 1000) - egg.doneMs()) : 0;
+  bool launching = done && launch < 4000;
+  changed = fresh || theme::current() != last_theme || done != last_done || launching;
+  if (changed) {
+    auto id = theme::current();
+    const char *pic = id == theme::C64 ? "timer_c64" : id == theme::AMIGA ? "timer_amiga" : id == theme::ATARI ? "timer_atari" : nullptr;
+    if (!pic || !RetroPicture_Draw(pic)) clear();
+    Rocket_Draw(done, launch);
+    last_theme = theme::current();
+    last_done = done;
   }
+  return canvas();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -916,7 +897,6 @@ void Gadget_Render(const DateTime &now)
   switch (state.mode) {
     case Mode::Radio: drawRadio(now); break;
     case Mode::Weather: drawWeather(); break;
-    case Mode::Timer: drawTimer(); break;
     case Mode::Aquarium: {
       WeatherNow w = Weather_Get();
       std::string corner = hhmm(now);
