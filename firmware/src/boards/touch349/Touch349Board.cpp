@@ -64,9 +64,6 @@
 // The panel wants the high byte of each RGB565 pixel first.
 #define SWAP_BYTES true
 #define BRIGHTNESS_MIN_PCT 45  // below this the backlight looks switched off (15% and 25% measured dark on a v2 board)
-#define SWIPE_MIN_PX 50
-#define VSWIPE_MIN_PX 34
-#define LONG_PRESS_MS 700
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
@@ -692,35 +689,31 @@ bool Touch349Board::readTouch(int &x, int &y)
 }
 
 // Touch down/up into gestures for the gadget: horizontal swipe, vertical swipe, long press (fires while held), tap.
+// The classification is the pure gesture::Tracker (ui/runtime/gesture.h, host-tested); this delivers its results.
+static Gesture toGadget(gesture::Kind k)
+{
+  switch (k) {
+    case gesture::Kind::LongPress: return Gesture::LongPress;
+    case gesture::Kind::SwipeLeft: return Gesture::SwipeLeft;
+    case gesture::Kind::SwipeRight: return Gesture::SwipeRight;
+    case gesture::Kind::SwipeUp: return Gesture::SwipeUp;
+    case gesture::Kind::SwipeDown: return Gesture::SwipeDown;
+    default: return Gesture::Tap;
+  }
+}
+
 void Touch349Board::trackGesture(bool down, int x, int y, int64_t now_ms)
 {
   if (down && !touching_) {
-    touch_x0_ = touch_x_ = x;
-    touch_y0_ = touch_y_ = y;
-    touch_down_ms_ = now_ms;
-    long_sent_ = false;
+    gesture_.down(x, y, now_ms);
     Apps_Touch(true, x, y);
-    down_used_ = Gadget_TouchDown(x, y);
+    if (Gadget_TouchDown(x, y)) gesture_.markUsed();
   } else if (down) {
-    touch_x_ = x;
-    touch_y_ = y;
-    int moved = std::abs(x - touch_x0_) + std::abs(y - touch_y0_);
-    if (!long_sent_ && moved < 20 && now_ms - touch_down_ms_ >= LONG_PRESS_MS) {
-      long_sent_ = true;
-      Gadget_Gesture(Gesture::LongPress, touch_x0_, touch_y0_);
-    }
+    if (gesture_.move(x, y, now_ms)) Gadget_Gesture(Gesture::LongPress, gesture_.x0(), gesture_.y0());
   } else if (touching_) {
-    Apps_Touch(false, touch_x_, touch_y_);
-    int dx = touch_x_ - touch_x0_, dy = touch_y_ - touch_y0_;
-    if (long_sent_ || down_used_) {
-      // already acted (the hold, or the app at touch-down)
-    } else if (std::abs(dx) >= SWIPE_MIN_PX && std::abs(dx) > std::abs(dy) * 6 / 5) {
-      Gadget_Gesture(dx < 0 ? Gesture::SwipeLeft : Gesture::SwipeRight, touch_x0_, touch_y0_);
-    } else if (std::abs(dy) >= VSWIPE_MIN_PX && std::abs(dy) > std::abs(dx)) {
-      Gadget_Gesture(dy < 0 ? Gesture::SwipeUp : Gesture::SwipeDown, touch_x0_, touch_y0_);
-    } else {
-      Gadget_Gesture(Gesture::Tap, touch_x0_, touch_y0_);
-    }
+    Apps_Touch(false, gesture_.x(), gesture_.y());
+    gesture::Kind k = gesture_.up();
+    if (k != gesture::Kind::None) Gadget_Gesture(toGadget(k), gesture_.x0(), gesture_.y0());
   }
   touching_ = down;
 }
@@ -815,10 +808,10 @@ void Touch349Board::pollInput()
         setDisplayOn(true);  // a touch wakes the dark screen, and does nothing else
       }
       touching_ = down;
-      touch_x0_ = touch_x_ = -1000;  // the release must not turn into a gesture
-    } else if (touch_x0_ == -1000) {
+      swallow_touch_ = true;  // the release must not turn into a gesture
+    } else if (swallow_touch_) {
       touching_ = down;
-      if (!down) touch_x0_ = 0;
+      if (!down) swallow_touch_ = false;
     } else {
       trackGesture(down, x, y, now_ms);
     }

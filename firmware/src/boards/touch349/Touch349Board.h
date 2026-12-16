@@ -19,6 +19,7 @@
 #include "U8g2Canvas.h"
 #include "gadget/Gadget.h"
 #include "../../core/BatteryGuard.h"
+#include "../../ui/runtime/gesture.h"
 #include <algorithm>
 #include <string>
 
@@ -176,7 +177,8 @@ class Touch349Board : public Board {
   bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)
   uint32_t edges_seen_ = 0;
   bool touching_ = false;
-  int touch_x0_ = 0, touch_y0_ = 0, touch_x_ = 0, touch_y_ = 0;
+  bool swallow_touch_ = false;  // this touch woke the screen (or the board): its release is no gesture
+  gesture::Tracker gesture_;
 
   // power manager state (Touch349Power.cpp)
   BatteryGuard guard_;
@@ -190,7 +192,4 @@ class Touch349Board : public Board {
   SleepBlock blocked_logged_ = SleepBlock::None;
   int batt_sim_mv_ = 0;  // "battsim": a simulated battery voltage for the cut-off test, until batt_sim_until_ms_
   int64_t batt_sim_until_ms_ = 0;
-  int64_t touch_down_ms_ = 0;
-  bool long_sent_ = false;
-  bool down_used_ = false;  // an open app acted on this touch at touch-down (a game): the release is no gesture
 };

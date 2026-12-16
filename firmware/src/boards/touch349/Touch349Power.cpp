@@ -402,7 +402,7 @@ void Touch349Board::nightSleep(NightInputs in)
   bool by_hand = cause == WakeCause::Touch || cause == WakeCause::PwrKey || cause == WakeCause::BootKey;
   if (by_hand) {  // the touch or press that woke it does nothing else
     touching_ = true;
-    touch_x0_ = touch_x_ = -1000;
+    swallow_touch_ = true;
     pwr_armed_ = !pinLow(PWR_PIN);
     if (pinLow(BOOT_PIN)) {
       boot_down_ms_ = msNow();
