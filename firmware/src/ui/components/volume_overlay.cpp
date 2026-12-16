@@ -38,9 +38,12 @@ void volumeShow(int volume, const char *label)
       lv_obj_set_clickable(bars_[i], false);
       lv_obj_set_pos(bars_[i], x + i * 12, 16);
       lv_obj_set_size(bars_[i], 8, 14);
-      lv_obj_set_style_bg_opa(bars_[i], LV_OPA_COVER, 0);
-      lv_obj_set_style_bg_color(bars_[i], lv_color_hex(t.pal.ghost), 0);
+      // Unlit: a ghost outline (a filled ghost bar is too close to the ink on the C64); lit: filled with the ink.
+      lv_obj_set_style_border_color(bars_[i], lv_color_hex(t.pal.ghost), 0);
+      lv_obj_set_style_border_width(bars_[i], 1, 0);
+      lv_obj_set_style_border_width(bars_[i], 0, LV_STATE_CHECKED);
       lv_obj_set_style_bg_color(bars_[i], lv_color_hex(t.pal.ink), LV_STATE_CHECKED);
+      lv_obj_set_style_bg_opa(bars_[i], LV_OPA_COVER, LV_STATE_CHECKED);
       if (t.glow) {
         lv_obj_set_style_outline_color(bars_[i], lv_color_hex(t.pal.halo), LV_STATE_CHECKED);
         lv_obj_set_style_outline_width(bars_[i], 1, LV_STATE_CHECKED);

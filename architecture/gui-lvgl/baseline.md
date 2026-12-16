@@ -180,6 +180,33 @@ The legacy level overlay copied the whole frame into `scratch_` (220 160 B PSRAM
 themes (theme switch while the overlay is up, `POST /brightness?pct=60`: 2 of 5 segments lit, label and value in the
 theme font).
 
+### Development gallery [HW] V2
+
+`CONFIG_PHOSPHOR_UI_GALLERY` (menu "Phosphor", default off) adds `POST /cmd name=gallery arg=on|overlays|off`: a native
+screen on the clock page with the four digit faces (the theme's own face in its hot colours), the four text inks at two
+pitches, and with `overlays` the volume overlay and the banner on top. Built with the option in a separate build
+directory, flashed, and shot in all four themes (`gallery-all.png` in the review evidence); the release build has the
+option off and compiles the gallery out. The gallery showed the volume overlay's unlit bars too close to the ink on the
+C64 (filled ghost bars); unlit bars are now ghost outlines.
+
+### Stage 2 continue gate
+
+| Item | State |
+|---|---|
+| Build (ESP-IDF 6.1), no warnings | done, release config and gallery config |
+| Host tests: alarm, egg timer, display policy | `app_host_test` passes |
+| Host tests: ring, hints, auto page, gesture routing | `model_host_test` passes |
+| Host tests: snapshot/seqlock helpers, multi-threaded | `snapshot_host_test` passes (reader threads with `std::thread`, atomic payload only) |
+| Theme table sanity | `ui_fx_host_test`: keys, names, contrast, ramps, borders, digit faces inside their slots and clear of the right column |
+| Slots inside 640x172 / touch targets ≥ 48 px / every theme defines every screen's layout | Deviation: layouts are per-theme branches in each screen's code, not a table (`02` 4.8 deviation, below); slots are checked on the board captures; there are no native touch targets yet (gestures go through `model/`), the 48 px check applies from batch 3c |
+| [HW] gallery in four themes | done |
+| [HW] brightness overlay | done, four themes |
+| [HW] BOOT stepping | not run: needs the physical BOOT button; host-tested in `app_host_test` (level stepping) |
+
+Deviation from `02` 4.8: screens and effects are plain `lv_obj`s with an `LV_EVENT_DRAW_MAIN` callback and state in
+user data freed on `LV_EVENT_DELETE`, not custom `lv_obj_class_t`s: LVGL 9.6 keeps `lv_obj_class_t` and `lv_obj_t`
+private to its sources.
+
 ## Stage 3 results
 
 ### 3a: clock page native [HW] V2

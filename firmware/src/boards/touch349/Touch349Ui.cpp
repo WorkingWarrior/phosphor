@@ -295,6 +295,12 @@ void Touch349Board::render(const DateTime &now)
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme((ui::theme::Id)theme::current());
+  if (int g = Gadget_Gallery()) {
+    if (!ui::screens::gallery(g == 2)) return false;
+    ui::showNative(true);
+    if (display_on_) ui::commit();
+    return true;
+  }
   model::ClockView v;
   Gadget_ClockView(now, v);
   if (!ui::screens::clock(v, Gadget_ClockArt())) return false;

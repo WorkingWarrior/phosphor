@@ -1,6 +1,9 @@
 #include "screens.h"
 
+#include "sdkconfig.h"
+
 #include "clock_screen.h"
+#include "gallery.h"
 #include "../components/banner.h"
 #include "../components/brightness_overlay.h"
 #include "../components/volume_overlay.h"
@@ -12,6 +15,7 @@ namespace ui::screens {
 namespace {
 Kind kind_ = Kind::None;
 ClockScreen *clock_ = nullptr;
+lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
 void leave()
@@ -19,6 +23,10 @@ void leave()
   if (clock_) {
     clockDelete(clock_);
     clock_ = nullptr;
+  }
+  if (gallery_) {
+    lv_obj_delete(gallery_);
+    gallery_ = nullptr;
   }
   kind_ = Kind::None;
 }
@@ -44,6 +52,30 @@ bool clock(const model::ClockView &v, const uint16_t *art)
   }
   clockUpdate(clock_, v, art);
   return true;
+}
+
+bool gallery(bool overlays)
+{
+#if CONFIG_PHOSPHOR_UI_GALLERY
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Gallery) {
+    leave();
+    gallery_ = galleryCreate(layer);
+    kind_ = Kind::Gallery;
+  }
+  if (overlays) {
+    components::volumeShow(70, "VOL");
+    components::bannerShow("GALLERY BANNER");
+  } else {
+    components::volumeHide();
+    components::bannerHide();
+  }
+  return true;
+#else
+  (void)overlays;
+  return false;
+#endif
 }
 
 Kind current() { return kind_; }

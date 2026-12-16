@@ -3,6 +3,7 @@
 #include "Gadget.h"
 #include <math.h>
 #include <string.h>
+#include "sdkconfig.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include "../../../core/Str.h"
@@ -88,6 +89,7 @@ static int64_t nowMs() { return esp_timer_get_time() / 1000; }
 
 // Volume overlay
 static int64_t volume_shown_ms = 0;
+static int gallery_mode = 0;  // the development gallery (CONFIG_PHOSPHOR_UI_GALLERY): 0 off, 1 on, 2 with overlays
 #define VOLUME_SHOW_MS 1500
 
 // One-line banner over the bottom of the page: first-visit hints and prompts. Cleared when the page changes.
@@ -951,6 +953,8 @@ void Gadget_Render(const DateTime &now)
 }
 
 static uint32_t frameMsBase(Mode m);
+int Gadget_Gallery() { return gallery_mode; }
+
 uint32_t Gadget_FrameMs(Mode m)
 {
   uint32_t ms = frameMsBase(m);
@@ -1189,6 +1193,12 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
       Radio_Play(std::clamp<long>(atol(arg.c_str()), 0, settings::stationCount() - 1));
     }
     prefs.putUChar("st2", Radio_Station());
+#if CONFIG_PHOSPHOR_UI_GALLERY
+  } else if (name == "gallery") {
+    gallery_mode = arg == "on" ? 1 : arg == "overlays" ? 2 : 0;
+    state.mode = Mode::Clock;
+    state.dirty = true;
+#endif
   } else if (name == "vol") {
     if (arg.length()) {
       Radio_SetVolume(atol(arg.c_str()));

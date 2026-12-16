@@ -27,6 +27,8 @@ const uint16_t *Gadget_ClockArt();
 void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.
 uint32_t Gadget_FrameMs(Mode m);
+// The development gallery (CONFIG_PHOSPHOR_UI_GALLERY): 0 off, 1 on, 2 with the overlays. Always 0 without it.
+int Gadget_Gallery();
 void Gadget_Gesture(Gesture g, int x, int y);
 // A finger just touched down (before any gesture is known). True = an open app (a game) acts on it right now: the board
 // then sends no tap, swipe or vertical swipe for this touch, only a LongPress if the finger stays.
