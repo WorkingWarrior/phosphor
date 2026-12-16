@@ -1,0 +1,42 @@
+2026-12-16T11:51:53+01:00
+OK
+11:51:53 "uptime_s":107
+11:51:58 "uptime_s":112
+11:52:03 "uptime_s":117
+11:52:08 "uptime_s":122
+11:52:13 "uptime_s":127
+11:52:19 "uptime_s":132
+11:52:24 "uptime_s":137
+11:52:29 "uptime_s":142
+11:52:34 "uptime_s":147
+11:52:39 "uptime_s":153
+11:52:44 "uptime_s":158
+11:52:49 "uptime_s":163
+11:53:44 "uptime_s":217
+11:53:52 "uptime_s":225
+11:54:00 "uptime_s":233
+--- retry with Content-Type text/plain (form content-type leaves the body out of arg plain)
+2026-12-16T11:54:35+01:00
+OK
+settings applied
+11:54:41 ping down
+11:54:46 ping down
+11:54:51 ping down
+11:54:56 ping down
+11:55:01 ping down
+11:55:06 ping down
+11:55:11 ping down
+11:55:16 ping down
+11:55:21 ping down
+11:55:26 ping down
+11:55:31 ping down
+11:55:36 ping down
+11:55:41 ping down
+11:55:46 ping down
+11:55:51 ping down
+11:55:56 ping down
+11:56:01 ping down
+11:56:06 ping down
+11:56:11 ping down
+11:56:16 ping down
+12:03:24 up (first ping answered)

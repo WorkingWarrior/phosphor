@@ -1,0 +1,1 @@
+cmp settings-backup.txt settings-after-restore.txt: identical (1660 bytes, sha256 b749622399b89b1c)

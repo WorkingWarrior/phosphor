@@ -1,0 +1,9 @@
+2026-12-16T12:03:39+01:00
+off:
+0
+"uptime_s":816 "display":0 "brightness":45 
+screen while off:
+200 220160
+on:
+1
+"uptime_s":820 "display":1 "brightness":45 

@@ -1,0 +1,2 @@
+2026-12-16T12:04:08+01:00
+battsim without X-Phosphor: 403
