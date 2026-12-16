@@ -172,6 +172,7 @@ static void loop()
     last_second = now.second;
     last_frame_ms = (esp_timer_get_time() / 1000);
     state.dirty = false;
+    diag::renderBegin();
     int64_t t0 = esp_timer_get_time();
     board().render(now);
     diag::frameRendered((int)state.mode, (uint32_t)(esp_timer_get_time() - t0));

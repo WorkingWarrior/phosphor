@@ -54,6 +54,7 @@ bool panel_behind_ = false;
 int push_fails_ = 0;
 int64_t retry_at_ms_ = 0;
 uint32_t pass_ = 0, attempt_pass_ = UINT32_MAX;
+uint32_t push_us_ = 0;  // push time inside the refresh in progress (not compose time)
 std::atomic<bool> panel_active_{ true };
 std::atomic<uint32_t> activations_{ 0 };  // bumped by setPanelActive(true), any task
 uint32_t activations_seen_ = 0;
@@ -95,7 +96,9 @@ void send(const uint16_t *frame, int64_t now_ms)
   int64_t t0 = esp_timer_get_time();
   hal::display::PushResult r = hal::display::push_frame(frame);
   bool ok = r == hal::display::PushResult::Ok;
-  if (hooks_.pushed) hooks_.pushed((uint32_t)(esp_timer_get_time() - t0), ok);
+  uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+  push_us_ += us;
+  if (hooks_.pushed) hooks_.pushed(us, ok);
   if (ok) {
     panel_behind_ = false;
     push_fails_ = 0;
@@ -108,7 +111,8 @@ void send(const uint16_t *frame, int64_t now_ms)
     return;
   }
   push_fails_++;
-  retry_at_ms_ = push_fails_ >= RETRIES_BEFORE_BACKOFF ? now_ms + RETRY_BACKOFF_MS : 0;
+  // the back-off counts from the end of the attempt (a failed push can itself take the whole flush timeout)
+  retry_at_ms_ = push_fails_ >= RETRIES_BEFORE_BACKOFF ? nowMs() + RETRY_BACKOFF_MS : 0;
   ESP_LOGW(TAG, "frame did not reach the panel (%d)", push_fails_);
 }
 
@@ -186,7 +190,11 @@ void feed(bool down, int x, int y, int64_t ms)
 void refresh()
 {
   if (hal::display::faulted()) return;
+  int64_t t0 = esp_timer_get_time();
+  push_us_ = 0;
   lv_display_refr_timer(nullptr);  // the refresh timer is deleted: refresh the default (only) display now
+  uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+  if (hooks_.composed) hooks_.composed(us > push_us_ ? us - push_us_ : 0);
 }
 
 bool setupLvgl()

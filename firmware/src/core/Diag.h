@@ -10,11 +10,18 @@
 
 namespace diag {
 
-// Main loop task.
+// Main loop task. Frame time is split into three spans that never overlap, so no cost is counted twice:
+//   render   producing the picture's content outside LVGL (the legacy canvas drawing, scene simulations)
+//   compose  an LVGL refresh: drawing the objects into the frame buffer, push excluded
+//   transfer one frame sent to the panel (rotate + DMA)
+// renderBegin() starts a render pass; compose and transfer spans that run inside it (present() refreshes and pushes
+// synchronously) are subtracted from it by frameRendered().
 void loopWake();                                // once per loop pass
-void frameRendered(int page, uint32_t us);     // one render pass of the board (push included)
+void renderBegin();
+void frameRendered(int page, uint32_t us);     // the whole render pass; recorded without the nested spans
+void frameComposed(uint32_t us);                // one LVGL refresh, transfer excluded
 void framePushed(uint32_t us);                  // one frame sent to the panel (rotate + DMA)
-void flushTimeout();                            // a DMA chunk did not report done in time
+void flushTimeout(uint32_t us);                 // a frame did not reach the panel whole; us: the attempt (transfer)
 
 // Radio task: armed while a stream is playing, so the silence between streams does not count as underruns.
 void radioArm(bool playing);

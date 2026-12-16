@@ -24,6 +24,8 @@ struct Hooks {
   void (*up)(int x, int y, int64_t ms);
   // Every attempt to send a frame to the panel: how long it took, whether it arrived whole.
   void (*pushed)(uint32_t us, bool ok);
+  // Every LVGL refresh: how long the drawing into the frame buffer took, the push it triggered excluded.
+  void (*composed)(uint32_t us);
 };
 
 // Threads: LVGL and this runtime belong to the task that calls init() (the main loop task; setup() runs in it).
