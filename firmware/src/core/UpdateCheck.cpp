@@ -1,3 +1,5 @@
+#include "Snapshot.h"
+#include "PortLocks.h"
 #include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -6,7 +8,6 @@
 #include <esp_log.h>
 #include <esp_heap_caps.h>
 #include "UpdateCheck.h"
-#include "state.h"
 #include "HttpGet.h"
 #include "net.h"
 
@@ -20,9 +21,14 @@
 #define MIN_FREE_HEAP 38000           // a TLS handshake wants most of the internal RAM that is left (about 47 KB idle); below it, wait
 
 static bool (*busy_fn)() = nullptr;
-static char newer[24] = "";
-static uint32_t heap_before = 0, heap_after = 0;
-static int last_code = 0;  // HTTP status (or the negative esp_err_t) of the last request, for /status
+// What the last check found (F-06): written by the check task as one snapshot, read as a copy by the UI and HTTP.
+struct UpdateInfo {
+  char newer[24];
+  int code;  // HTTP status (or the negative esp_err_t) of the last request, for /status
+  uint32_t heap_before, heap_after;
+};
+static UpdateInfo info_w{};  // check task only
+static MuxSnapshot<UpdateInfo, PortMuxLock> info;
 
 // "v1.2.0" or "1.2.0" -> major*1e6 + minor*1e3 + patch; -1 for anything else (a commit hash, "dev", "v1.0.2-3-g1a2b3c4").
 static long parseVersion(const char *s)
@@ -60,22 +66,26 @@ static bool versionField(const std::string &body, char *out, size_t cap)
 // One request. Returns true when the manifest was read (whatever it said).
 static bool check()
 {
-  heap_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  info_w.heap_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   bool ok = false;
   char remote[24] = "";
   {
     std::string body;
     int code = Http_Get(MANIFEST_URL, body, 8000, 4096);  // the file is under 1 KB
-    last_code = code;
+    info_w.code = code;
     if (code == 200) {
       ok = versionField(body, remote, sizeof(remote));
     } else {
       ESP_LOGW("update", "HTTP %d", code);
     }
   }  // the TLS session is freed inside Http_Get
-  heap_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-  ESP_LOGI("update", "free heap %u -> %u B, remote %s", (unsigned)heap_before, (unsigned)heap_after, ok ? remote : "(none)");
-  if (!ok) return false;
+  info_w.heap_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  ESP_LOGI("update", "free heap %u -> %u B, remote %s", (unsigned)info_w.heap_before, (unsigned)info_w.heap_after,
+           ok ? remote : "(none)");
+  if (!ok) {
+    info.publish(info_w);
+    return false;
+  }
 
   long mine = parseVersion(FW_VERSION), theirs = parseVersion(remote);
 #ifdef UPDATE_TEST_VERSION  // bench builds only: pretend the site announced this release
@@ -84,12 +94,12 @@ static bool check()
   strncpy(remote, UPDATE_TEST_VERSION, sizeof(remote) - 1);
 #endif
   if (mine >= 0 && theirs > mine) {
-    snprintf(newer, sizeof(newer), "v%ld.%ld.%ld", theirs / 1000000L, theirs / 1000 % 1000, theirs % 1000);
-    ESP_LOGI("update", "%s is available (this is %s)", newer, FW_VERSION);
+    snprintf(info_w.newer, sizeof(info_w.newer), "v%ld.%ld.%ld", theirs / 1000000L, theirs / 1000 % 1000, theirs % 1000);
+    ESP_LOGI("update", "%s is available (this is %s)", info_w.newer, FW_VERSION);
   } else {
-    newer[0] = 0;
+    info_w.newer[0] = 0;
   }
-  state.dirty = true;
+  info.publish(info_w);  // the pages that show it redraw at least once a second
   return true;
 }
 
@@ -119,11 +129,12 @@ void UpdateCheck_Begin(bool (*busy)())
   xTaskCreatePinnedToCore(updateTask, "update_check", 10240, nullptr, 1, nullptr, 0);
 }
 
-const char *UpdateCheck_Newer() { return newer; }
+std::string UpdateCheck_Newer() { return info.read().newer; }
 const char *UpdateCheck_Site() { return SITE; }
-int UpdateCheck_Code() { return last_code; }
+int UpdateCheck_Code() { return info.read().code; }
 void UpdateCheck_Heap(uint32_t &before, uint32_t &after)
 {
-  before = heap_before;
-  after = heap_after;
+  UpdateInfo i = info.read();
+  before = i.heap_before;
+  after = i.heap_after;
 }

@@ -12,6 +12,8 @@
 #include "../../../core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
+#include <atomic>
+#include <new>
 #include <esp_timer.h>
 #include "../../../core/HttpGet.h"
 #include "../../../core/Prefs.h"
@@ -140,7 +142,20 @@ static int64_t wifi_confirm_until = 0;  // "hold again to forget Wi-Fi" is waiti
 static int64_t city_save_at = 0;  // when to save it (stepping stopped), 0 = nothing pending
 
 enum class Look : uint8_t { Idle, Running, Found, Failed };
-static volatile Look look = Look::Idle;
+// The lookup runs in its own task (F-05). It writes only its own result object and hands it over by pointer
+// (release); the UI task takes it in SettingsUi_Tick (acquire), and everything below is the UI task's. A result whose
+// generation is older than look_gen (the user picked a city from the list meanwhile) is dropped, so a late answer
+// never overrides that choice. look_inflight keeps a second task from starting before the first has handed over.
+struct LookResult {
+  uint32_t gen;
+  bool ok;
+  std::string city;
+  float lat, lon;
+};
+static std::atomic<LookResult *> look_result{ nullptr };
+static std::atomic<bool> look_inflight{ false };
+static uint32_t look_gen = 0;
+static Look look = Look::Idle;
 static int64_t look_done_ms = 0;
 static bool look_saved = false;
 static std::string look_city;
@@ -221,25 +236,48 @@ static bool jsonNumber(const std::string &b, const char *key, float &out)
   return true;
 }
 
-static void lookupTask(void *)
+static void lookupTask(void *arg)
 {
-  bool ok = false;
-  std::string raw;
-  if (Http_Get("http://ip-api.com/json/?fields=status,city,lat,lon", raw, 6000) == 200) {
-    const std::string &b = raw;
-    ok = b.find("\"success\"") != std::string::npos && jsonText(b, "city", look_city) && jsonNumber(b, "lat", look_lat) &&
-         jsonNumber(b, "lon", look_lon);
+  LookResult *r = new (std::nothrow) LookResult{ (uint32_t)(uintptr_t)arg, false, std::string(), 0, 0 };
+  if (r) {
+    std::string raw;
+    if (Http_Get("http://ip-api.com/json/?fields=status,city,lat,lon", raw, 6000) == 200) {
+      const std::string &b = raw;
+      r->ok = b.find("\"success\"") != std::string::npos && jsonText(b, "city", r->city) && jsonNumber(b, "lat", r->lat) &&
+              jsonNumber(b, "lon", r->lon);
+    }
+    delete look_result.exchange(r, std::memory_order_acq_rel);  // an untaken older result cannot exist; be safe anyway
   }
-  look_saved = false;
-  look_done_ms = (esp_timer_get_time() / 1000);
-  look = ok ? Look::Found : Look::Failed;
-  state.dirty = true;
+  look_inflight.store(false, std::memory_order_release);
   vTaskDelete(nullptr);
+}
+
+// UI task: take a finished lookup.
+static void takeLookup()
+{
+  LookResult *r = look_result.exchange(nullptr, std::memory_order_acquire);
+  if (!r) {
+    if (look == Look::Running && !look_inflight.load(std::memory_order_acquire) && !look_result.load(std::memory_order_acquire)) {
+      look = Look::Failed;  // the task could not allocate its result
+      look_done_ms = (esp_timer_get_time() / 1000);
+    }
+    return;
+  }
+  if (r->gen == look_gen && look == Look::Running) {
+    look_city = r->city;
+    look_lat = r->lat;
+    look_lon = r->lon;
+    look_saved = false;
+    look_done_ms = (esp_timer_get_time() / 1000);
+    look = r->ok ? Look::Found : Look::Failed;
+    state.dirty = true;
+  }
+  delete r;
 }
 
 static void startLookup()
 {
-  if (look == Look::Running) return;
+  if (look == Look::Running || look_inflight.load(std::memory_order_acquire)) return;
   if (!Net_Connected()) {
     look = Look::Failed;
     look_done_ms = (esp_timer_get_time() / 1000);
@@ -248,7 +286,12 @@ static void startLookup()
   city_save_at = 0;
   city_idx = -1;
   look = Look::Running;
-  if (xTaskCreatePinnedToCore(lookupTask, "iplookup", 6144, nullptr, 1, nullptr, 0) != pdPASS) look = Look::Failed;
+  look_inflight.store(true, std::memory_order_relaxed);
+  if (xTaskCreatePinnedToCore(lookupTask, "iplookup", 6144, (void *)(uintptr_t)look_gen, 1, nullptr, 0) != pdPASS) {
+    look_inflight.store(false, std::memory_order_relaxed);
+    look = Look::Failed;
+    look_done_ms = (esp_timer_get_time() / 1000);
+  }
 }
 
 static int nearestCity()
@@ -273,6 +316,7 @@ static std::string cityLine(const char *name, float lat, float lon)
 
 void SettingsUi_Tick()
 {
+  takeLookup();
   if (city_save_at && ((esp_timer_get_time() / 1000) - city_save_at) >= 0) {
     city_save_at = 0;
     const City &c = CITIES[city_idx];
@@ -319,6 +363,7 @@ static void change(int dir)
       city_idx = (city_idx + dir + CITY_COUNT) % CITY_COUNT;
       city_save_at = (esp_timer_get_time() / 1000) + 1500;  // save (and fetch the weather) once the stepping stops
       look = Look::Idle;
+      look_gen++;  // a lookup still running is now stale: its answer is dropped
       break;
     case CYCLE: {
       int n = sizeof(CYCLES), i = 0;
@@ -510,7 +555,7 @@ void SettingsUi_Draw()
     std::string news = std::string(T("NEW: ")) + UpdateCheck_Newer();
     const char *p[4] = { "PHOSPHOR " FW_VERSION, T("MORE ON YOUR PHONE:"), host.c_str(),
                          "github.com/melihkoray/phosphor" };
-    if (*UpdateCheck_Newer()) {  // a newer release is out: say so, with where to get it (the device never installs it)
+    if (!UpdateCheck_Newer().empty()) {  // a newer release is out: say so, with where to get it (the device never installs it)
       p[1] = news.c_str();
       p[2] = UpdateCheck_Site();
       p[3] = host.c_str();

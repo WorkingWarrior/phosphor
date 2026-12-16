@@ -394,7 +394,7 @@ static void drawClock(const DateTime &now)
   } else {
     sprite(BELL, 7, 492, 94, 2, GHOST);
   }
-  if (*UpdateCheck_Newer()) {  // a newer release exists (Settings > About has the details)
+  if (!UpdateCheck_Newer().empty()) {  // a newer release exists (Settings > About has the details)
     static const char *const ARROW[] = { "..#..", ".###.", "#.#.#", "..#..", "..#.." };
     sprite(ARROW, 5, 412, 88, 2, HOT);
     text(T("NEW"), 428, 88, 2, DIM_INK);
