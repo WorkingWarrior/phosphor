@@ -69,10 +69,11 @@ Build warnings: 0 (`./build.sh`).
 - **Frame cost of the bridge** [HW]: the LVGL refresh copies the whole 640x172 legacy canvas (PSRAM) into the LVGL frame
   buffer (PSRAM), about 9-10 ms of main-task time per frame (main CPU on 20 fps pages 26-30 % → 45-48 %). Pages that were
   already near their frame budget lose frames: lava 18.8 → 13.9 fps, wave 20.0 → 17.0 fps. This is inherent to the
-  bridge (one more full-frame PSRAM copy) and goes away as screens move to LVGL objects (stages 2-3); it is not
-  optimised away here.
-- **PSRAM** [HW]: about 568 KB less free. 220 KB is the LVGL frame buffer; the remaining ~348 KB is not yet attributed
-  (stable over the run, so not a leak). To be explained in stage 2 when the LVGL heap is sized (`02` section 7).
+  bridge (one more full-frame PSRAM copy) and goes away as screens move to LVGL objects (stages 2-3). Accepted by the
+  owner in the PR #3 review: the bridge is transitional code to be removed and is not to be optimised.
+- **PSRAM** [HW]: about 568 KB less free. 220 KB is the LVGL frame buffer; the remaining 348 048 B is **not attributed
+  and not validated**: neither a leak nor its absence is established (two snapshots of one short run prove neither).
+  Explicit stage 2 task, see "Stage 2 tasks carried over" below.
 - **Main stack** [HW]: 1.7 KB less headroom (LVGL runs on the main task); 4.2 KB left.
 - **Reference comparison** [HW]: 368 screens in 4 themes captured with `tools/hil/capture_screens.py` on stage 1; 139
   are byte-identical to `reference/`, the rest differ only in animation phase and live data (clock time, weather,
@@ -81,8 +82,51 @@ Build warnings: 0 (`./build.sh`).
   the page by exactly one step; up/down change the volume and do not start the timer (a swipe never also makes a tap);
   tap starts and pauses the timer; hold resets it (long press); in the runner game a `press` on the upper half makes
   the runner jump while the finger is still down (touch-down action on press). A real finger was not tested.
-- **Not executed** (closure gate): 30 min HTTPS MP3 run with page and theme cycling, minimum free after 30 min, forced
-  flush timeout (fault injection) on the board, V1 board.
+- **Not executed** (closure gate, deferred by the owner): 30 min HTTPS MP3 run with page and theme cycling, minimum
+  free after 30 min, forced flush timeout (fault injection) on the board, V1 board, real finger. After the review fixes
+  also not executed: a deliberate call of a runtime operation from a foreign task (the owner assertion was not
+  triggered on purpose; it is only shown not to fire on the paths below), a real OTA through `/update` with the
+  notice, `/assets` upload, a panel push failure followed by display off/on (the retry policy is not host-tested).
+
+## PR #3 review fixes (stage 1)
+
+- **LVGL single owner (P1).** The owner is the task that calls `ui::init()` (the main loop task; `setup()` runs in it).
+  `ui::present`, `ui::run`, `ui::touchSample` and `ui::touchCancel` check it and stop the board with a log line and a
+  core dump (`abort()`) when called from another task. Thread-safe by contract, no check: `isOwner`, `ready`,
+  `faulted`, `frame`, `setPanelActive`, `touchInject` (queue). LVGL is called only from `ui/runtime/runtime.cpp`
+  (`grep` of `lv_*` calls and `lvgl.h` includes outside `ExternLib`).
+  - `/update` and `/assets` no longer draw in the HTTP task. A new optional `before` hook of `http::on` runs before the
+    HTTP lock is taken: for an authorized request it asks the loop for the "Updating" notice (atomics plus
+    `Board_WakeLoop`) and waits for it at most 500 ms, holding no lock, so the loop can always answer and nothing
+    deadlocks; on timeout the upload goes ahead without the notice. The loop draws it (`Net_Loop`) and renders no page
+    for 3 s, so the notice stays while the upload holds the lock; then the page comes back (`state.dirty`).
+  - Every other HTTP path that reached `Touch349Board::show()` under the lock (`/brightness`, `/display`, `/cmd`,
+    settings, time) now only marks the page dirty when not on the owner task; the loop redraws it on the pass the end
+    of the request wakes. The CRT collapse/unfold of `/display` still pushes through `hal::display` from the HTTP task
+    under the lock: no LVGL, serialised by the lock; transitional until stage 4.
+  - [HW] V2: `/display` off/on, `/brightness`, five `/page` changes, theme change, `/cmd touch` swipes/tap/hold,
+    `/update` with a wrong token (401, no notice) and with the right token and no file (notice on screen during the
+    request, `400 no firmware file`, page back after the hold): no restart (uptime continuous), 0 flush timeouts.
+- **Retry policy (P2).** One function (`pump`) sends every completed frame, whatever asked for it (a refresh through
+  `flush`, or `run`): after a failure at most one attempt per loop pass, a 1 s back-off after three failures in a row,
+  nothing while the panel is inactive (`ui::setPanelActive(false)` from the board's display off, no retry wake-ups
+  then either); switching on clears the failure count and back-off, and an owed frame goes on the next attempt.
+- **GUI init failure (P2).** `ui::init()` is all or nothing: if any step fails, everything made so far is released
+  (`lv_deinit`, frame buffer freed, pointers cleared) and the runtime runs **Degraded** for good: `present()` sends the
+  legacy picture straight to the panel (same retry policy), touches go to the gesture hooks without LVGL, `/screen`
+  returns the picture last presented; HTTP, OTA, radio and alarms are unaffected. Logged once at boot.
+  [HW] V2 with a temporary fault injected after `lv_display_create` (not committed): boot, clock page drawn, `/screen`
+  200, `/cmd touch` swipe left/right changes the page, tap starts the timer.
+
+## Stage 2 tasks carried over
+
+- **Attribute the 348 048 B of PSRAM** missing after stage 1 beyond the frame buffer: per-allocation accounting
+  (LVGL allocator, `heap_caps` by caps, before/after `lv_init` and the first refresh) and a check across a long run
+  with repeated page and theme cycling. Report it as a leak or not only on that evidence. (Observation, not analysed:
+  in the Degraded run above, without LVGL, free PSRAM read 6 928 332 B at 40 s uptime, against 7 149 520 B at stage 0.)
+- **Measure render, composition and transfer separately**: legacy render (into the canvas), LVGL composition (refresh,
+  draw into the frame buffer), panel transfer (`push_frame`), each timed on its own span so no cost is counted twice
+  (today `render_us` includes `present()`, so it includes the LVGL refresh and the push).
 
 ## Deviations from the design in stages 0-1
 
