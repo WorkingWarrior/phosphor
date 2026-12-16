@@ -76,6 +76,12 @@ jobs:
           /tmp/zone_mailbox
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=thread -pthread -I firmware/src -o /tmp/zone_mailbox_tsan firmware/test/zone_mailbox_host_test.cpp
           /tmp/zone_mailbox_tsan
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/gesture firmware/test/gesture_host_test.cpp
+          /tmp/gesture
+          python3 tools/test_check_nvs_keys.py
+          python3 tools/check_nvs_keys.py
+          python3 tools/test_check_layers.py
+          python3 tools/check_layers.py
           python3 tools/check_layout.py
 
       # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.
