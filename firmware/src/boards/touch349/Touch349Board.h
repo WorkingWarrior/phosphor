@@ -42,9 +42,6 @@ class Touch349Board : public Board {
   // Bar palette from DESIGN.md (OKLCH converted), RGB565.
   static constexpr uint16_t BG = 0x1081;
   static constexpr uint16_t INK = 0xF77C;
-  static constexpr uint16_t DIM = 0xAD12;
-  static constexpr uint16_t RULE = 0x4A07;
-  static constexpr uint16_t AMBER = 0xFDA9;
 
   Touch349Board();
 
@@ -124,8 +121,8 @@ class Touch349Board : public Board {
   // Power off/on transitions (an old CRT: the picture squeezes into a line, the line into a dot).
   void collapse(const uint16_t *from);
   void unfold(const uint16_t *to);
-  // The level overlay over a dimmed copy of the picture, into scratch_ (Touch349Ui.cpp).
-  void drawLevelOverlay(const uint16_t *under);
+  // Shows, updates or hides the overlays to match the board's state, in the current theme (Touch349Ui.cpp).
+  void syncOverlays();
   void pushAnim(const uint16_t *frame);  // a transition frame to the panel, at the squeeze animation's fixed pace
   // Sends what the U8g2 pages drew.
   void pushCanvas() { show(canvas_); }
@@ -136,7 +133,6 @@ class Touch349Board : public Board {
   bool v2_ = false;
   char rev_info_[24] = "";
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
-  uint16_t *scratch_ = nullptr; // picture with the overlay on it, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
   U8g2Canvas page_;
 

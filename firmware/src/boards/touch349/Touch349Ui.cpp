@@ -13,9 +13,12 @@
 #include <esp_clk_tree.h>
 #include <esp_timer.h>
 #include "Touch349Board.h"
+#include "../../ui/components/brightness_overlay.h"
+#include "../../ui/theme/styles.h"
 #include "../../core/net.h"
 
 #include "gadget/Settings.h"
+#include "gadget/Theme.h"
 #include "../../core/Weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
@@ -277,52 +280,20 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// Brightness overlay, in a lamp language: the picture sinks into the bar's ground (a trace of it stays),
-// then one line across the middle: the label, five segments (lit ones amber up to the level, the rest dark slots) and
-// the level. Each color is a U8g2 layer painted onto the copy.
-void Touch349Board::drawLevelOverlay(const uint16_t *under)
+// The overlays (ui/components) follow the board's state; the theme follows the saved legacy theme (same order) until
+// the screens own it. A theme switch deletes what uses the old styles first (02 5.5).
+void Touch349Board::syncOverlays()
 {
-  const int n = W * H;
-  for (int i = 0; i < n; i++) {
-    scratch_[i] = mix565(under[i], BG, 236);
+  auto id = (ui::theme::Id)theme::current();
+  if (id != ui::theme::currentId()) {
+    ui::components::brightnessHide();
+    ui::theme::apply(id);
   }
-
-  const int seg_w = 60, seg_h = 26, gap = 8, value_gap = 28;
-  const int meter_w = LEVEL_COUNT * seg_w + (LEVEL_COUNT - 1) * gap;
-  u8g2 = page_.u8g2();
-  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
-  const int value_w = u8g2_GetUTF8Width(u8g2, "%100");  // a fixed slot, so the meter never shifts between levels
-  const int left = (W - (meter_w + value_gap + value_w)) / 2;
-  const int top = 84;
-  int lit = 0;
-  for (int k = 0; k < LEVEL_COUNT; k++) {
-    lit += light_.brightness() >= LEVELS[k];
+  if (level_until_ms_ && display_on_) {
+    ui::components::brightnessShow(light_.brightness(), LEVELS, LEVEL_COUNT, T("BRIGHTNESS"));
+  } else {
+    ui::components::brightnessHide();
   }
-  lit = std::max(lit, 1);
-
-  u8g2_ClearBuffer(u8g2);
-  for (int k = lit; k < LEVEL_COUNT; k++) {
-    u8g2_DrawRFrame(u8g2, left + k * (seg_w + gap), top, seg_w, seg_h, 3);
-  }
-  page_.paint(scratch_, RULE);
-
-  u8g2_ClearBuffer(u8g2);
-  for (int k = 0; k < lit; k++) {
-    u8g2_DrawRBox(u8g2, left + k * (seg_w + gap), top, seg_w, seg_h, 3);
-  }
-  page_.paint(scratch_, AMBER);
-
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetFont(u8g2, u8g2_font_helvB10_te);
-  u8g2_DrawUTF8(u8g2, left, top - 14, T("BRIGHTNESS"));
-  page_.paint(scratch_, DIM);
-
-  char value[8];
-  snprintf(value, sizeof(value), "%%%d", light_.brightness());
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
-  u8g2_DrawUTF8(u8g2, left + meter_w + value_gap, top + seg_h - 1, value);  // baseline on the segments' bottom edge
-  page_.paint(scratch_, INK);
 }
 
 static int qr_x, qr_y, qr_box;

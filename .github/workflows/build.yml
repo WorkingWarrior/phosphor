@@ -88,6 +88,8 @@ jobs:
           /tmp/app_test
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/model_test firmware/test/model_host_test.cpp firmware/src/model/ui_model.cpp
           /tmp/model_test
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp
+          /tmp/ui_fx_test
           python3 tools/test_check_nvs_keys.py
           python3 tools/check_nvs_keys.py
           python3 tools/test_check_layers.py

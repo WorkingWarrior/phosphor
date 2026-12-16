@@ -13,6 +13,8 @@
 // handling (gesture classification and the legacy touch sinks).
 #include <cstdint>
 
+struct _lv_obj_t;  // lvgl.h (lv_obj_t)
+
 namespace ui {
 
 constexpr int W = 640, H = 172;
@@ -58,6 +60,17 @@ bool faulted();
 // The last completed frame (what the board composed, overlays included, transitions never), or nullptr before the
 // first. Any task; the pixels are stable only while the loop is held off (http::lock) or in the loop itself.
 const uint16_t *frame();
+
+// Native screens (GUI refactor stage 2; 02-target-architecture.md 4.8): LVGL screens live in one layer above the
+// bridge image on the display's one screen, overlays on LVGL's top layer. nullptr in Degraded (no LVGL: the board
+// keeps drawing every page into its canvas). Their objects are not clickable, so touches still reach the screen's
+// handlers (the board's gesture classifier).
+_lv_obj_t *nativeLayer();
+// Native (the bridge image hidden) or the bridge (the native layer hidden). present() switches to the bridge.
+void showNative(bool on);
+// Refreshes now when anything was invalidated (a native screen or an overlay changed); the frame goes to the panel
+// under the same policy as a presented one. run() does the same after LVGL's timers (animations).
+void commit();
 
 // Hardware touch samples, from the board's input poll (main loop task).
 void touchSample(bool down, int x, int y, int64_t ms);

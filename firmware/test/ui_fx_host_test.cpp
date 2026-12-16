@@ -1,0 +1,156 @@
+// Host tests of the pure parts of ui/theme and ui/fx: the theme table, glyph resolution, dot rasterization and the
+// digit geometry of the four digit faces.
+//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp && /tmp/ui_fx_test
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "ui/fx/digit_runs.h"
+#include "ui/fx/dot_raster.h"
+#include "ui/fx/glyphs.h"
+#include "ui/theme/theme_def.h"
+
+static int fails = 0;
+#define CHECK(cond, ...)                                   \
+  do {                                                     \
+    if (!(cond)) {                                         \
+      fails++;                                             \
+      std::printf("FAIL line %d: %s: ", __LINE__, #cond); \
+      std::printf(__VA_ARGS__);                            \
+      std::printf("\n");                                   \
+    }                                                      \
+  } while (0)
+
+using namespace ui;
+
+static void themes()
+{
+  // The keys are persisted (NVS theme/key, legacy order): never renamed or reordered.
+  const char *const KEYS[] = { "vfd", "c64", "amiga", "atari" };
+  for (int i = 0; i < theme::COUNT; i++) {
+    const theme::ThemeDef &t = theme::def((theme::Id)i);
+    CHECK(std::strcmp(t.key, KEYS[i]) == 0, "key %d", i);
+    CHECK(theme::fromKey(KEYS[i]) == (theme::Id)i, "fromKey %s", KEYS[i]);
+    CHECK(t.name && *t.name, "name %d", i);
+    CHECK(t.pal.ink != t.pal.surface && t.pal.accent != t.pal.surface, "contrast %d", i);
+    const theme::DigitStyle &d = t.digits;
+    CHECK((d.ramp == nullptr) == (d.ramp_n == 0) && (d.hot == nullptr) == (d.hot_n == 0), "ramps %d", i);
+    CHECK(d.face == theme::DigitFace::Seg7 || d.ramp_n == 0 || d.ramp_n <= 12, "ramp size %d", i);
+    CHECK((t.border_w == 0) || t.border_w <= 8, "border %d", i);
+  }
+  CHECK(theme::fromKey("AMIGA") == theme::Id::Amiga, "case-insensitive");
+  CHECK(theme::fromKey("amig") == (theme::Id)theme::COUNT && theme::fromKey("") == (theme::Id)theme::COUNT, "unknown");
+  CHECK(theme::from565(0xFFFF) == 0xFFFFFF && theme::from565(0) == 0, "from565 ends");
+  CHECK(theme::from565(0xF800) == 0xFF0000 && theme::from565(0x07E0) == 0x00FF00, "from565 channels");
+}
+
+static void glyphs()
+{
+  using fx::Face;
+  fx::Glyph a = fx::resolve(Face::Vfd, 'a'), A = fx::resolve(Face::Vfd, 'A');
+  CHECK(a.rows && a.rows == A.rows && !a.top && !a.bot, "lower case as upper");
+  fx::Glyph z = fx::resolve(Face::Vfd, 0x017C);  // ż: Z with a dot above
+  CHECK(z.rows == fx::resolve(Face::Vfd, 'Z').rows && z.top, "accent above");
+  fx::Glyph e = fx::resolve(Face::Vfd, 0x0119);  // ę: E with an ogonek
+  CHECK(e.rows == fx::resolve(Face::Vfd, 'E').rows && e.bot, "accent below");
+  fx::Glyph g = fx::resolve(Face::Vfd, fx::GHOST_CP);
+  for (int r = 0; r < 7; r++) CHECK(g.rows[r] == 0x1F, "ghost row %d", r);
+  fx::Glyph m = fx::resolve(Face::C64, fx::GHOST_CP);
+  for (int r = 0; r < 8; r++) CHECK(m.rows[r] == 0xFF, "machine ghost row %d", r);
+  CHECK(fx::resolve(Face::C64, '0').rows && fx::resolve(Face::Amiga, ':').rows, "machine digits");
+  fx::Glyph sp = fx::resolve(Face::Vfd, ' ');
+  for (int r = 0; r < 7; r++) CHECK(sp.rows[r] == 0, "space row %d", r);
+  CHECK(fx::resolve(Face::Vfd, 0x4E00).rows == fx::resolve(Face::Vfd, '?').rows, "unknown is ?");
+  const char *s = "Zażółć";
+  uint32_t cps[8];
+  int n = 0;
+  while (*s && n < 8) cps[n++] = fx::nextCodepoint(s);
+  CHECK(n == 6 && cps[2] == 0x017C && cps[5] == 0x0107, "utf-8");
+  CHECK(fx::glyphCount("Zażółć") == 6, "count");
+}
+
+static void raster()
+{
+  const fx::GlyphSet &gs = fx::glyphSet(fx::Face::Vfd);
+  for (int grow = 0; grow <= 1; grow++) {
+    fx::DotSpec sp = { 4, 3, (uint8_t)grow };
+    fx::DotMetrics m = fx::dotMetrics(gs, sp);
+    CHECK(m.box_w == 4 * 4 + 3 + 2 * grow && m.box_h == 10 * 4 + 3 + 2 * grow, "metrics grow %d", grow);
+    CHECK(m.adv == 24 && m.line_h == 44, "advance and line");
+    std::vector<uint8_t> buf((size_t)m.box_w * m.box_h, 0xAA);
+    fx::rasterize(gs, fx::resolve(fx::Face::Vfd, fx::GHOST_CP), sp, buf.data(), m.box_w);
+    int lit = 0;
+    for (uint8_t v : buf) {
+      lit += v == 0xFF;
+      CHECK(v == 0 || v == 0xFF, "A8 values");
+    }
+    int dot = 3 + 2 * grow;
+    CHECK(lit == 35 * dot * dot || grow, "35 dots, got %d px", lit);  // grown dots touch at p == d + 2g
+    // The first dot is at row 2 (rows 0 and 1: room for an accent above).
+    CHECK(buf[(size_t)(2 * 4) * m.box_w] == 0xFF && buf[(size_t)(2 * 4 - 1) * m.box_w] == 0, "top row");
+    std::vector<uint8_t> acc((size_t)m.box_w * m.box_h, 0);
+    fx::rasterize(gs, fx::resolve(fx::Face::Vfd, 0x017C), sp, acc.data(), m.box_w);
+    int top = 0;
+    for (int y = 0; y < 4; y++)
+      for (int x = 0; x < m.box_w; x++) top += acc[(size_t)y * m.box_w + x] != 0;
+    CHECK(top > 0, "accent drawn above the cells");
+  }
+}
+
+static void digits()
+{
+  using theme::DigitFace;
+  fx::Run runs[160];
+  int w = 0;
+  // Seg7: 7 segments per digit (lit or ghost), 2 dots per colon.
+  fx::DigitGeom seg = { DigitFace::Seg7, 78, 124, 12, 12 };
+  int n = fx::digitRuns(seg, "88:88", runs, 160, &w);
+  CHECK(n == 4 * 7 + 2, "seg runs %d", n);
+  CHECK(w == 4 * 78 + 12 + 4 * 12, "seg width %d", w);
+  int lit = 0;
+  for (int i = 0; i < n; i++) lit += runs[i].kind == fx::RunKind::Lit;
+  CHECK(lit == n, "all lit for 8");
+  n = fx::digitRuns(seg, "11", runs, 160, &w);
+  lit = 0;
+  for (int i = 0; i < n; i++) lit += runs[i].kind == fx::RunKind::Lit;
+  CHECK(n == 14 && lit == 4, "1 lights b and c");
+  // The legacy VFD clock slot: digits at x 20 within the strip.
+  n = fx::digitRuns(seg, "23:59", runs, 160, &w);
+  for (int i = 0; i < n; i++)
+    CHECK(runs[i].x >= 0 && runs[i].y >= 0 && runs[i].x + runs[i].w <= w && runs[i].y + runs[i].h <= 124, "inside %d", i);
+  CHECK(20 + w <= 412, "clear of the right column, width %d", w);
+  // Block faces: inside their box, rows within the ramp, no overlaps between runs of one row.
+  const DigitFace faces[] = { DigitFace::ChromeBlock, DigitFace::BasicBlock, DigitFace::FlatBlock };
+  for (DigitFace f : faces) {
+    fx::DigitGeom g = { f, f == DigitFace::FlatBlock ? (int16_t)26 : (int16_t)11, f == DigitFace::FlatBlock ? (int16_t)120 : (int16_t)124, 0, f == DigitFace::FlatBlock ? (int16_t)12 : (int16_t)2 };
+    n = fx::digitRuns(g, "12:45", runs, 160, &w);
+    CHECK(n > 10 && n < 160, "face %d runs %d", (int)f, n);
+    CHECK(fx::digitsWidth(g, "12:45") == w, "width alone");
+    for (int i = 0; i < n; i++) {
+      const fx::Run &r = runs[i];
+      CHECK(r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= g.h && r.row < r.rows, "face %d run %d", (int)f, i);
+      for (int j = 0; j < i; j++)
+        CHECK(!(runs[j].row == r.row && runs[j].x < r.x + r.w && r.x < runs[j].x + runs[j].w && runs[j].y == r.y), "overlap %d %d", i, j);
+    }
+    CHECK(20 + w <= 412, "face %d clear of the right column, width %d", (int)f, w);
+  }
+  // The slashless zero: rows 2..5 of '0' are row 1's.
+  fx::DigitGeom c = { DigitFace::BasicBlock, 8, 56, 0, 0 };
+  int n0 = fx::digitRuns(c, "0", runs, 160, &w);
+  CHECK(n0 > 0 && w == 64, "zero width %d", w);
+  CHECK(fx::digitRuns(seg, "88:88", runs, 3, &w) == 3, "capped at max");
+}
+
+int main()
+{
+  themes();
+  glyphs();
+  raster();
+  digits();
+  if (fails) {
+    std::printf("%d FAILED\n", fails);
+    return 1;
+  }
+  std::printf("ui fx host test: all passed\n");
+  return 0;
+}

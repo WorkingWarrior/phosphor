@@ -40,6 +40,8 @@ Hooks hooks_ = {};
 lv_display_t *disp_ = nullptr;
 lv_indev_t *indev_ = nullptr;
 lv_obj_t *image_ = nullptr;
+lv_obj_t *native_ = nullptr;  // the layer native screens are made in
+bool dirty_ = false;          // something was invalidated since the last refresh
 lv_image_dsc_t picture_ = {};
 uint16_t *fb_ = nullptr;
 // The last completed frame (the LVGL frame buffer, or in Degraded the picture last presented), nullptr before the
@@ -190,6 +192,7 @@ void feed(bool down, int x, int y, int64_t ms)
 
 void refresh()
 {
+  dirty_ = false;
   if (hal::display::faulted()) return;
   int64_t t0 = esp_timer_get_time();
   push_us_ = 0;
@@ -222,7 +225,9 @@ bool setupLvgl()
   lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(disp_, fb_, nullptr, FB_BYTES, LV_DISPLAY_RENDER_MODE_DIRECT);
   lv_display_set_flush_cb(disp_, flush);
-  lv_display_delete_refr_timer(disp_);  // refreshed by present() only
+  lv_display_delete_refr_timer(disp_);  // refreshed by present(), commit() and run() only
+  lv_display_add_event_cb(
+      disp_, [](lv_event_t *) { dirty_ = true; }, LV_EVENT_INVALIDATE_AREA, nullptr);
   psramStep("display", free0);
 
   indev_ = lv_indev_create();
@@ -245,6 +250,13 @@ bool setupLvgl()
   picture_.header.h = H;
   picture_.header.stride = W * sizeof(uint16_t);
   picture_.data_size = FB_BYTES;
+  native_ = lv_obj_create(scr);
+  if (!native_) return false;
+  lv_obj_remove_style_all(native_);
+  lv_obj_set_clickable(native_, false);
+  lv_obj_set_scrollable(native_, false);
+  lv_obj_set_size(native_, W, H);
+  lv_obj_set_hidden(native_, true);
   psramStep("objects", free0);
   return true;
 }
@@ -256,6 +268,7 @@ void teardownLvgl()
   disp_ = nullptr;
   indev_ = nullptr;
   image_ = nullptr;
+  native_ = nullptr;
   heap_caps_free(fb_);
   fb_ = nullptr;
 }
@@ -329,6 +342,7 @@ void present(const uint16_t *landscape)
     pump(nowMs());
     return;
   }
+  showNative(false);
   picture_.data = (const uint8_t *)landscape;
   // Same descriptor, new pixels: correct only while LVGL caches no images (CONFIG_LV_CACHE_DEF_SIZE=0 and
   // CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT=0, the defaults); lv_image_cache_drop is not public API in 9.6.
@@ -353,12 +367,30 @@ uint32_t run(int64_t now_ms)
 
   uint32_t wait = mode_ == Mode::Ready ? lv_timer_handler() : LV_NO_TIMER_READY;
   if (wait == LV_NO_TIMER_READY) wait = UINT32_MAX;
+  if (dirty_ && mode_ == Mode::Ready) refresh();  // an animation (or anything else) changed what is on screen
   pump(now_ms);
   if (panel_behind_ && !hal::display::faulted() && panel_active_.load(std::memory_order_acquire)) {
     // a frame still owed to the panel: come back for it (next pass, or when the back-off ends)
     wait = std::min<uint32_t>(wait, retry_at_ms_ > now_ms ? (uint32_t)(retry_at_ms_ - now_ms) : 0);
   }
   return wait;
+}
+
+lv_obj_t *nativeLayer() { return mode_ == Mode::Ready ? native_ : nullptr; }
+
+void showNative(bool on)
+{
+  ownerOnly("ui::showNative");
+  if (mode_ != Mode::Ready) return;
+  if (lv_obj_is_hidden(native_) != on) return;  // already so
+  lv_obj_set_hidden(native_, !on);
+  lv_obj_set_hidden(image_, on);
+}
+
+void commit()
+{
+  ownerOnly("ui::commit");
+  if (mode_ == Mode::Ready && dirty_) refresh();
 }
 
 void setPanelActive(bool active)

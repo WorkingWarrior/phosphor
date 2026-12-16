@@ -3,7 +3,7 @@
 #include "Vfd.h"
 #include <string.h>
 #include <algorithm>
-#include "VfdFont.h"
+#include "../../../ui/fx/glyphs.h"
 
 namespace vfd {
 
@@ -129,15 +129,8 @@ static Resolved resolve(uint32_t cp)
   return { cp, 0, 0 };
 }
 
-static const uint8_t *vfdRows(uint32_t cp)
-{
-  for (int i = 0; i < VFD_GLYPH_COUNT; i++) {
-    if (VFD_GLYPHS[i].cp == cp) {
-      return VFD_GLYPHS[i].rows;
-    }
-  }
-  return nullptr;
-}
+// The glyph data is ui/fx's (ui/fx/glyphs_vfd.h).
+static const uint8_t *vfdRows(uint32_t cp) { return ui::fx::glyphRows(ui::fx::Face::Vfd, cp); }
 
 const Font VFD_FONT = { 5, 7, 6, 0, vfdRows };
 

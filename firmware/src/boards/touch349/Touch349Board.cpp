@@ -104,9 +104,8 @@ void Touch349Board::begin()
   hal::touch::begin(touch_i2c_.Get_I2cBusHandle());
 
   canvas_ = (uint16_t *)heap_caps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  scratch_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   anim_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!canvas_ || !scratch_ || !anim_) {
+  if (!canvas_ || !anim_) {
     ESP_LOGE("touch349", "out of memory for canvas");
     return;
   }
@@ -397,11 +396,8 @@ void Touch349Board::show(const uint16_t *landscape)
     state.dirty = true;
     return;
   }
+  syncOverlays();
   const uint16_t *out = landscape;
-  if (level_until_ms_ && scratch_) {
-    drawLevelOverlay(landscape);
-    out = scratch_;
-  }
   if (!display_on_) {
     return;
   }
