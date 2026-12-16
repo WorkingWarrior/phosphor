@@ -1,0 +1,25 @@
+# Deliberate visual changes
+
+Where a migrated screen does not reproduce the legacy picture pixel for pixel, on purpose. Each entry: what changed,
+why, and which captures show it. The owner reviews this list against `reference/` at closure (`03`, closure gate
+"Themes keep their character").
+
+## Stage 2
+
+| Where | Change | Why |
+|---|---|---|
+| Brightness overlay, all themes | Drawn in the current theme (surface as scrim, theme text face, accent segments, ghost slots) instead of the fixed DESIGN.md amber/gray bar with Helvetica (U8g2) text | The overlay is a native component on LVGL's top layer (`02` 6.1); its text now uses the theme fonts (D-1) and needs no 220 KB copy of the picture |
+| Brightness overlay, Degraded mode | Not shown | It is an LVGL object; Degraded mode has no LVGL. Degraded is transitional (stage 4 removes the legacy renderer it uses) |
+
+## Stage 3a: clock
+
+| Where | Change | Why |
+|---|---|---|
+| VFD clock, 7-segment digits | Segments are rounded bars (radius t/2) with a rounded glow, not chamfered hexagons | One native fill per segment (`lv_draw_fill` with a radius) instead of a per-pixel chamfer; the character (lit cyan bars over ghost 8s with a glow) stays |
+| VFD clock, alarm time | Same rounded segments, no ghosts (as before) | Same digit renderer as the main time |
+| Amiga clock, chrome digits | The chrome is a 12-band ramp with a vertical gradient inside each block run, instead of 2-px stripes from a 36-entry table | One gradient fill per merged run (`fx::digits`) instead of one rectangle per 2-px stripe per cell; the bands, outline and purple shadow stay |
+| 2600 clock, colon | The colon is the middle column of the 3x5 grid (two 26x24 blocks) instead of two 12x12 squares | The colon is a glyph of the same block grid as the digits (`fx::digit_runs`); no special case |
+| C64 clock, block digits | Colon keeps a whole 8-column cell (as before); digits are one fill per merged horizontal run | Same picture; fewer draw calls |
+| Amiga clock, right panel | Lit/shaded panel edges are LVGL borders on two sides each; the darkening is a 50 % black background | A native style (bg opacity, border sides) instead of halving every pixel under the panel; the same result within rounding |
+| 2600 clock, right column shade | A black background at opacity 160/255 (62.5 %) | Native style instead of the legacy shift-and-add (which kept 3/8 of the picture); same darkness within rounding |
+| Clock, wake from screen off | The page lights at once; the unfold transition is not played on the native clock | The unfold is a frame-copy effect of the bridge (`anim_` buffer); a native transition belongs to `crt_transition` (not in this stage) |

@@ -172,3 +172,69 @@ and the push that `present()` runs inside it subtracted), `compose_us_*` (an LVG
 `push_us_*` (transfer; a failed attempt counts too). Each has `last`, `max` and `avg` over the window. Before stage 2,
 `render_us` included compose and push, and push was also reported on its own (counted twice).
 
+
+### Brightness overlay native, `scratch_` removed [HW] V2
+
+The legacy level overlay copied the whole frame into `scratch_` (220 160 B PSRAM) to draw over it. The overlay is now
+`ui/components/brightness_overlay` on LVGL's top layer, styled by the theme; `scratch_` is gone. Checked in all four
+themes (theme switch while the overlay is up, `POST /brightness?pct=60`: 2 of 5 segments lit, label and value in the
+theme font).
+
+## Stage 3 results
+
+### 3a: clock page native [HW] V2
+
+`ui/screens/clock_screen` builds the clock page from LVGL objects for all four themes: digits (`fx::digits`, one draw
+event, merged runs), the right column or the C64 BASIC lines as `fx::dot_label`s, battery as styled objects, the VFD
+perimeter marks and seconds dot, the C64 cursor. Data comes in as `model::ClockView`, filled by the board from the
+alarm, clock and battery state; the screen never reads the board. The Amiga/2600 sky is still the legacy scene
+(`RetroWorld_Draw`), shown as an `lv_image` under the native objects until batch 3b migrates scenes. The volume and
+banner overlays are `ui/components` on native pages; legacy `drawClock`, `drawSecondDot`, `drawBatteryBadge`,
+`ClockFaces_Draw`, `bigTime`, `atariTime` and the `ClockFace` struct are deleted. Deliberate picture changes:
+`visual-changes.md`.
+
+Clock page, 30 s windows after 3 s settle, display on, no radio. Stage 0 was measured in theme atari only (table above,
+render then included compose and push); stage 0 → 3a for atari, and 3a for every theme:
+
+| theme | fps (page cadence) | pushes/s | wakes/s | render avg/max ms | compose avg/max ms | push avg/max ms | main task CPU % |
+|---|---|---|---|---|---|---|---|
+| atari, stage 0 | 2.0 | 2.0 | 20.5 | —/35.4 (all three) | — | 14.2 (last) | 3.5 |
+| atari, 3a | 2.0 | 2.0 | 18.0 | 10.9/11.7 | 17.0/35.5 | 14.3/14.6 | 6.0 |
+| amiga, 3a | 2.0 | 2.0 | 18.0 | 11.1/12.2 | 23.8/49.4 | 14.3/15.4 | 7.4 |
+| vfd, 3a | 2.0 | 2.0 | 20.0 | 0.9/1.4 | 7.2/22.6 | 14.3/14.6 | 2.7 |
+| c64, 3a | 19.6 | 1.2 | 19.7 | 0.5/0.7 | 1.4/2.0 | 14.4/14.8 | 1.6 |
+
+- VFD and C64 are cheaper than the stage 0 atari clock (CPU 2.7 % and 1.6 % against 3.5 %). C64 keeps the legacy 50 ms
+  page cadence (it catches the RTC second for the cursor), but a pass with nothing changed composes and pushes nothing:
+  1.2 pushes/s.
+- Amiga and atari are dearer than stage 0 (CPU 6.0-7.4 % against 3.5 %; render + compose max about 47-62 ms against
+  35.4 ms). Cause: the legacy sky is still drawn into the canvas every frame (render ~11 ms) and the full-screen
+  `lv_image` holding it is invalidated every frame, so LVGL composes the whole screen with the chrome/flat digits and
+  the shaded panel over it. This is the bridge cost carried into a native page until batch 3b makes the sky native; it is
+  listed as a regression below, not optimised in the bridge (not optimising the legacy bridge, per the brief).
+- Style setters invalidate even when the value is unchanged; the first measurement had C64 composing 20 times a second
+  (compose 2.6 ms, CPU 16.6 %). The screen and `dot_label` now set only changed inks, visibility and spacing.
+
+Memory, same firmware:
+
+- Fresh boot on the native clock: PSRAM free 7 362 936. The first page with a scene sky (weather here) takes 217 620 B:
+  RetroScene's background buffer (`RetroScene.cpp:100`, 640×172×2 = 220 160 B with its header), allocated once and
+  kept. Not a stage 3 cost; it exists on stage 0 too and goes when batch 3b replaces the scene.
+- Leak check: 8 cycles of (4 theme switches on the clock, then weather and back to clock): PSRAM free 7 139 180-7 139 224,
+  internal free 62 100-62 240, LVGL heap 10 396-10 440 B in 231 blocks after every cycle. No growth.
+
+Checked on the board: the four themes' clock (`s3b-*.png` in the review evidence), theme switches while the page is up,
+the volume overlay in VFD and Amiga (`vol 100`), the page ring by gestures (clock → radio → weather → timer and back),
+volume by swipes, the timer started and stopped by gesture.
+
+Not checked: the alarm ringing on the native clock (it sounds and saves prefs on the owner's board; left for the closure
+gate), the banner overlay on the clock (no command shows it on demand; it shows on an update notice or a page hint),
+Degraded mode (no fault injected this stage; the code falls back to the U8g2 system clock page).
+
+### Regressions and risks after 3a
+
+| Item | State |
+|---|---|
+| Amiga/2600 clock CPU 6.0-7.4 % vs 3.5 % at stage 0 | Regression, bounded: comes from the legacy sky under a native page; batch 3b (native skies) removes it |
+| Unfold transition not played when the screen wakes on the native clock | Deliberate (`visual-changes.md`); native transition is a later batch |
+| Degraded mode shows the U8g2 system clock instead of the themed clock | Transitional, per brief; goes with the legacy renderer |

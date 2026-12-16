@@ -1,4 +1,5 @@
 #pragma once
+#include "../../../model/views.h"
 
 // The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
 // the VFD look: clock + alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
@@ -18,6 +19,12 @@ void Gadget_Tick(const DateTime &now);
 // Pages the gadget draws itself (into the canvas given to Gadget_Begin).
 bool Gadget_Draws(Mode m);
 void Gadget_Render(const DateTime &now);
+// The clock page as a native screen (GUI refactor batch 3a): its view, and the picture behind it (the machine themes'
+// scene, drawn into the canvas; nullptr when the theme has none).
+void Gadget_ClockView(const DateTime &now, model::ClockView &v);
+const uint16_t *Gadget_ClockArt();
+// What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
+void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.
 uint32_t Gadget_FrameMs(Mode m);
 void Gadget_Gesture(Gesture g, int x, int y);

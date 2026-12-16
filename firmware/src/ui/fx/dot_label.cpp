@@ -76,14 +76,23 @@ void dotLabelText(lv_obj_t *dl, const char *text)
   lv_label_set_text(main, text);
 }
 
+// Setting a style property invalidates even when the value is the same: only changes are set.
 void dotLabelInk(lv_obj_t *dl, lv_color_t ink, bool glow, lv_color_t glow_c)
 {
-  lv_obj_set_style_text_color(dotLabelMain(dl), ink, 0);
+  lv_obj_t *main = dotLabelMain(dl);
+  if (!lv_color_eq(lv_obj_get_style_text_color(main, LV_PART_MAIN), ink)) lv_obj_set_style_text_color(main, ink, 0);
   if (flags(dl) & HAS_GLOW) {
     lv_obj_t *g = lv_obj_get_child(dl, -2);
-    lv_obj_set_style_text_color(g, glow_c, 0);
-    lv_obj_set_style_text_opa(g, glow ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_opa_t opa = glow ? LV_OPA_COVER : LV_OPA_TRANSP;
+    if (!lv_color_eq(lv_obj_get_style_text_color(g, LV_PART_MAIN), glow_c)) lv_obj_set_style_text_color(g, glow_c, 0);
+    if (lv_obj_get_style_text_opa(g, LV_PART_MAIN) != opa) lv_obj_set_style_text_opa(g, opa, 0);
   }
+}
+
+void dotLabelSpace(lv_obj_t *dl, int px)
+{
+  if (lv_obj_get_style_text_letter_space(dotLabelMain(dl), LV_PART_MAIN) == px) return;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(dl); i++) lv_obj_set_style_text_letter_space(lv_obj_get_child(dl, i), px, 0);
 }
 
 int dotTextWidth(const DotLook &look, const char *text) { return dotAdvance(look.face, look.p, glyphCount(text)); }

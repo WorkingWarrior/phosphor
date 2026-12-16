@@ -79,7 +79,7 @@ void draw(lv_obj_t *obj, lv_layer_t *layer, const State &s)
     lv_color_t halo = color(s.hot ? t.pal.accent_glow : t.pal.halo);
     bool glow = t.glow && !s.off;
     for (int i = 0; i < n; i++)
-      if (runs[i].kind == RunKind::Ghost && t.ghosts) fill(layer, area(o, runs[i], 0), color(t.pal.ghost), radius);
+      if (runs[i].kind == RunKind::Ghost && t.ghosts && s.look.ghosts) fill(layer, area(o, runs[i], 0), color(t.pal.ghost), radius);
     for (int i = 0; glow && i < n; i++)
       if (runs[i].kind == RunKind::Lit) fill(layer, area(o, runs[i], GLOW), halo, radius + GLOW);
     for (int i = 0; i < n; i++)

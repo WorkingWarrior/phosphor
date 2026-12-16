@@ -89,7 +89,7 @@ int blocks(const DigitGeom &g, const char *s, Out &o)
     char ch = *s;
     uint8_t bits;
     int first = 0, last = cols - 1;
-    if (ch == ':') {  // only its lit columns
+    if (ch == ':' && g.face != DigitFace::BasicBlock) {  // only its lit columns (the C64 keeps whole cells)
       uint8_t any = 0;
       for (int r = 0; r < rows; r++)
         if (blockRow(g.face, ch, r, bits)) any |= bits;

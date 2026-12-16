@@ -10,7 +10,7 @@ namespace ui::fx {
 
 // Seg7: a digit is cell_w x h, segments t thick, digits gap apart. Block faces: a digit is a grid of glyph cells
 // (8 x 7 of the machine font, or 3 x 5 for FlatBlock), each cell_w wide and h / rows high, digits gap apart; ':' takes
-// only its lit columns.
+// only its lit columns (BasicBlock: the whole cell, as the C64 prints it).
 struct DigitGeom {
   theme::DigitFace face;
   int16_t cell_w, h, t, gap;

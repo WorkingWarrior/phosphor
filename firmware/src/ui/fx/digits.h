@@ -13,6 +13,7 @@ struct DigitsLook {
   DigitGeom geom;
   const theme::ThemeDef *theme;
   bool centered;
+  bool ghosts;  // Seg7: the unlit segments too, where the theme has them
 };
 
 lv_obj_t *digits(lv_obj_t *parent, const DigitsLook &look, const char *text = "");

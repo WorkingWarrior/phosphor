@@ -132,7 +132,8 @@ static void digits()
       for (int j = 0; j < i; j++)
         CHECK(!(runs[j].row == r.row && runs[j].x < r.x + r.w && r.x < runs[j].x + runs[j].w && runs[j].y == r.y), "overlap %d %d", i, j);
     }
-    CHECK(20 + w <= 412, "face %d clear of the right column, width %d", (int)f, w);
+    if (f == DigitFace::BasicBlock) CHECK(w <= 640 - 2 * 30, "C64 digits inside the frame, width %d", w);  // no column
+    else CHECK(20 + w <= 412, "face %d clear of the right column, width %d", (int)f, w);
   }
   // The slashless zero: rows 2..5 of '0' are row 1's.
   fx::DigitGeom c = { DigitFace::BasicBlock, 8, 56, 0, 0 };

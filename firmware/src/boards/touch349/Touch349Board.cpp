@@ -4,6 +4,7 @@
 // Pin map and panel setup follow Waveshare's Arduino examples (Examples/Arduino/09_LVGL_V8_Test).
 
 #include "Touch349Board.h"
+#include "../../ui/screens/screens.h"
 #include "Touch349Pins.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -396,7 +397,8 @@ void Touch349Board::show(const uint16_t *landscape)
     state.dirty = true;
     return;
   }
-  syncOverlays();
+  ui::screens::leave();  // a bridge page is up
+  syncOverlays(false);
   const uint16_t *out = landscape;
   if (!display_on_) {
     return;

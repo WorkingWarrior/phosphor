@@ -16,7 +16,7 @@ extern const ThemeDef AMIGA_THEME;
 const ThemeDef AMIGA_THEME = {
   "amiga", "AMIGA-STYLE",
   { rgb(0, 85, 170), rgb(0, 68, 136), rgb(0, 68, 136), rgb(255, 255, 255), rgb(255, 255, 255), rgb(153, 153, 170),
-    rgb(255, 153, 0), rgb(119, 68, 34), rgb(255, 136, 0) },
+    rgb(255, 153, 0), rgb(119, 68, 34), rgb(102, 204, 68) },
   TextFace::Amiga, false, false, false, true,
   { DigitFace::ChromeBlock, CHROME, 12, HOT, 1, 6, rgb(17, 0, 34), 2 },
   0, 0,

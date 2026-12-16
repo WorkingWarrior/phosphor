@@ -122,7 +122,9 @@ class Touch349Board : public Board {
   void collapse(const uint16_t *from);
   void unfold(const uint16_t *to);
   // Shows, updates or hides the overlays to match the board's state, in the current theme (Touch349Ui.cpp).
-  void syncOverlays();
+  void syncOverlays(bool native);
+  // Draws the page as a native screen when it has one (Touch349Ui.cpp); false: draw it the old way.
+  bool renderNative(const DateTime &now);
   void pushAnim(const uint16_t *frame);  // a transition frame to the panel, at the squeeze animation's fixed pace
   // Sends what the U8g2 pages drew.
   void pushCanvas() { show(canvas_); }

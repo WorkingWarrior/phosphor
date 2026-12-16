@@ -16,20 +16,15 @@ using px::rgb;
 
 namespace {
 constexpr uint16_t WHITE = rgb(255, 255, 255);
-constexpr uint16_t GREEN = rgb(102, 204, 68);
 constexpr uint16_t ORANGE = rgb(255, 153, 0);
 constexpr uint16_t YELLOW = rgb(184, 199, 111);
 constexpr uint16_t BASIC = rgb(108, 94, 181);
 constexpr uint16_t BASIC_DIM = rgb(112, 164, 178);
-constexpr uint16_t BASIC_OFF = rgb(80, 70, 150);
 static const uint8_t DIGITS[10][5] = {
     { 7, 5, 5, 5, 7 }, { 2, 6, 2, 2, 7 }, { 7, 1, 7, 4, 7 }, { 7, 1, 7, 1, 7 },
     { 5, 5, 7, 1, 1 }, { 7, 4, 7, 1, 7 }, { 7, 4, 7, 5, 7 }, { 7, 1, 1, 1, 1 },
     { 7, 5, 7, 5, 7 }, { 7, 5, 7, 1, 7 }
 };
-const char *const BOLT[] = { "..##", ".##.", "####", ".##.", "##.." };
-const char *const ARROW[] = { "..#..", ".###.", "#.#.#", "..#..", "..#.." };  // "new version" mark
-const char *const BELL[] = { "...#...", "..###..", ".#####.", ".#####.", ".#####.", "#######", "...#..." };
 const uint16_t CHROME[] = {
   rgb(255, 255, 255), rgb(255, 255, 255), rgb(255, 255, 255), rgb(255, 255, 255),
   rgb(255, 255, 238), rgb(255, 255, 238), rgb(255, 255, 238), rgb(255, 255, 238),
@@ -76,39 +71,6 @@ void label(const std::string &s, int x, int y, uint16_t color, bool shadow = fal
   draw(0, 0, color);
 }
 
-void bigTime(const std::string &s)
-{
-  const Font &font = AMIGA_FONT;
-  int sx = 11, y = 24;
-  // Three passes over the whole mask: shadows must not cover adjacent glyphs.
-  auto draw = [&](int pass) {
-    int x = 20;
-    for (unsigned i = 0; i < s.length(); i++) {
-      char ch = s[i];
-      const uint8_t *rows = font.rows(ch);
-      int gx = ch == ':' ? x - 2 * sx : x;
-      if (rows) for (int r = 0; r < 7; r++) {
-        uint8_t bits = MachineGlyphRow(rows, ch, r);
-        for (int c = 0; c < 8; c++) {
-          if (!(bits & (0x80 >> c))) continue;
-          int xx = gx + c * sx, yy = y + r * 124 / 7;
-          int sy = (r + 1) * 124 / 7 - r * 124 / 7;
-          if (pass == 0) rect(xx + 6, yy + 6, sx, sy, rgb(17, 0, 34));
-          else if (pass == 1) rect(xx - 2, yy - 2, sx + 4, sy + 4, 0);
-          else for (int j = 0; j < sy; j += 2) {
-            int row = (yy + j - y) / 2;
-            rect(xx, yy + j, sx, std::min(2, sy - j), CHROME[std::min(row * 36 / 62, 35)]);
-          }
-        }
-      }
-      x += ch == ':' ? 24 : 90;
-    }
-  };
-  draw(0);
-  draw(1);
-  draw(2);
-}
-
 void panel(int x0, int y0, int w, int h)
 {
   for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) {
@@ -121,107 +83,8 @@ void panel(int x0, int y0, int w, int h)
   rect(x0 + w - 2, y0, 2, h, 0);
 }
 
-void atariTime(const std::string &s)
-{
-  // Cool rows over the warm sunset bands, one color per block row like the 2600 changed colors per line.
-  static const uint16_t COLORS[] = { rgb(236, 236, 236), rgb(164, 224, 252), rgb(144, 204, 232),
-                                      rgb(124, 180, 212), rgb(104, 156, 192) };
-  const uint16_t SHADOW = rgb(0, 24, 124);
-  for (int pass = 0; pass < 2; pass++) {
-    int x = 20, d = pass ? 0 : 4;
-    for (unsigned i = 0; i < s.length(); i++) {
-      char ch = s[i];
-      if (ch == ':') {
-        for (int r : { 1, 3 }) rect(x + d, 24 + r * 24 + d, 12, 12, pass ? COLORS[r] : SHADOW);
-        x += 24;
-      } else if (ch >= '0' && ch <= '9') {
-        for (int r = 0; r < 5; r++) for (int c = 0; c < 3; c++)
-          if (DIGITS[ch - '0'][r] & (4 >> c))
-            rect(x + c * 26 + d, 24 + r * 24 + d, 26, 24, pass ? COLORS[r] : SHADOW);
-        x += 90;
-      }
-    }
-  }
-}
 }  // namespace
 
-void ClockFaces_Draw(const ClockFace &f)
-{
-  Style saved = style();
-  bool amiga = theme::current() == theme::AMIGA, atari = theme::current() == theme::ATARI;
-  setStyle({ atari ? &VFD_FONT : amiga ? &AMIGA_FONT : &C64_FONT, false, false, false });
-  uint16_t alarm = f.alarm_lit ? (amiga ? ORANGE : atari ? rgb(252, 188, 148) : YELLOW)
-                              : amiga ? rgb(119, 68, 34) : atari ? rgb(112, 72, 48) : rgb(68, 68, 68);
-  if (amiga || atari) {
-    uint16_t bright = atari ? rgb(236, 236, 236) : WHITE;
-    uint16_t dim = atari ? rgb(144, 144, 144) : rgb(153, 153, 170);
-    uint16_t hot = atari ? rgb(252, 188, 148) : ORANGE;
-    if (amiga) { bigTime(f.time); panel(402, 14, 230, 152); }
-    else { atariTime(f.time); MachineShade(400, 0, 240, H); }
-    clip(400, 14, 632, 166);
-    label("AL", 412, 26, f.alarm_on ? hot : dim, amiga);
-    label(f.period, 412, 48, dim, amiga);
-    std::string day = textWidth(f.weekday.c_str(), 3) <= 138 ? f.weekday : f.short_weekday;
-    label(day, 492, 26, bright, amiga, 3);
-    // Keep full Turkish months inside the right column.
-    label(f.calendar_date, 492, 54, bright, amiga, 2,
-          MachineTextWidth(f.calendar_date) > 138 ? 14 : 0);
-    rect(492, 80, 132, atari ? 2 : 1, dim);
-    if (f.update.length()) {
-      sprite(ARROW, 5, 412, 88, 2, hot);
-      label(T("NEW"), 428, 88, hot, amiga);
-    }
-    sprite(BELL, 7, 492, 94, 2, alarm);
-    label(f.ringing ? T("WAKE UP!") : "ALARM", 512, 96, alarm, amiga, 2,
-          f.ringing && amiga ? 14 : 0);
-    label(f.alarm_time, 492, 120, f.alarm_on ? hot : dim, amiga, 3);
-    if (f.battery >= 0) {
-      int pct = std::clamp(f.battery, 0, 100);
-      uint16_t ink = pct <= 15 ? hot : atari ? rgb(184, 252, 184) : GREEN;
-      rect(412, 122, 34, 2, bright); rect(412, 138, 34, 2, bright);
-      rect(412, 122, 2, 18, bright); rect(444, 122, 2, 18, bright);
-      rect(446, 128, 4, 8, bright);
-      rect(416, 126, (26 * pct / 100) / (atari ? 4 : 1) * (atari ? 4 : 1), 10, ink);
-      label(std::to_string(pct) + "%", 412, 148, bright, amiga);
-      if (f.charging) sprite(BOLT, 5, 456, 126, 2, hot);
-    }
-    noClip();
-    // Same 60-stop perimeter as the VFD, without the inactive marks.
-    const float w = W - 9, h = H - 9, per = 2 * (w + h);
-    float d = fmodf(w / 2 + f.second * per / 60, per);
-    int x, y;
-    if (d < w) x = 4 + d, y = 4;
-    else if ((d -= w) < h) x = W - 5, y = 4 + d;
-    else if ((d -= h) < w) x = W - 5 - d, y = H - 5;
-    else x = 4, y = H - 5 - (d - w);
-    if (amiga) { rect(x - 4, y - 4, 8, 8, 0); rect(x - 3, y - 3, 6, 6, ORANGE); }
-    else rect((x - 4) / 4 * 4, (y - 2) / 2 * 2, 8, 4, hot);
-  } else {
-    label("READY.", 30, 16, BASIC);
-    if (f.update.length()) {  // top right, where the cursor line is empty
-      std::string u = std::string(T("NEW ")) + f.update;
-      label(u, W - theme::def().border_w - 24 - MachineTextWidth(u), 16, BASIC_DIM);
-    }
-    if (f.cursor) rect(30, 32, 16, 16, BASIC);
-    MachineBlockText(f.time, (W - MachineBlockText(f.time, 0, 0, false)) / 2, 56);
-    std::string date = f.date, alarm = f.ringing ? f.alarm : "ALARM " + f.alarm;
-    std::string batt = f.battery >= 0 ? "   " + std::string(T("BATT ")) + std::to_string(f.battery) + "%" : "";
-    int available = W - 2 * (theme::def().border_w + 24);
-    if (MachineTextWidth(date + "   " + alarm + batt) > available) batt = "";
-    if (MachineTextWidth(date + "   " + alarm) > available)
-      date = MachineFit(date, std::max(0, available / 16 - MachineTextWidth(alarm) / 16 - 3));
-    int x = (W - MachineTextWidth(date + "   " + alarm + batt)) / 2;
-    label(date, x, 128, BASIC); x += MachineTextWidth(date + "   ");
-    if (!f.ringing || f.alarm_lit) label(alarm, x, 128, f.alarm_lit ? BASIC_DIM : BASIC_OFF);
-    x += MachineTextWidth(alarm);
-    label(batt, x, 128, BASIC);
-    if (f.battery >= 0 && f.charging && batt.length()) {
-      int bx = x + MachineTextWidth(batt) + 6;
-      if (bx + 8 < W - (theme::def().border_w + 12)) sprite(BOLT, 5, bx, 130, 2, BASIC_DIM);
-    }
-  }
-  setStyle(saved);
-}
 void ClockFaces_Banner(const std::string &line)
 {
   Style saved = style();

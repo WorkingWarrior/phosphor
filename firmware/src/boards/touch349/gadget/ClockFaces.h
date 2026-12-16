@@ -2,19 +2,6 @@
 #include <stdint.h>
 #include <string>
 
-// Strings come from the clock's existing locale and 12/24-hour helpers.
-struct ClockFace {
-  std::string time, date, long_date, alarm;
-  bool alarm_lit, ringing;
-  bool cursor;
-  int battery;
-  bool charging;
-  std::string weekday, short_weekday, calendar_date, period, alarm_time;
-  bool alarm_on;
-  int second;
-  std::string update;  // newer release tag ("v1.2.0") or empty: a small notice
-};
-void ClockFaces_Draw(const ClockFace &face);
 // One line of text in a box over the bottom of the page, in the current theme's font and colors (hints, prompts).
 void ClockFaces_Banner(const std::string &line);
 

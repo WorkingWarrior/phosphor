@@ -13,7 +13,11 @@
 #include <esp_clk_tree.h>
 #include <esp_timer.h>
 #include "Touch349Board.h"
+#include "../../ui/components/banner.h"
 #include "../../ui/components/brightness_overlay.h"
+#include "../../ui/components/volume_overlay.h"
+#include "../../ui/screens/screens.h"
+#include "../../ui/runtime/runtime.h"
 #include "../../ui/theme/styles.h"
 #include "../../core/net.h"
 
@@ -258,7 +262,14 @@ static void drawMessagePage()
 
 void Touch349Board::render(const DateTime &now)
 {
-  if (Gadget_Draws(state.mode)) {
+  if (state.mode == Mode::Clock) {
+    if (!ui::isOwner()) {  // an HTTP handler: LVGL is the main loop's, which redraws on its next pass
+      state.dirty = true;
+      return;
+    }
+    if (renderNative(now)) return;
+    // Degraded (no LVGL): the system clock page below.
+  } else if (Gadget_Draws(state.mode)) {
     Gadget_Render(now);
     pushCanvas();
     return;
@@ -280,20 +291,40 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// The overlays (ui/components) follow the board's state; the theme follows the saved legacy theme (same order) until
-// the screens own it. A theme switch deletes what uses the old styles first (02 5.5).
-void Touch349Board::syncOverlays()
+// The native pages (ui/screens): the clock so far (batch 3a). False in Degraded.
+bool Touch349Board::renderNative(const DateTime &now)
 {
-  auto id = (ui::theme::Id)theme::current();
-  if (id != ui::theme::currentId()) {
-    ui::components::brightnessHide();
-    ui::theme::apply(id);
-  }
+  ui::screens::setTheme((ui::theme::Id)theme::current());
+  model::ClockView v;
+  Gadget_ClockView(now, v);
+  if (!ui::screens::clock(v, Gadget_ClockArt())) return false;
+  ui::showNative(true);
+  syncOverlays(true);
+  if (!display_on_) return true;
+  if (unfold_next_) setDuty(lightPct());  // the unfold transition is the bridge's (a frame copy); a native page just lights
+  unfold_next_ = false;
+  ui::commit();
+  return true;
+}
+
+// The overlays (ui/components) follow the board's state; the theme follows the saved legacy theme (same order) until
+// the screens own it. A theme switch deletes what uses the old styles first (02 5.5). The volume and banner overlays
+// are the native pages' (the legacy pages draw their own).
+void Touch349Board::syncOverlays(bool native)
+{
+  ui::screens::setTheme((ui::theme::Id)theme::current());
   if (level_until_ms_ && display_on_) {
     ui::components::brightnessShow(light_.brightness(), LEVELS, LEVEL_COUNT, T("BRIGHTNESS"));
   } else {
     ui::components::brightnessHide();
   }
+  int volume = -1;
+  std::string banner;
+  if (native) Gadget_Overlays(volume, banner);
+  if (volume >= 0) ui::components::volumeShow(volume, T("VOL"));
+  else ui::components::volumeHide();
+  if (!banner.empty()) ui::components::bannerShow(banner.c_str());
+  else ui::components::bannerHide();
 }
 
 static int qr_x, qr_y, qr_box;

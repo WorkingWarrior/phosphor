@@ -80,7 +80,6 @@ static const char *weekdayName(int d, bool long_name = false)
 }
 static const char *monthName(int m) { return Lang().month_upper[std::clamp(m, 1, 12) - 1]; }
 // For the long date of the machine themes, whose fonts have lower case ("Saturday 21 Nov").
-static const char *monthTitle(int m) { return Lang().month_title[std::clamp(m, 1, 12) - 1]; }
 
 // Alarm: the rules in app/alarm.h; here the radio, the beeps and the screen
 static app::Alarm clock_alarm;
@@ -236,99 +235,41 @@ static void eggAddMinutes(int m)
 // Pages
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Battery level under the seconds: outline, fill by percent, the number; a bolt while charging (state.charging, which
-// the battery code infers from the voltage: the board has no charge pin).
-static void drawBatteryBadge(const DateTime &now)
+void Gadget_ClockView(const DateTime &now, model::ClockView &v)
 {
-  if (state.batt_pct < 0 || state.batt_v <= 0) return;
-  bool charging = state.charging;
-  int pct = std::clamp(state.batt_pct, 0, 100);
-  int x = 412, y = 122;
-  uint16_t ink = pct <= 15 && !charging ? HOT : DIM;
-  frame(x, y, 34, 18, ink);
-  rect(x + 34, y + 5, 3, 8, ink);
-  rect(x + 3, y + 3, 28 * pct / 100, 12, ink);
-  if (charging) {
-    static const char *const BOLT[] = { "..##", ".##.", "####", ".##.", "##.." };
-    sprite(BOLT, 5, x + 42, y + 4, 2, HOT);
-  }
-  char buf[8];
-  snprintf(buf, sizeof(buf), "%d%%", pct);
-  text(buf, x, y + 26, 2, DIM_INK);
+  int wd = weekday(now.year, now.month, now.day);
+  v.time = hhmm(now);
+  v.second = now.second;
+  v.h24 = settings::h24();
+  v.period = v.h24 ? "24H" : now.hour < 12 ? "AM" : "PM";
+  v.weekday = weekdayName(wd);
+  v.weekday_long = weekdayName(wd, true);
+  v.date = std::to_string(now.day) + " " + monthName(now.month);
+  v.date_line = v.weekday + " " + v.date;
+  v.ringing = clock_alarm.ringing();
+  v.alarm_on = clock_alarm.on;
+  v.alarm_lit = clock_alarm.on && (!v.ringing || blinkOn(300));
+  v.alarm_time = two(clock_alarm.hour) + ":" + two(clock_alarm.minute);
+  v.alarm_label = v.ringing ? T("WAKE UP!") : "ALARM";
+  v.cursor = now.second % 2 == 0;
+  v.battery = state.batt_pct >= 0 && state.batt_v > 0 ? state.batt_pct : -1;
+  v.charging = state.charging;
+  v.update = UpdateCheck_Newer();
+  v.new_label = T("NEW");
+  v.update_line = std::string(T("NEW ")) + v.update;
+  v.batt_label = T("BATT ");
 }
 
-// Seconds as one magenta dot walking clockwise around the screen edge: 60 stops from the top middle, faint marks at
-// the empty ones.
-static void drawSecondDot(int second)
+const uint16_t *Gadget_ClockArt()
 {
-  const int x0 = 4, y0 = 4, x1 = W - 5, y1 = H - 5;
-  const float w = x1 - x0, h = y1 - y0, per = 2 * (w + h);
-  auto at = [&](int i, int &x, int &y) {
-    float d = fmodf(w / 2 + i * per / 60, per);  // start at the top middle
-    if (d < w) x = x0 + d, y = y0;
-    else if ((d -= w) < h) x = x1, y = y0 + d;
-    else if ((d -= h) < w) x = x1 - d, y = y1;
-    else x = x0, y = y1 - (d - w);
-  };
-  for (int i = 0; i < 60; i++) {
-    int x, y;
-    at(i, x, y);
-    rect(x - 1, y - 1, i % 5 ? 2 : 3, i % 5 ? 2 : 3, i % 15 ? GHOST : DIM);
-  }
-  int x, y;
-  at(second, x, y);
-  rect(x - 6, y - 6, 12, 12, HOTH);
-  rect(x - 4, y - 4, 8, 8, HOT);
+  if (theme::current() == theme::VFD || theme::current() == theme::C64) return nullptr;
+  return RetroWorld_Draw() ? canvas() : nullptr;
 }
 
-static void drawClock(const DateTime &now)
+void Gadget_Overlays(int &volume, std::string &banner_line)
 {
-  if (theme::current() != theme::VFD) {
-    if (theme::current() == theme::C64 || !RetroWorld_Draw()) clear();
-    int wd = weekday(now.year, now.month, now.day);
-    std::string date = std::to_string(now.day) + " " + monthName(now.month);
-    ClockFace face = { hhmm(now), std::string(weekdayName(wd)) + " " + date,
-                       std::string(weekdayName(wd, true)) + " " + std::to_string(now.day) + " " + monthTitle(now.month),
-                       clock_alarm.ringing() ? std::string(T("WAKE UP!")) : two(clock_alarm.hour) + ":" + two(clock_alarm.minute),
-                       clock_alarm.on && (!clock_alarm.ringing() || blinkOn(300)), clock_alarm.ringing(), now.second % 2 == 0, state.batt_pct, state.charging,
-                       std::string(weekdayName(wd, true)), std::string(weekdayName(wd)), date,
-                       settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
-                       two(clock_alarm.hour) + ":" + two(clock_alarm.minute), clock_alarm.on, now.second,
-                       UpdateCheck_Newer() };
-    ClockFaces_Draw(face);
-    return;
-  }
-  clear();
-  std::string hm = hhmm(now);
-  // VFD draws ghost 8s, so the digits fill their cells; the machines show only the lit ones, which leaves a gap on the left
-  seg(hm.c_str(), theme::current() == theme::VFD ? 20 : 10, 24, 78, 124, 12, 12, { LIT, HALO, GHOST });
-  drawSecondDot(now.second);
-  bool alarm_lit = clock_alarm.on && (!clock_alarm.ringing() || blinkOn(300));
-  text("AL", 412, 26, 2, clock_alarm.on ? HOT_INK : GHOST_INK);
-  if (settings::h24()) text("24H", 412, 48, 2, GHOST_INK);
-  else text(now.hour < 12 ? "AM" : "PM", 412, 48, 2, DIM_INK);
-  text(weekdayName(weekday(now.year, now.month, now.day)), 492, 26, 3, 2, LIT_INK);
-  std::string date = std::to_string(now.day) + " " + monthName(now.month);
-  text(date.c_str(), 492, 54, 2, DIM_INK);
-  rect(492, 80, 132, 1, GHOST);
-
-  static const char *const BELL[] = { "...#...", "..###..", ".#####.", ".#####.", ".#####.", "#######", "...#..." };
-  if (alarm_lit) {
-    sprite(BELL, 7, 491, 93, 2, HOTH);
-    sprite(BELL, 7, 493, 95, 2, HOTH);
-    sprite(BELL, 7, 492, 94, 2, HOT);
-  } else {
-    sprite(BELL, 7, 492, 94, 2, GHOST);
-  }
-  if (!UpdateCheck_Newer().empty()) {  // a newer release exists (Settings > About has the details)
-    static const char *const ARROW[] = { "..#..", ".###.", "#.#.#", "..#..", "..#.." };
-    sprite(ARROW, 5, 412, 88, 2, HOT);
-    text(T("NEW"), 428, 88, 2, DIM_INK);
-  }
-  text(clock_alarm.ringing() ? T("WAKE UP!") : "ALARM", 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
-  std::string at = two(clock_alarm.hour) + ":" + two(clock_alarm.minute);
-  seg(at.c_str(), 492, 120, 24, 40, 5, 5, clock_alarm.on ? HOT_INK : Ink{ DIM });
-  drawBatteryBadge(now);
+  volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS ? Radio_Volume() : -1;
+  banner_line = bannerOn() && !clock_alarm.ringing() ? T(banner.text()) : "";
 }
 
 static void drawVolumeBar(int x, int y)
@@ -971,7 +912,6 @@ bool Gadget_Draws(Mode m)
 void Gadget_Render(const DateTime &now)
 {
   switch (state.mode) {
-    case Mode::Clock: drawClock(now); break;
     case Mode::Radio: drawRadio(now); break;
     case Mode::Weather: drawWeather(); break;
     case Mode::Timer: drawTimer(); break;

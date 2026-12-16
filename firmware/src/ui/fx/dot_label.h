@@ -20,6 +20,8 @@ lv_obj_t *dotLabel(lv_obj_t *parent, const DotLook &look, const char *text = "")
 void dotLabelText(lv_obj_t *dl, const char *text);
 // Ink and glow colors only (an alarm switched on or off); the layers stay.
 void dotLabelInk(lv_obj_t *dl, lv_color_t ink, bool glow, lv_color_t glow_c);
+// Extra space between letters, px (negative: tighter), on every layer.
+void dotLabelSpace(lv_obj_t *dl, int px);
 // The text label itself (for lv_label_set_long_mode and a fixed width).
 lv_obj_t *dotLabelMain(lv_obj_t *dl);
 // Width of a text in this look (the advance of every glyph).
