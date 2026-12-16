@@ -11,7 +11,6 @@
 // ringing alarm. Touch never resets Wi-Fi: a palm resting on the glass must not wipe the setup.
 
 #include "gadget/Settings.h"
-#include <esp_lcd_panel_ops.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "../../core/Board.h"
@@ -92,16 +91,15 @@ class Touch349Board : public Board {
   void initPanel();
   void initBacklight();
   void initExpander();
-  // Which board revision this is, see the .cpp. Call with the panel running, before the backlight.
-  void detectRevision();
   void setPowerLatch(bool closed);
   void setExpanderBit(int bit, bool on);
-  void initTouch();
-  bool touchWanted();
   void clearExpanderIrq();
-  // True while touched; x, y in landscape screen coordinates.
-  bool readTouch(int &x, int &y);
-  void trackGesture(bool down, int x, int y, int64_t now_ms);
+  // The bridge screen's touch events (ui/runtime): into gestures for the gadget and the apps' touch sinks.
+  void touchDown(int x, int y, int64_t ms);
+  void touchMove(int x, int y, int64_t ms);
+  void touchUp();
+  // /cmd touch "kind,x,y": queued into the same input path as a finger (ui::touchInject).
+  std::string injectTouch(const std::string &arg);
   void checkButtons(int64_t now_ms);
   void pollInput();
   void stepBrightness();
@@ -126,11 +124,7 @@ class Touch349Board : public Board {
   void unfold(const uint16_t *to);
   // The level overlay over a dimmed copy of the picture, into scratch_ (Touch349Ui.cpp).
   void drawLevelOverlay(const uint16_t *under);
-  // Rotates a WIDTH x HEIGHT RGB565 image into the native panel and sends it.
-  void push(const uint16_t *landscape);
-  void pushAnim(const uint16_t *frame);  // push at the squeeze animation's fixed pace
-  // Waits for the panel to finish the chunk in flight; false on timeout.
-  bool waitFlush();
+  void pushAnim(const uint16_t *frame);  // a transition frame to the panel, at the squeeze animation's fixed pace
   // Sends what the U8g2 pages drew.
   void pushCanvas() { show(canvas_); }
 
@@ -139,19 +133,11 @@ class Touch349Board : public Board {
   i2c_master_dev_handle_t expander_ = nullptr;
   bool v2_ = false;
   char rev_info_[24] = "";
-  i2c_master_dev_handle_t touch_ = nullptr;
-  esp_lcd_panel_handle_t panel_ = nullptr;
-  SemaphoreHandle_t flush_done_ = nullptr;
-  uint16_t *dma_[2] = {};       // two chunks of native rows, internal RAM for DMA, used in turn
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
   uint16_t *scratch_ = nullptr; // picture with the overlay on it, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
-  const uint16_t *shown_ = nullptr;  // what the panel shows now (for /screen and the power-off transition)
   U8g2Canvas page_;
 
-  static constexpr int FLUSH_TIMEOUT_MS = 500;
-  static constexpr int FLUSH_MAX_FAILS = 2;
-  int flush_fails_ = 0;
   int dim_pct_ = -1;         // temporary dimming on top of it, -1 = none
   int lightPct() const { return dim_pct_ >= 0 ? std::min(dim_pct_, brightness_pct_) : brightness_pct_; }
   int brightness_pct_ = 78;  // the factory duty (200 of 255) until someone sets it; kept across restarts
@@ -175,7 +161,6 @@ class Touch349Board : public Board {
   int64_t last_input_ms_ = 0;  // last touch or button press (night sleep waits for a quiet minute)
   int64_t last_poll_ms_ = 0;
   bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)
-  uint32_t edges_seen_ = 0;
   bool touching_ = false;
   bool swallow_touch_ = false;  // this touch woke the screen (or the board): its release is no gesture
   gesture::Tracker gesture_;

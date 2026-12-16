@@ -26,25 +26,14 @@
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 #include <driver/ledc.h>
-#include <driver/spi_master.h>
-#include <esp_lcd_io_spi.h>
-#include <esp_lcd_panel_io.h>
-#include "ExternLib/axs15231b/esp_lcd_axs15231b.h"
 #include "../../core/Diag.h"
+#include "../../hal/display.h"
+#include "../../hal/touch.h"
+#include "../../ui/runtime/runtime.h"
 #include "../../core/net.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
 #include "../../hw/i2c_equipment.h"
-
-#define LCD_HOST SPI3_HOST
-#define LCD_CS_PIN 9
-#define LCD_SCK_PIN 10
-#define LCD_D0_PIN 11
-#define LCD_D1_PIN 12
-#define LCD_D2_PIN 13
-#define LCD_D3_PIN 14
-// V1 and V2 (PCB "Rev1.1") swap two pairs: backlight <-> expander INT, panel reset <-> panel TE.
-#define V1_LCD_RST_PIN 21
 
 #define I2C_SCL_PIN 48
 #define I2C_SDA_PIN 47
@@ -53,17 +42,7 @@
 
 #define RTC_ADDR 0x51
 #define TCA9554_ADDR 0x20
-#define TOUCH_ADDR 0x3b
 
-
-// Native panel is portrait: 172 wide, 640 tall. Rows go out in chunks of this many native rows.
-#define NATIVE_W 172
-#define NATIVE_H 640
-#define CHUNK_ROWS 32
-#define SPI_CLOCK_HZ (40 * 1000 * 1000)
-
-// The panel wants the high byte of each RGB565 pixel first.
-#define SWAP_BYTES true
 #define BRIGHTNESS_MIN_PCT 45  // below this the backlight looks switched off (15% and 25% measured dark on a v2 board)
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
@@ -80,19 +59,10 @@ Touch349Board::Touch349Board()
 {
 }
 
-static bool onFlushDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *ctx)
-{
-  BaseType_t woken = pdFALSE;
-  xSemaphoreGiveFromISR((SemaphoreHandle_t)ctx, &woken);
-  return woken == pdTRUE;
-}
-
-// Edges on the expander interrupt line (V2). The touch controller pulses TP_INT about 70 times a second while a finger
-// is down and not at all otherwise, so a new edge is the cue to read it.
-static volatile uint32_t exio_edges = 0;
+// Edges on the expander interrupt line (V2): touch (hal/touch.h) and the IMU's wake-up interrupt share it.
 static void IRAM_ATTR exioIsr(void *)
 {
-  exio_edges = exio_edges + 1;
+  hal::touch::edgeFromIsr();
   Motion_ExpanderEdge();
   Board_WakeLoopFromIsr();
 }
@@ -132,15 +102,12 @@ void Touch349Board::begin()
   initExpander();
   Rtc_Setup(&i2c_, RTC_ADDR);
   Adc_PortInit();
-  initTouch();
+  hal::touch::begin(touch_i2c_.Get_I2cBusHandle());
 
   canvas_ = (uint16_t *)heap_caps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   scratch_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   anim_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  for (auto &buf : dma_) {
-    buf = (uint16_t *)heap_caps_malloc(NATIVE_W * CHUNK_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);
-  }
-  if (!canvas_ || !scratch_ || !anim_ || !dma_[0] || !dma_[1]) {
+  if (!canvas_ || !scratch_ || !anim_) {
     ESP_LOGE("touch349", "out of memory for canvas");
     return;
   }
@@ -177,24 +144,6 @@ void Touch349Board::initExpander()
   i2c_.i2c_write_buff(expander_, TCA_REG_CONFIG, &config, 1);
 }
 
-// V2 (PCB "Rev1.1") wires the panel's TE output to GPIO21, where V1 has the panel reset. With TE switched on (0x35) the
-// panel pulses that pin once a frame; only those pulses mean V2. On V1 the pull-up just keeps the reset released.
-void Touch349Board::detectRevision()
-{
-  const int PIN = V1_LCD_RST_PIN;
-  int edges = 0, last = gpio_get_level((gpio_num_t)PIN);
-  const int64_t t0 = esp_timer_get_time();
-  while (esp_timer_get_time() - t0 < 150000) {
-    int v = gpio_get_level((gpio_num_t)PIN);
-    if (v != last) edges++;
-    last = v;
-  }
-  // 9 frames at 60 Hz = about 18 edges; far more would be noise
-  v2_ = edges >= 6 && edges <= 80;
-  snprintf(rev_info_, sizeof(rev_info_), "%s te=%d", v2_ ? "v2" : "v1", edges);
-  ESP_LOGI("touch349", "board %s", rev_info_);
-}
-
 void Touch349Board::setPowerLatch(bool closed) { setExpanderBit(TCA_EXIO_BATTERY_LATCH, closed); }
 
 void Touch349Board::setAmp(bool on) { setExpanderBit(TCA_EXIO_AMP, on); }
@@ -217,92 +166,40 @@ void Touch349Board::setExpanderBit(int bit, bool on)
   if (expander_mx_) xSemaphoreGive(expander_mx_);
 }
 
-void Touch349Board::initTouch()
-{
-  i2c_device_config_t cfg = {};
-  cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-  cfg.device_address = TOUCH_ADDR;
-  cfg.scl_speed_hz = 300000;
-  if (i2c_master_bus_add_device(touch_i2c_.Get_I2cBusHandle(), &cfg, &touch_) != ESP_OK) {
-    touch_ = nullptr;
-    ESP_LOGE("touch349", "touch controller not found");
-  }
-}
-
+// The panel (hal/display.h) and the LVGL runtime over it; the revision the panel tells, and what V2 moved onto the
+// expander: the backlight enable and the touch interrupt.
 void Touch349Board::initPanel()
 {
-  // Counts finished transfers; up to two chunks can be in flight (one per DMA buffer).
-  flush_done_ = xSemaphoreCreateCounting(2, 0);
-
-  inputPullup(V1_LCD_RST_PIN);  // TE on V2; driven only once V1 is known
-
-  spi_bus_config_t bus = {};
-  bus.data0_io_num = LCD_D0_PIN;
-  bus.data1_io_num = LCD_D1_PIN;
-  bus.sclk_io_num = LCD_SCK_PIN;
-  bus.data2_io_num = LCD_D2_PIN;
-  bus.data3_io_num = LCD_D3_PIN;
-  bus.max_transfer_sz = NATIVE_W * CHUNK_ROWS * sizeof(uint16_t);
-  ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO));
-
-  esp_lcd_panel_io_handle_t io = nullptr;
-  esp_lcd_panel_io_spi_config_t io_cfg = {};
-  io_cfg.cs_gpio_num = (gpio_num_t)LCD_CS_PIN;
-  io_cfg.dc_gpio_num = GPIO_NUM_NC;
-  io_cfg.spi_mode = 3;
-  io_cfg.pclk_hz = SPI_CLOCK_HZ;
-  io_cfg.trans_queue_depth = 10;
-  io_cfg.on_color_trans_done = onFlushDone;
-  io_cfg.user_ctx = flush_done_;
-  io_cfg.lcd_cmd_bits = 32;
-  io_cfg.lcd_param_bits = 8;
-  io_cfg.flags.quad_mode = true;
-  ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(LCD_HOST, &io_cfg, &io));
-
-  static const uint8_t no_param[] = { 0x00 };
-  static const axs15231b_lcd_init_cmd_t init_cmds[] = {
-    { 0x11, no_param, 0, 100 },  // sleep out
-    { 0x29, no_param, 0, 100 },  // display on
-    { 0x35, no_param, 1, 0 },    // TE on, for detectRevision()
+  hal::display::Revision rev;
+  ESP_ERROR_CHECK(hal::display::begin(rev));
+  v2_ = rev.v2;
+  snprintf(rev_info_, sizeof(rev_info_), "%s te=%d", v2_ ? "v2" : "v1", rev.te_edges);
+  ESP_LOGI("touch349", "board %s", rev_info_);
+  static Touch349Board *self = this;
+  ui::Hooks hooks = {};
+  hooks.down = [](int x, int y, int64_t ms) { self->touchDown(x, y, ms); };
+  hooks.move = [](int x, int y, int64_t ms) { self->touchMove(x, y, ms); };
+  hooks.up = [](int, int, int64_t) { self->touchUp(); };
+  hooks.pushed = [](uint32_t us, bool ok) {
+    if (ok) diag::framePushed(us);
+    else diag::flushTimeout();
   };
-  axs15231b_vendor_config_t vendor = {};
-  vendor.flags.use_qspi_interface = 1;
-  vendor.init_cmds = init_cmds;
-  vendor.init_cmds_size = sizeof(init_cmds) / sizeof(init_cmds[0]);
-
-  esp_lcd_panel_dev_config_t panel_cfg = {};
-  panel_cfg.reset_gpio_num = GPIO_NUM_NC;
-  panel_cfg.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
-  panel_cfg.bits_per_pixel = 16;
-  panel_cfg.vendor_config = &vendor;
-  ESP_ERROR_CHECK(esp_lcd_new_panel_axs15231b(io, &panel_cfg, &panel_));
-
-  ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
-  detectRevision();
+  if (!ui::init(hooks)) ESP_LOGE("touch349", "out of memory for the UI runtime");
   if (v2_) {
     // Reset is on the expander there and not needed; the backlight enable is too.
     setExpanderBit(TCA_EXIO_V2_BL_EN, true);
     inputPullup(V2_EXIO_INT_PIN, GPIO_INTR_NEGEDGE, exioIsr);
     touch_irq_ = true;
     if (expander_) {
+      hal::touch::useIrq(V2_EXIO_INT_PIN, [] { self->clearExpanderIrq(); });
       uint8_t config = 0xff;
       i2c_.i2c_read_buff(expander_, TCA_REG_CONFIG, &config, 1);
       config &= ~(1 << TCA_EXIO_V2_BL_EN);
       i2c_.i2c_write_buff(expander_, TCA_REG_CONFIG, &config, 1);
+    } else {
+      hal::touch::useIrq(V2_EXIO_INT_PIN, nullptr);
     }
-    return;
   }
-  // Pin and timing as in Waveshare's V1 demo (09_LVGL_V8_Test).
-  const gpio_num_t rst = (gpio_num_t)V1_LCD_RST_PIN;
-  gpio_set_level(rst, 1);
-  gpio_set_direction(rst, GPIO_MODE_OUTPUT);
-  vTaskDelay(pdMS_TO_TICKS(30));
-  gpio_set_level(rst, 0);
-  vTaskDelay(pdMS_TO_TICKS(250));
-  gpio_set_level(rst, 1);
-  vTaskDelay(pdMS_TO_TICKS(30));
-  inputPullup(rst);  // let go: harmless on V1, and no fight with TE should a V2 ever be missed
-  ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
 }
 
 void Touch349Board::initBacklight()
@@ -409,10 +306,11 @@ static float easeOutQuart(float t)
 // The squeeze was timed with a 21 ms push; pushes are faster now, so animation frames are padded to keep its pace.
 #define ANIM_PUSH_MS 21
 
+// Transition frames go straight to the panel: they are not the UI's frames (/screen never shows them).
 void Touch349Board::pushAnim(const uint16_t *frame)
 {
   int64_t t0 = (esp_timer_get_time() / 1000);
-  push(frame);
+  if (hal::display::push_frame(frame) == hal::display::PushResult::Faulted) return;  // the loop restarts the board
   int64_t spent = (esp_timer_get_time() / 1000) - t0;
   if (spent < ANIM_PUSH_MS) {
     vTaskDelay(pdMS_TO_TICKS((uint32_t)(ANIM_PUSH_MS - spent)));
@@ -495,76 +393,18 @@ void Touch349Board::show(const uint16_t *landscape)
     setDuty(lightPct());
   }
   unfold_next_ = false;
-  push(out);
-  shown_ = out;
+  ui::present(out);
 }
 
+// The UI's last completed frame (02-target-architecture.md 4.6): overlays included, transitions never.
 bool Touch349Board::snapshot(uint8_t *out)
 {
-  if (!shown_) {
+  const uint16_t *frame = ui::frame();
+  if (!frame) {
     return false;
   }
-  memcpy(out, shown_, frameBytes());
+  memcpy(out, frame, frameBytes());
   return true;
-}
-
-// Landscape (x, y) maps to native (171 - y, x): the long edge of the bar runs down the native panel.
-// Two DMA buffers take turns: the next chunk is rotated into one while the other is still on its way to the panel,
-// so the rotation (about a third of the frame) hides behind the transfer.
-void Touch349Board::push(const uint16_t *landscape)
-{
-  if (!panel_ || !landscape) {
-    return;
-  }
-  while (xSemaphoreTake(flush_done_, 0) == pdTRUE) {
-  }  // drop stale "done" counts from a frame that was cut short
-  int64_t t0 = esp_timer_get_time();
-  int pending = 0;
-  for (int x0 = 0, n = 0; x0 < WIDTH; x0 += CHUNK_ROWS, n++) {
-    uint16_t *buf = dma_[n & 1];
-    if (pending == 2) {
-      if (!waitFlush()) {
-        return;  // a chunk never finished: drop this frame, the next one starts clean
-      }
-      pending--;  // the transfer that last used this buffer is done
-    }
-    // Read the source row by row (sequential in PSRAM) and scatter into the small internal buffer.
-    for (int y = 0; y < HEIGHT; y++) {
-      const uint16_t *src = landscape + y * WIDTH + x0;
-      uint16_t *dst = buf + (NATIVE_W - 1 - y);
-      for (int i = 0; i < CHUNK_ROWS; i++) {
-        uint16_t px = src[i];
-        dst[i * NATIVE_W] = SWAP_BYTES ? __builtin_bswap16(px) : px;
-      }
-    }
-    esp_lcd_panel_draw_bitmap(panel_, 0, x0, NATIVE_W, x0 + CHUNK_ROWS, buf);
-    pending++;
-  }
-  while (pending-- > 0) {
-    if (!waitFlush()) {
-      return;
-    }
-  }
-  diag::framePushed((uint32_t)(esp_timer_get_time() - t0));
-}
-
-// A chunk is 11 KB over a 40 MHz quad bus: milliseconds. Waiting forever for a lost "done" would freeze the whole
-// board (HTTP included), so give up, and after repeated failures restart.
-bool Touch349Board::waitFlush()
-{
-  if (xSemaphoreTake(flush_done_, pdMS_TO_TICKS(FLUSH_TIMEOUT_MS)) == pdTRUE) {
-    flush_fails_ = 0;
-    return true;
-  }
-  flush_fails_++;
-  diag::flushTimeout();
-  ESP_LOGW("display", "flush timeout (%d)", flush_fails_);
-  if (flush_fails_ >= FLUSH_MAX_FAILS) {
-    ESP_LOGE("display", "stuck, restarting");
-    vTaskDelay(pdMS_TO_TICKS(50));
-    esp_restart();
-  }
-  return false;
 }
 
 bool Touch349Board::acceptFrame(const uint8_t *buf, size_t len, uint8_t *out) const
@@ -606,7 +446,7 @@ uint32_t Touch349Board::idleMs()
 {
   int64_t now_ms = (esp_timer_get_time() / 1000);
   uint32_t wait = LOOP_IDLE_MS;
-  if (!touch_irq_ || touching_ || exio_edges != edges_seen_ || pinLow(V2_EXIO_INT_PIN)) {
+  if (hal::touch::active(touching_)) {
     int64_t since = now_ms - last_poll_ms_;
     wait = since >= TOUCH_POLL_MS ? 0 : (uint32_t)(TOUCH_POLL_MS - since);
   }
@@ -644,22 +484,6 @@ void Touch349Board::ownSpeakerBeep(int hz, int ms)
   Radio_Beep(hz, ms);
 }
 
-// Whether the touch controller is worth reading now. Without the interrupt (V1) always. On V2 after a new edge, while a
-// finger is down (its release sends no pulse), and while the line is held low: then another input changed and latched
-// the expander's interrupt, which hides further TP_INT edges until the input port is read, so it is read here.
-bool Touch349Board::touchWanted()
-{
-  if (!touch_irq_ || touching_) return true;
-  uint32_t n = exio_edges;
-  bool fresh = n != edges_seen_;
-  edges_seen_ = n;
-  if (pinLow(V2_EXIO_INT_PIN) && expander_) {
-    clearExpanderIrq();
-    return true;
-  }
-  return fresh;
-}
-
 // Reading the input port releases the expander's interrupt line.
 void Touch349Board::clearExpanderIrq()
 {
@@ -667,29 +491,6 @@ void Touch349Board::clearExpanderIrq()
   if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
   i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1);
   if (expander_mx_) xSemaphoreGive(expander_mx_);
-}
-
-// True while a finger is on the glass.
-bool Touch349Board::readTouch(int &x, int &y)
-{
-  if (!touch_) {
-    return false;
-  }
-  uint8_t cmd[11] = { 0xb5, 0xab, 0xa5, 0x5a, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00 };
-  uint8_t buf[32] = { 0 };
-  if (touch_i2c_.i2c_master_write_read_dev(touch_, cmd, sizeof(cmd), buf, sizeof(buf)) != ESP_OK) {
-    return false;
-  }
-  if (!(buf[1] > 0 && buf[1] < 5)) {  // number of touch points
-    return false;
-  }
-  // The controller reports along the long edge first (0..639), then the short one (0..171), both mirrored against
-  // the landscape strip (the same mapping as Waveshare's own demo, whose rotation matches push()).
-  int along = ((buf[2] & 0x0f) << 8) | buf[3];
-  int across = ((buf[4] & 0x0f) << 8) | buf[5];
-  x = std::clamp(WIDTH - 1 - along, 0, WIDTH - 1);
-  y = std::clamp(NATIVE_W - 1 - across, 0, HEIGHT - 1);
-  return true;
 }
 
 // Touch down/up into gestures for the gadget: horizontal swipe, vertical swipe, long press (fires while held), tap.
@@ -706,20 +507,37 @@ static Gesture toGadget(gesture::Kind k)
   }
 }
 
-void Touch349Board::trackGesture(bool down, int x, int y, int64_t now_ms)
+// The bridge screen's press, move and release (ui/runtime), from a finger or from /cmd touch.
+void Touch349Board::touchDown(int x, int y, int64_t ms)
 {
-  if (down && !touching_) {
-    gesture_.down(x, y, now_ms);
-    Apps_Touch(true, x, y);
-    if (Gadget_TouchDown(x, y)) gesture_.markUsed();
-  } else if (down) {
-    if (gesture_.move(x, y, now_ms)) Gadget_Gesture(Gesture::LongPress, gesture_.x0(), gesture_.y0());
-  } else if (touching_) {
-    Apps_Touch(false, gesture_.x(), gesture_.y());
-    gesture::Kind k = gesture_.up();
-    if (k != gesture::Kind::None) Gadget_Gesture(toGadget(k), gesture_.x0(), gesture_.y0());
-  }
-  touching_ = down;
+  gesture_.down(x, y, ms);
+  Apps_Touch(true, x, y);
+  if (Gadget_TouchDown(x, y)) gesture_.markUsed();
+}
+
+void Touch349Board::touchMove(int x, int y, int64_t ms)
+{
+  if (gesture_.move(x, y, ms)) Gadget_Gesture(Gesture::LongPress, gesture_.x0(), gesture_.y0());
+}
+
+void Touch349Board::touchUp()
+{
+  Apps_Touch(false, gesture_.x(), gesture_.y());
+  gesture::Kind k = gesture_.up();
+  if (k != gesture::Kind::None) Gadget_Gesture(toGadget(k), gesture_.x0(), gesture_.y0());
+}
+
+// "tap,x,y" (also hold, left, right, up, down, and the bare finger edges press and release) in screen pixels: a gesture
+// without a finger (screenshots, tests). It goes through LVGL's input like a finger, on the loop's next pass.
+std::string Touch349Board::injectTouch(const std::string &arg)
+{
+  size_t c1 = arg.find(','), c2 = c1 == std::string::npos ? c1 : arg.find(',', c1 + 1);
+  if (c2 == std::string::npos) return "{\"error\":\"tap|hold|left|right|up|down|press|release,x,y\"}";
+  std::string kind = arg.substr(0, c1);
+  int x = atoi(arg.substr(c1 + 1, c2 - c1 - 1).c_str()), y = atoi(arg.substr(c2 + 1).c_str());
+  // An unknown kind is a tap, as before stage 1.
+  if (!ui::touchInject(kind.c_str(), x, y) && !ui::touchInject("tap", x, y)) return "{\"error\":\"touch queue full\"}";
+  return "{\"ok\":true}";
 }
 
 // PWR: tap = screen off/on, hold = power off. BOOT: tap = next brightness level (or wake), hold = Wi-Fi reset.
@@ -805,7 +623,7 @@ void Touch349Board::pollInput()
   if (now_ms - last_poll_ms_ >= TOUCH_POLL_MS) {
     last_poll_ms_ = now_ms;
     int x = 0, y = 0;
-    bool down = touchWanted() && readTouch(x, y);
+    bool down = hal::touch::wanted(touching_) && hal::touch::read(x, y);
     if (down) last_input_ms_ = now_ms;
     if (!display_on_) {
       if (down && !touching_) {
@@ -813,11 +631,14 @@ void Touch349Board::pollInput()
       }
       touching_ = down;
       swallow_touch_ = true;  // the release must not turn into a gesture
+      ui::touchCancel();
     } else if (swallow_touch_) {
       touching_ = down;
       if (!down) swallow_touch_ = false;
+      ui::touchCancel();
     } else {
-      trackGesture(down, x, y, now_ms);
+      touching_ = down;
+      ui::touchSample(down, x, y, now_ms);  // through LVGL's input to the bridge screen: touchDown, touchMove, touchUp
     }
   }
 }

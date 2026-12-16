@@ -37,6 +37,8 @@
 #include "../../core/PowerLog.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
+#include "../../hal/touch.h"
+#include "../../ui/runtime/runtime.h"
 
 // After the battery latch opens on battery, VSYS and the 3V3 rail collapse within milliseconds. Still running
 // LatchReleaseCheck::EXTERNAL_MS after the release (PWR up) means VSYS is fed from USB (a charger the firmware cannot see).
@@ -154,6 +156,7 @@ void Touch349Board::cutOffSurvived()
 
 std::string Touch349Board::command(const std::string &name, const std::string &arg)
 {
+  if (name == "touch") return injectTouch(arg);
   if (name != "battsim") return Gadget_Command(name, arg);
   // Test of the cut-off without running the battery down: the guard sees this voltage instead of the ADC's for
   // BATTSIM_MS (0 ends it). On battery a value under the threshold really switches the board off.
@@ -204,8 +207,8 @@ void Touch349Board::setDisplayOn(bool on)
     last_input_ms_ = msNow();  // switched on (a press, HTTP /display, the alarm): a whole idle time before night sleep
     return;
   }
-  if (shown_ && anim_) {
-    collapse(shown_);
+  if (ui::frame() && anim_) {
+    collapse(ui::frame());  // from what the panel shows
   }
   fadeBacklight(lightPct(), 0, 100);
   setDuty(0);
@@ -341,7 +344,7 @@ void Touch349Board::nightSleep(NightInputs in)
         cause = WakeCause::BootKey;
         break;
       }
-      if (readTouch(x, y)) {
+      if (hal::touch::read(x, y)) {
         cause = WakeCause::Touch;
         break;
       }
