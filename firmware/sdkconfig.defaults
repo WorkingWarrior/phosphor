@@ -80,3 +80,16 @@ CONFIG_LITTLEFS_CACHE_SIZE=512
 CONFIG_LITTLEFS_BLOCK_CYCLES=512
 CONFIG_LITTLEFS_USE_MTIME=y
 CONFIG_LITTLEFS_MTIME_USE_SECONDS=y
+
+# LVGL 9 (architecture/gui-lvgl/02-target-architecture.md section 7). One context (the main loop task), no OS layer,
+# no tick timer (ui/runtime sets lv_tick_set_cb on esp_timer). The heap is PSRAM through heap_caps
+# (ui/runtime/lv_mem_psram.c). RGB565, the panel's format. Tuned in stage 2.
+CONFIG_LV_OS_NONE=y
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_INDEV_DEF_LONG_PRESS_TIME=700
+# CONFIG_LV_USE_LOG is not set
+# Stage 1 has one screen, the legacy bridge: no styles to theme.
+# CONFIG_LV_USE_THEME_DEFAULT is not set

@@ -18,3 +18,7 @@ idf_build_get_property(project_ver PROJECT_VER)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_TOUCH349 "FW_VERSION=\"${project_ver}\"")
 # App tables leave the optional callbacks out on purpose.
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers)
+# LVGL calls its allocator (lv_malloc_core and friends, CONFIG_LV_USE_CUSTOM_MALLOC) from src/ui/runtime/lv_mem_psram.c,
+# which lives in this component: the LVGL library links against it, so the linker scans this library again after LVGL.
+idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+target_link_libraries(${lvgl_lib} INTERFACE ${COMPONENT_LIB})

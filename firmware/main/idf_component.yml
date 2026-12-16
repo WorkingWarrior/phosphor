@@ -7,3 +7,5 @@ dependencies:
   espressif/qrcode: "0.1.0~2"
   # MP3 and AAC decoders for the radio: a prebuilt library under Espressif's licence (Espressif chips only, no sources).
   espressif/esp_audio_codec: "2.6.2"
+  # The GUI (architecture/gui-lvgl): configured through CONFIG_LV_* in sdkconfig.defaults, no lv_conf.h.
+  lvgl/lvgl: "~9.6.0"
