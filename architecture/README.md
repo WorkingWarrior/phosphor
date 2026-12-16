@@ -13,7 +13,7 @@ and fixes stay authoritative for the areas it covers) or the theme design source
 | [adr/0001-lvgl9-unified-gui.md](adr/0001-lvgl9-unified-gui.md) | Decision: one LVGL 9 GUI on native ESP-IDF 6.1, U8g2 removed, themes as style data |
 | [gui-lvgl/01-audit.md](gui-lvgl/01-audit.md) | Audit of the current presentation subsystem, technical debt, boundary violations |
 | [gui-lvgl/02-target-architecture.md](gui-lvgl/02-target-architecture.md) | Target layers, dependency rules, directory layout, contracts, concurrency, ownership, lifecycle, themes and effects |
-| [gui-lvgl/03-migration-roadmap.md](gui-lvgl/03-migration-roadmap.md) | Staged migration, per-stage exit criteria, test and hardware validation plan |
+| [gui-lvgl/03-migration-roadmap.md](gui-lvgl/03-migration-roadmap.md) | Staged migration, continue and closure gates, test and hardware validation plan |
 | [gui-lvgl/04-claude-code-execution-prompt.md](gui-lvgl/04-claude-code-execution-prompt.md) | Self-contained prompt for a Claude Code session that starts the implementation |
 
 ## Rules for these documents

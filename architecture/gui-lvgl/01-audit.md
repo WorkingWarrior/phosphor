@@ -45,7 +45,8 @@ Sea, Study, Wave, Lava, Hourglass, Settings, Tools, Play, App`. `MODE_NAMES` in 
   `Board_WakeLoop()`. Idle wait is at most 50 ms (`LOOP_IDLE_MS`) [CODE `Touch349Board.cpp`].
 - **Other tasks (core 0):** `radio` (prio 3), `radio_net` (prio 4), `motion` (prio 2), `weather`, `iplookup`,
   `update_check` (prio 1), `portal_dns`. All UI reads of their state go through getters on `volatile`/`std::atomic`
-  data or a mutex (`Radio_Title`) [CODE `Radio.cpp`, `Motion.cpp`].
+  data or a mutex (`Radio_Title`) [CODE `Radio.cpp`, `Motion.cpp`]; several of these are not properly synchronised
+  (section 5a).
 - **Blocking inside the UI loop:** `fadeBacklight` (10 ms steps, 60-400 ms), `collapse`/`unfold` (about 10 frames at a
   21 ms floor, plus fades), `vTaskDelay(1500)` after the Wi-Fi reset notice, synchronous `waitFlush` with a 500 ms
   timeout [CODE]. Audio is not affected because it runs on core 0, but input and HTTP stall meanwhile.
@@ -79,7 +80,7 @@ Verdict vocabulary: **keep** (unchanged), **move** (same code, new place), **spl
 | Component | Real responsibility today | Verdict |
 |---|---|---|
 | `core/Board.h` `Board` | Mixes hardware (`now`, `setTime`, `readSensors`, brightness, display on/off, speaker) with presentation (`render`, `showSetup`, `showNotice`, `snapshot`, `frameIntervalMs`), the app loop contract (`tick`, `idleMs`, `sleepIfDue`), the HTTP command bus (`command`) and settings (`settingsPage`, `settingsText`, `applySettings`) | **split**: hardware part becomes the HAL facade; render/notice/setup/snapshot go to the UI; `command`/settings go to the app API used by `core/net.cpp` |
-| `Touch349Board.cpp` panel init, revision detect, QSPI bus, `push`, `waitFlush`, `onFlushDone` | Correct `esp_lcd` backend with double-buffered DMA rotation and flush timeout | **keep** the code, **move** to HAL display driver; `push` becomes the LVGL flush back end |
+| `Touch349Board.cpp` panel init, revision detect, QSPI bus, `push`, `waitFlush`, `onFlushDone` | `esp_lcd` backend with double-buffered DMA rotation; the timeout path reuses chunks without confirmed completion (F-07) | **keep** init and rotation, **move** to HAL display driver; **rewrite** the ownership/timeout/recovery path; `push` becomes the LVGL flush back end |
 | `Touch349Board.cpp` backlight (LEDC, active low, `BRIGHTNESS_MIN_PCT 45`, `fadeBacklight`, `setDim`, levels) | Hardware plus policy (levels, dim arbitration, NVS `rlcd/bright`) | **split**: PWM and fade to HAL (fade made non-blocking: `ledc_set_fade_with_time`), level stepping and dim arbitration to a system service, NVS key unchanged |
 | `Touch349Board.cpp` expander (TCA9554 latch, amp, BL enable, IRQ clear), RTC, ADC | Hardware | **move** to HAL |
 | `readTouch`, `touchWanted`, `exioIsr`, `pollInput` | Touch transport and IRQ gating | **move** to HAL (raw points + "worth reading" flag) |
@@ -155,6 +156,27 @@ the codec/I2S and IMU register access into HAL drivers.
 | V-11 | Blocking in the UI context | `fadeBacklight`, `collapse/unfold`, `vTaskDelay(1500)` in `checkButtons` | GUI never blocks; effects are animations |
 | V-12 | Two QR libraries, two text systems (U8g2, `vfd::text`), three digit renderers (`vfd::seg`, `MachineDigits`, `ClockFaces bigTime/atariTime`) | section 4.2/4.3 | shared effects, no duplication |
 
+## 5a. Cross-task communication and DMA ownership findings
+
+Found while verifying the concurrency contract for the target design (review of PR #2). All are [CODE]; none was
+reproduced on hardware. Most are latent today because the readers tolerate a torn value (a spectrum bar off by one
+frame) or because the window is tiny, but under the C++ memory model they are data races, and the target removes the
+global lock that hides some of them.
+
+| Id | Where | Finding | Consequence |
+|---|---|---|---|
+| F-01 | `Radio.cpp:38-49,690-728` | Commands to the radio task use separate `volatile` flags (`want_on`, `want_station`, `cmd_pending`) plus `want_url`; `Radio_State()` combines three of them without ordering | a reader can see `cmd_pending` without the matching `want_on`/URL on the other core; no happens-before between the URL copy and the flag |
+| F-02 | `Radio.cpp:114-136,230-296,758-793` | Analysis outputs (`levels[14]`, `trace_out[128]`, `vu_out[2]`, `beat_bpm`/`beat_phase_out`/`beat_strength`/`beat_count`, `beat_block_ms`) are written element by element by the radio task and read field by field by the UI | torn snapshots: bars from two blocks, a beat phase combined with another block's time |
+| F-03 | `Motion.cpp:39-46,264-270` | `grav[3]`, `raw[3]`, `shake` are separate `volatile` floats; `Motion_TakeKnock()` reads then clears `volatile bool knock` | torn gravity vectors; a knock set between the read and the clear is lost |
+| F-04 | `Weather.cpp:22-26,117`, `Settings.cpp` | The weather task reads `settings::lat()/lon()/fahrenheit()` and calls `settings::setUtcOffset()`; `settings::apply()` rewrites the same data from the HTTP task. `http::lock` serialises HTTP with the UI loop only, not with the weather task | unsynchronised reads and writes of settings across cores |
+| F-05 | `SettingsUi.cpp:143-147,230-251` | `iplookup` writes `look_city` (`std::string`), `look_lat`, `look_lon`, then sets `volatile Look look`; the UI reads them when it sees `Found` | no release/acquire pair: the UI can see `Found` before the string and numbers |
+| F-06 | `core/UpdateCheck.cpp:23,122` | `newer[24]` written by `update_check`, returned as `const char *` to the UI | torn version string |
+| F-07 | `Touch349Board.cpp` `push`, `waitFlush`; `esp_lcd_axs15231b.c` `panel_axs15231b_draw_bitmap` | On a flush timeout `push` returns and the next frame drains the semaphore ("stale counts") and reuses both DMA chunks although their transfers were never confirmed; `esp_lcd_panel_draw_bitmap`'s result is ignored, and the vendored `draw_bitmap` ignores `tx_param`/`tx_color` errors and always returns `ESP_OK` | a chunk may be rewritten while DMA still reads it; a transfer that was never queued is waited for as if it were |
+| ok | `Weather.cpp:142,169-176`, `Radio.cpp:547,653,737`, `Motion.cpp:56,60` | `Weather_Get()` and `Radio_Title()` copy under a mutex; Motion demand timestamps are `std::atomic<int64_t>` | correct, kept |
+
+Fixes are specified in `02-target-architecture.md` 4.1 (DMA) and 4.2 (communication); they are scheduled in stage 1
+(F-07, with the display extraction) and stage 2 (F-01 to F-06, with the application core extraction).
+
 ## 6. Technical debt relevant to the migration
 
 - **No visual baseline.** There is no stored reference capture per page and theme except `media/` and
@@ -173,8 +195,10 @@ the codec/I2S and IMU register access into HAL drivers.
 
 ## 7. What is correct and stays
 
-- The single UI task with `http::lock` serialisation and notification-driven sleep (`main.cpp`).
-- The `esp_lcd` panel setup, revision detection, QSPI configuration, double DMA chunk rotation and flush timeout.
+- The single UI task with notification-driven sleep (`main.cpp`). The global `http::lock` serialisation is kept only
+  during the migration (replaced in stage 4, see `02` 4.4).
+- The `esp_lcd` panel setup, revision detection, QSPI configuration and double DMA chunk rotation. The flush-timeout
+  handling is corrected (F-07).
 - Touch IRQ gating on V2 and the motion-interrupt gating of the IMU.
 - The asset pack (partition, format, OTA path) and the generated art pipelines (`design/retro-proto`, `tools/fener_lcd.py`).
 - `RunnerSim.h` as the model for logic/draw separation; `Lang` and `check_i18n.py`.
