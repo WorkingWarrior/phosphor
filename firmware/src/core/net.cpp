@@ -131,6 +131,35 @@ static bool authorized(http::Req &r)
   return strlen(OTA_TOKEN) > 0 && r.header("X-Token") == OTA_TOKEN;
 }
 
+// The "Updating" notice of /update and /assets. Drawing belongs to the main loop (LVGL is single-owner), and an upload
+// holds the HTTP lock, so the loop is stopped for its whole length: the notice is asked for before the lock is taken
+// (http::on's before hook), drawn by the loop on its next pass (Net_Loop), and kept there by not rendering pages for
+// NOTICE_HOLD_MS, so it stays up once the upload has the lock. The wait for the loop is bounded and holds no lock;
+// if it runs out, the upload goes ahead without the notice.
+constexpr int NOTICE_WAIT_MS = 500;
+constexpr int64_t NOTICE_HOLD_MS = 3000;
+static std::atomic<const char *> notice_line{ nullptr };
+static std::atomic<uint32_t> notice_asked{ 0 }, notice_shown{ 0 };
+static int64_t notice_hold_until_ms = 0;  // loop only
+
+static void askUpdateNotice(http::Req &r, const char *line)
+{
+  if (!authorized(r)) {
+    return;  // an unauthorized request changes nothing on the screen either
+  }
+  notice_line.store(line, std::memory_order_relaxed);
+  uint32_t n = notice_asked.fetch_add(1, std::memory_order_release) + 1;
+  Board_WakeLoop();
+  for (int waited = 0; waited < NOTICE_WAIT_MS && notice_shown.load(std::memory_order_acquire) != n; waited += 10) {
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+bool Net_NoticeHeld()
+{
+  return (esp_timer_get_time() / 1000) < notice_hold_until_ms;
+}
+
 // ttl in seconds, at most 30 days; 0 (or none, or negative) = until a tap.
 static void setTimeout(http::Req &r)
 {
@@ -412,7 +441,6 @@ static void setupRoutes()
         return;  // nothing of an unauthorized request touches the flash
       }
       if (up.status == http::UploadStatus::Start) {
-        board().showNotice("Updating", "Installing new firmware...");
         if (ota_h) esp_ota_abort(ota_h);  // an earlier upload left open
         ota_h = 0;
         ota_part = esp_ota_get_next_update_partition(nullptr);
@@ -434,7 +462,8 @@ static void setupRoutes()
         if (ota_h) esp_ota_abort(ota_h);  // the connection broke: drop the half image, the next upload starts afresh
         ota_h = 0;
       }
-    });
+    },
+    [](http::Req &r) { askUpdateNotice(r, "Installing new firmware..."); });
 
   http::on("/assets", HTTP_POST, [](http::Req &r) {
       if (!authorized(r)) {
@@ -457,7 +486,6 @@ static void setupRoutes()
         return;  // nothing of an unauthorized request touches the flash
       }
       if (up.status == http::UploadStatus::Start) {
-        board().showNotice("Updating", "Installing pictures...");
         assets_ok = assets::writeBegin();
       } else if (up.status == http::UploadStatus::Write) {
         if (assets_ok) assets_ok = assets::write(up.buf, up.currentSize);
@@ -466,7 +494,8 @@ static void setupRoutes()
       } else if (up.status == http::UploadStatus::Aborted) {
         assets_ok = false;
       }
-    });
+    },
+    [](http::Req &r) { askUpdateNotice(r, "Installing pictures..."); });
 
   http::on("/name", HTTP_POST, [](http::Req &r) {
     if (!authorized(r)) {
@@ -599,6 +628,15 @@ void Net_Begin(bool force_portal)
 
 void Net_Loop()
 {
+  uint32_t asked = notice_asked.load(std::memory_order_acquire);
+  if (asked != notice_shown.load(std::memory_order_relaxed)) {
+    board().showNotice("Updating", notice_line.load(std::memory_order_relaxed));
+    notice_hold_until_ms = (esp_timer_get_time() / 1000) + NOTICE_HOLD_MS;
+    notice_shown.store(asked, std::memory_order_release);
+  } else if (notice_hold_until_ms && !Net_NoticeHeld()) {
+    notice_hold_until_ms = 0;
+    state.dirty = true;  // the upload is over (or never came): the page comes back
+  }
   Improv_Poll();
   static TickType_t last_zone_check = 0;
   if (xTaskGetTickCount() - last_zone_check > pdMS_TO_TICKS(60000)) {

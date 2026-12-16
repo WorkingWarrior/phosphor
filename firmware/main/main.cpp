@@ -165,7 +165,10 @@ static void loop()
   bool ticking = state.mode == Mode::Clock || state.mode == Mode::Info;
   uint32_t frame_ms = board().frameIntervalMs();
   bool animating = frame_ms && (esp_timer_get_time() / 1000) - last_frame_ms >= frame_ms;
-  if (state.dirty || animating || (ticking && now.second != last_second)) {
+  if (Net_NoticeHeld()) {
+    // an update notice stays up (net.cpp); pages render again when it ends
+    last_frame_ms = (esp_timer_get_time() / 1000);  // and the loop does not spin for a frame meanwhile
+  } else if (state.dirty || animating || (ticking && now.second != last_second)) {
     last_second = now.second;
     last_frame_ms = (esp_timer_get_time() / 1000);
     state.dirty = false;

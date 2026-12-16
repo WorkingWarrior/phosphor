@@ -6,6 +6,8 @@
 // Connects to saved Wi-Fi or opens the setup portal, then starts mDNS, NTP and the HTTP API.
 void Net_Begin(bool force_portal);
 void Net_Loop();
+// An update notice is on screen and the loop must not render pages over it (see net.cpp).
+bool Net_NoticeHeld();
 // Wi-Fi off for a night sleep (true) and back on (false); Net_Loop must not run in between.
 void Net_Sleep(bool asleep);
 bool Net_Connected();

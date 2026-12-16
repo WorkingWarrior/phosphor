@@ -202,6 +202,7 @@ void Touch349Board::setDisplayOn(bool on)
     setPowerLatch(true);  // PWR hold may have opened it
     backlightPower(true);
     display_on_ = true;
+    ui::setPanelActive(true);
     unfold_next_ = true;
     state.dirty = true;
     last_input_ms_ = msNow();  // switched on (a press, HTTP /display, the alarm): a whole idle time before night sleep
@@ -214,6 +215,7 @@ void Touch349Board::setDisplayOn(bool on)
   setDuty(0);
   backlightPower(false);
   display_on_ = false;
+  ui::setPanelActive(false);
   Adc_LoadStep();  // the backlight's current is gone: the rise that follows is no charger
 }
 

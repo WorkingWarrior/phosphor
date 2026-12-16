@@ -44,8 +44,10 @@ class Req {
 using Handler = void (*)(Req &);
 using UploadFn = void (*)(Req &, Upload &);
 
-// Routes before begin(); a GET-and-POST route is registered once per method.
-void on(const char *uri, httpd_method_t method, Handler handler, UploadFn upload = nullptr);
+// Routes before begin(); a GET-and-POST route is registered once per method. before (optional) runs first, WITHOUT
+// the lock, with only the headers and the URI read: it may use only what is safe beside the loop (atomics, queues,
+// Board_WakeLoop) and may wait a bounded time for the loop, which is free to run then.
+void on(const char *uri, httpd_method_t method, Handler handler, UploadFn upload = nullptr, Handler before = nullptr);
 void notFound(Handler handler);
 bool begin(uint16_t port);
 

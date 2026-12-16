@@ -184,7 +184,10 @@ void Touch349Board::initPanel()
     if (ok) diag::framePushed(us);
     else diag::flushTimeout();
   };
-  if (!ui::init(hooks)) ESP_LOGE("touch349", "out of memory for the UI runtime");
+  if (!ui::init(hooks)) {
+    // ui::init released what it had made and runs Degraded: pictures straight to the panel, touch without LVGL.
+    ESP_LOGE("touch349", "UI runtime unavailable (out of memory): running without LVGL");
+  }
   if (v2_) {
     // Reset is on the expander there and not needed; the backlight enable is too.
     setExpanderBit(TCA_EXIO_V2_BL_EN, true);
@@ -377,6 +380,12 @@ void Touch349Board::unfold(const uint16_t *to)
 void Touch349Board::show(const uint16_t *landscape)
 {
   if (!landscape) {
+    return;
+  }
+  if (!ui::isOwner()) {
+    // An HTTP handler (/brightness, /display, /cmd ... render under http::lock): LVGL belongs to the main loop, which
+    // is parked. It redraws the page on its next pass, which the handler's end wakes.
+    state.dirty = true;
     return;
   }
   const uint16_t *out = landscape;
