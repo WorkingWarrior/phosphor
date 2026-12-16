@@ -37,6 +37,8 @@
 #include "../../core/PowerLog.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
+#include "../../hal/touch.h"
+#include "../../ui/runtime/runtime.h"
 
 // After the battery latch opens on battery, VSYS and the 3V3 rail collapse within milliseconds. Still running
 // LatchReleaseCheck::EXTERNAL_MS after the release (PWR up) means VSYS is fed from USB (a charger the firmware cannot see).
@@ -154,6 +156,7 @@ void Touch349Board::cutOffSurvived()
 
 std::string Touch349Board::command(const std::string &name, const std::string &arg)
 {
+  if (name == "touch") return injectTouch(arg);
   if (name != "battsim") return Gadget_Command(name, arg);
   // Test of the cut-off without running the battery down: the guard sees this voltage instead of the ADC's for
   // BATTSIM_MS (0 ends it). On battery a value under the threshold really switches the board off.
@@ -199,18 +202,20 @@ void Touch349Board::setDisplayOn(bool on)
     setPowerLatch(true);  // PWR hold may have opened it
     backlightPower(true);
     display_on_ = true;
+    ui::setPanelActive(true);
     unfold_next_ = true;
     state.dirty = true;
     last_input_ms_ = msNow();  // switched on (a press, HTTP /display, the alarm): a whole idle time before night sleep
     return;
   }
-  if (shown_ && anim_) {
-    collapse(shown_);
+  if (ui::frame() && anim_) {
+    collapse(ui::frame());  // from what the panel shows
   }
   fadeBacklight(lightPct(), 0, 100);
   setDuty(0);
   backlightPower(false);
   display_on_ = false;
+  ui::setPanelActive(false);
   Adc_LoadStep();  // the backlight's current is gone: the rise that follows is no charger
 }
 
@@ -341,7 +346,7 @@ void Touch349Board::nightSleep(NightInputs in)
         cause = WakeCause::BootKey;
         break;
       }
-      if (readTouch(x, y)) {
+      if (hal::touch::read(x, y)) {
         cause = WakeCause::Touch;
         break;
       }
@@ -402,7 +407,7 @@ void Touch349Board::nightSleep(NightInputs in)
   bool by_hand = cause == WakeCause::Touch || cause == WakeCause::PwrKey || cause == WakeCause::BootKey;
   if (by_hand) {  // the touch or press that woke it does nothing else
     touching_ = true;
-    touch_x0_ = touch_x_ = -1000;
+    swallow_touch_ = true;
     pwr_armed_ = !pinLow(PWR_PIN);
     if (pinLow(BOOT_PIN)) {
       boot_down_ms_ = msNow();

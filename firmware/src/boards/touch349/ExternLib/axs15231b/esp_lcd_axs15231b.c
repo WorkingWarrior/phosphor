@@ -2,6 +2,10 @@
  * SPDX-FileCopyrightText: 2021-2024 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Local modification (Phosphor, GUI refactor stage 1, fix F-07 in architecture/gui-lvgl/01-audit.md):
+ * panel_axs15231b_draw_bitmap returns the first error of its tx_param / tx_color calls instead of always ESP_OK,
+ * and sends no color data after a failed window command. hal/display treats an error as "chunk not queued".
  */
 
 #include <stdlib.h>
@@ -296,31 +300,35 @@ static esp_err_t panel_axs15231b_draw_bitmap(esp_lcd_panel_t *panel, int x_start
     y_end += axs15231b->y_gap;
 
     // define an area of frame memory where MCU can access
-    tx_param(axs15231b, io, LCD_CMD_CASET, (uint8_t[]) {
+    esp_err_t ret = tx_param(axs15231b, io, LCD_CMD_CASET, (uint8_t[]) {
         (x_start >> 8) & 0xFF,
         x_start & 0xFF,
         ((x_end - 1) >> 8) & 0xFF,
         (x_end - 1) & 0xFF,
     }, 4);
 
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
     if (0 == axs15231b->flags.use_qspi_interface) {
-        tx_param(axs15231b, io, LCD_CMD_RASET, (uint8_t[]) {
+        ret = tx_param(axs15231b, io, LCD_CMD_RASET, (uint8_t[]) {
             (y_start >> 8) & 0xFF,
             y_start & 0xFF,
             ((y_end - 1) >> 8) & 0xFF,
             (y_end - 1) & 0xFF,
         }, 4);
+        if (ret != ESP_OK) {
+            return ret;
+        }
     }
 
     // transfer frame buffer
     size_t len = (x_end - x_start) * (y_end - y_start) * axs15231b->fb_bits_per_pixel / 8;
     if (y_start == 0) {
-        tx_color(axs15231b, io, LCD_CMD_RAMWR, color_data, len);//2C
-    } else {
-        tx_color(axs15231b, io, LCD_CMD_RAMWRC, color_data, len);//3C
+        return tx_color(axs15231b, io, LCD_CMD_RAMWR, color_data, len);//2C
     }
-
-    return ESP_OK;
+    return tx_color(axs15231b, io, LCD_CMD_RAMWRC, color_data, len);//3C
 }
 
 static esp_err_t panel_axs15231b_invert_color(esp_lcd_panel_t *panel, bool invert_color_data)

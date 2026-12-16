@@ -161,13 +161,15 @@ enum class PushResult : uint8_t {
                // transfers confirmed, or the panel IO was torn down and rebuilt): both chunks are free again
   Faulted,     // recovery failed: the display is stopped, no buffer may be touched, the caller escalates
 };
-esp_err_t begin();                                    // panel, bus, revision detection, DMA chunks
+struct Revision { bool v2; int te_edges; };           // V1 / V2 (+ TE edge count for /status)
+esp_err_t begin(Revision &rev);                       // panel, bus, revision detection, DMA chunks
 // Rotates and sends a whole landscape RGB565 frame from native row 0. Blocking, UI task only. The source is only
 // read; it is never handed to DMA (only the two internal DMA chunks are).
 PushResult push_frame(const uint16_t *landscape);
-void set_panel_on(bool on);                           // display on/off command, not the backlight
-board::Revision revision();                           // V1 / V2 (+ TE edge count for /status)
+bool faulted();
 }
+// Stage 1 as built: no set_panel_on. The panel is never put to sleep (SLPIN/DISPOFF stop the touch controller's
+// wake-up on this module); the backlight supply is what switches the screen off (power-management.md).
 ```
 
 **DMA buffer ownership (fixes F-07 in `01-audit.md`).** A chunk buffer is owned by the CPU or by the driver.
@@ -190,11 +192,29 @@ the ISR) makes this explicit; the counting semaphore stays as the wake-up mechan
   `esp_lcd_panel_draw_bitmap` [CODE]. The vendored function is patched to return the first error (a documented local
   modification at the top of the file), and `push_frame` treats a non-`ESP_OK` result as "not queued" (no in-flight flag,
   no completion expected).
+- **The completion can arrive before the queueing call returns.** `esp_lcd` queues the SPI transaction inside
+  `draw_bitmap`, and a short transfer can finish (and its ISR run) while the caller is still inside the call or
+  preempted right after it. A chunk is therefore marked in flight *before* `draw_bitmap` is called and unmarked when the
+  call reports that nothing was queued; marking it after a successful return would let an early completion be counted
+  against nothing and free the chunk one transfer too early. [CODE] Implementation (stage 1, `hal/frame_pusher.h`):
+  instead of per-chunk flags, transfers are numbered as they are queued and the ISR counts completions (one
+  `std::atomic<uint32_t>`, release/acquire); a chunk is free once the completion count reaches its number, which works
+  because one SPI device completes in queue order. A completion count above the queued count is treated like a lost
+  completion (recovery). Host-tested against a fake panel that completes inside `queue()`, late, too late, never, or
+  fails to queue (`firmware/test/frame_pusher_host_test.cpp`).
+- **Recovery is not bounded in time on ESP-IDF 6.1** [CODE `components/esp_lcd/src/esp_lcd_panel_io_spi.c`]:
+  `panel_io_spi_del` (and every `tx_param`/`tx_color`) first collects all queued SPI transactions with
+  `portMAX_DELAY`. If a transaction is truly stuck in the SPI peripheral, `recover()` does not return and the task
+  watchdog (5 s, panic with core dump) restarts the board. That is still a controlled stop with diagnostics, and no
+  chunk is reused before it; `Faulted` is returned when the rebuild itself fails. Recorded as a deviation in
+  `baseline.md`.
 
 ```cpp
 namespace hal::touch {
-bool wanted();                    // V2: a new IRQ edge, finger still down, or latched expander; V1: always
+bool wanted(bool held);           // V2: a new IRQ edge, finger still down, or latched expander; V1: always
+bool active(bool held);           // the loop must keep polling (idle-time bound)
 bool read(int &x, int &y);        // landscape coordinates, true while touched
+void edgeFromIsr();               // V2: the board's expander-line ISR (the line is shared with the IMU)
 }
 namespace hal::backlight {
 void set(int pct);                // clamps to the 45 % floor
@@ -219,6 +239,13 @@ read-then-clear on it loses updates. It remains only for memory-mapped registers
 | Commands to an owner task | bounded FreeRTOS queue of small POD messages + `xTaskNotifyGive` to the owner | depth fixed at build time; a full queue is an error returned to the caller (HTTP 503), never a wait without bound |
 | Handing a large buffer to another task | ownership token in a command (pointer + who frees it) | exactly one owner at any time; the sender does not touch it after a successful post |
 | ISR → task | task notification, counting/binary semaphore, atomic counter | no locks, no allocation, `IRAM_ATTR` |
+
+**A sequence lock must not copy a plain struct.** In the C++ memory model a reader that copies non-atomic fields while
+the writer stores them is a data race, which is undefined behaviour even when the reader then detects the change and
+retries; the compiler may assume no concurrent write and tear, cache or reorder the reads. A seqlock payload is
+therefore made of `std::atomic` fields (relaxed loads and stores, ordered by the sequence counter's acquire/release and
+`std::atomic_thread_fence`), or the snapshot uses the `portMUX` copy instead. A seqlock over a `memcpy` of plain data is
+not allowed, whatever it costs to avoid.
 
 Existing communication that must change (details and evidence in `01-audit.md` section 5a):
 
@@ -266,6 +293,13 @@ seconds — can stop the GUI) is **transitional**. It stays through stages 1-3 a
   the UI task writes the reply into the slot (inside a short critical section, only if the generation still matches)
   and gives the semaphore. The handler waits at most 250 ms, then answers `503` and bumps the generation, so a late
   reply is discarded instead of overwriting anything.
+- **A timeout never frees or reuses a buffer the other side may still be using.** The generation check alone is not
+  enough: the UI task can pass the check and be in the middle of its copy when the handler times out. Every hand-off
+  buffer (the reply slot, the `/screen` snapshot buffer, an `/image` buffer) carries an atomic state:
+  `Pending → Copying → Done` on the UI side (each step a compare-and-swap), and the handler's timeout tries
+  `Pending → Cancelled`. If that CAS succeeds, the UI task will never touch the buffer and the handler may reuse it;
+  if it fails because the state is `Copying`, the handler waits for `Done` (the copy is bounded and never blocks)
+  before it answers and before the buffer can be reused. A new command gets the buffer only in `Done` or `Cancelled`.
 - **Status** (`/status`, `/diag`): read from a `StatusSnapshot` that the UI task publishes when it changes
   (mutex held for the memcpy only). No round trip to the UI task.
 - **Large data with ownership hand-off**:

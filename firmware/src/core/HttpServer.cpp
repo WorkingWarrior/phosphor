@@ -17,6 +17,7 @@ struct Route {
   httpd_method_t method;
   Handler handler;
   UploadFn upload;
+  Handler before;
 };
 
 std::vector<Route *> routes;
@@ -334,6 +335,7 @@ esp_err_t dispatch(httpd_req_t *r)
 {
   Route *route = (Route *)r->user_ctx;
   Req q(r);
+  if (route->before) route->before(q);  // without the lock: see on()
   run(q, route->handler, route->upload);
   return ESP_OK;
 }
@@ -380,9 +382,9 @@ void Req::send(int code, const char *type, const char *body, size_t len)
   sent = true;
 }
 
-void on(const char *uri, httpd_method_t method, Handler handler, UploadFn upload)
+void on(const char *uri, httpd_method_t method, Handler handler, UploadFn upload, Handler before)
 {
-  routes.push_back(new Route{ uri, method, handler, upload });
+  routes.push_back(new Route{ uri, method, handler, upload, before });
 }
 
 void notFound(Handler handler)

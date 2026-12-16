@@ -1365,19 +1365,6 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
     }
     return "{\"hints_seen\":" + std::to_string(hints_seen) + "}";
   }
-  if (name == "touch") {  // "tap,x,y" or "hold,x,y" in screen pixels: a gesture without a finger (screenshots, tests)
-    size_t c1 = arg.find(','), c2 = c1 == std::string::npos ? c1 : arg.find(',', c1 + 1);
-    if (c2 == std::string::npos) return "{\"error\":\"tap|hold|left|right|up|down,x,y\"}";
-    std::string kind = str::sub(arg, 0, c1);
-    if (kind == "press" || kind == "release") {  // bare finger edges (the runner jumps on these)
-      Apps_Touch(kind == "press", atol(str::sub(arg, c1 + 1, c2).c_str()), atol(str::sub(arg, c2 + 1).c_str()));
-      return "{\"ok\":true}";
-    }
-    Gesture g = kind == "hold" ? Gesture::LongPress : kind == "left" ? Gesture::SwipeLeft : kind == "right" ? Gesture::SwipeRight
-              : kind == "up" ? Gesture::SwipeUp : kind == "down" ? Gesture::SwipeDown : Gesture::Tap;
-    Gadget_Gesture(g, atol(str::sub(arg, c1 + 1, c2).c_str()), atol(str::sub(arg, c2 + 1).c_str()));
-    return "{\"ok\":true}";
-  }
   if (name == "app") {  // open an app by key (level | coin | breathe | score | lamp), "close" or empty = back to its menu
     if (arg == "close" || !arg.length()) Apps_Close();
     else if (!Apps_Open(arg.c_str())) return "{\"error\":\"unknown app\"}";

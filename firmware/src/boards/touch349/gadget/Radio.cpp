@@ -5,6 +5,7 @@
 #include <freertos/task.h>
 #include <freertos/semphr.h>
 #include <stdlib.h>
+#include "../../../core/Diag.h"
 #include "../../../core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
@@ -422,6 +423,7 @@ static void flushOut()
   }
   size_t written = 0;
   i2s_channel_write(tx, outblk, out_n * 4, &written, 1000);
+  if (written) diag::radioArm(true);  // from now on an empty DMA queue is a gap in the stream
   out_n = 0;
   last_out_ms = esp_timer_get_time() / 1000;
 }
@@ -475,6 +477,7 @@ static void resetPipe()
   rs_pos = 0;
   rs_prev = 0;
   prebuffering = true;
+  diag::radioArm(false);
   last_out_ms = 0;  // the previous stream's last block may share the connect millisecond
 }
 
@@ -502,6 +505,7 @@ static void pump()
     }
     prebuffering = false;
   }
+  diag::radioRingFill(RadioStream_Available());
   if (in_len < IN_BYTES) {
     in_len += RadioStream_Read(inbuf + in_len, IN_BYTES - in_len, 0);
   }
@@ -526,6 +530,8 @@ static void pump()
     in_len -= i;
     if (RadioStream_Available() == 0) {
       prebuffering = true;  // ran dry: gather a buffer again instead of stuttering
+      diag::radioDry();
+      diag::radioArm(false);
     }
     return;
   }
@@ -628,6 +634,13 @@ static void radioTask(void *)
   }
 }
 
+// The DMA queue had no new block to send (it repeats silence, auto_clear): an underrun if a stream is playing.
+static bool onSendQueueEmpty(i2s_chan_handle_t, i2s_event_data_t *, void *)
+{
+  diag::radioUnderrunFromIsr();
+  return false;
+}
+
 // 48 kHz, 16 bit stereo, MCLK = 256 fs (what codecBegin set the ES8311 for). TX only.
 static bool i2sBegin()
 {
@@ -645,7 +658,11 @@ static bool i2sBegin()
   sc.gpio_cfg.ws = (gpio_num_t)I2S_LRC_PIN;
   sc.gpio_cfg.dout = (gpio_num_t)I2S_DOUT_PIN;
   sc.gpio_cfg.din = I2S_GPIO_UNUSED;
-  return i2s_channel_init_std_mode(tx, &sc) == ESP_OK && i2s_channel_enable(tx) == ESP_OK;
+  if (i2s_channel_init_std_mode(tx, &sc) != ESP_OK) return false;
+  i2s_event_callbacks_t cb = {};
+  cb.on_send_q_ovf = onSendQueueEmpty;
+  i2s_channel_register_event_callback(tx, &cb, nullptr);  // /diag only: playback works without it
+  return i2s_channel_enable(tx) == ESP_OK;
 }
 
 static void onTitle(const char *t)

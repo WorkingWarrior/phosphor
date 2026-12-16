@@ -4,6 +4,7 @@
 // The bar handles its own touch and back buttons (Touch349Board): swipe left/right = page, swipe up/down = volume,
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
+#include "../src/core/Diag.h"
 #include "../src/core/state.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -19,6 +20,7 @@
 #include "../src/core/Watchdog.h"
 #include "../src/core/HttpServer.h"
 #include "../src/core/Improv.h"
+#include "../src/ui/runtime/runtime.h"
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <nvs_flash.h>
@@ -133,6 +135,7 @@ static void setup()
 static void loop()
 {
   http::lock();  // HTTP requests run in the server's task, only while the loop sleeps
+  diag::loopWake();
   Watchdog_Feed();
   board().sleepIfDue();
   Net_Loop();
@@ -148,20 +151,34 @@ static void loop()
     last_sensor_ms = (esp_timer_get_time() / 1000);
   }
 
+  // LVGL (ui/runtime): /cmd touches queued for the loop, a frame that did not reach the panel.
+  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000);
+  if (ui::faulted()) {
+    // The display's DMA could not be recovered (hal/display.h): no buffer is safe to touch again.
+    ESP_LOGE("main", "display faulted, restarting");
+    vTaskDelay(pdMS_TO_TICKS(50));
+    esp_restart();
+  }
+
   DateTime now = board().now();
   board().tick(now);
   bool ticking = state.mode == Mode::Clock || state.mode == Mode::Info;
   uint32_t frame_ms = board().frameIntervalMs();
   bool animating = frame_ms && (esp_timer_get_time() / 1000) - last_frame_ms >= frame_ms;
-  if (state.dirty || animating || (ticking && now.second != last_second)) {
+  if (Net_NoticeHeld()) {
+    // an update notice stays up (net.cpp); pages render again when it ends
+    last_frame_ms = (esp_timer_get_time() / 1000);  // and the loop does not spin for a frame meanwhile
+  } else if (state.dirty || animating || (ticking && now.second != last_second)) {
     last_second = now.second;
     last_frame_ms = (esp_timer_get_time() / 1000);
     state.dirty = false;
+    int64_t t0 = esp_timer_get_time();
     board().render(now);
+    diag::frameRendered((int)state.mode, (uint32_t)(esp_timer_get_time() - t0));
   }
   // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) or an HTTP request
   // wakes the loop.
-  uint32_t wait = board().idleMs();
+  uint32_t wait = std::min(board().idleMs(), ui_wait);
   frame_ms = board().frameIntervalMs();
   if (frame_ms) {
     int64_t since = (esp_timer_get_time() / 1000) - last_frame_ms;

@@ -1,0 +1,14 @@
+7,9c7,9
+< night=2
+< night_from=22:00
+< night_to=07:00
+---
+> night=4
+> night_from=11:40
+> night_to=12:03
+11,12c11,12
+< sleep=1
+< sleep_after=60
+---
+> sleep=2
+> sleep_after=15

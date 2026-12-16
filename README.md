@@ -191,10 +191,12 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
+| `GET /diag` | runtime counters as JSON: frames, loop wake-ups, radio underruns, heap, task stacks and CPU |
 | `POST /page` `name=clock\|radio\|weather\|timer\|study\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
+| `POST /cmd` `name=touch arg=<kind>,<x>,<y>` | a touch without a finger, through the same input path as the panel: `tap`, `hold`, `left`, `right`, `up`, `down`, or the bare finger edges `press` and `release`; screen pixels (640x172) |
 | `POST /text` `text=... title=... ttl=60` | show a message (`ttl` in seconds, at most 30 days) |
 | `GET/POST /api/settings` | the settings as `key=value` lines (POST needs the header `X-Phosphor: 1`) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
