@@ -133,9 +133,14 @@ class Check:
     def scan_code(self):
         self.used = {}  # key -> first place
         self.dynamic = []
-        for p in sorted(list(self.src.rglob('*.cpp')) + list(self.src.rglob('*.h'))):
+        # the legacy board code and the layers that hold user-visible text (model/ marks its own with N_)
+        roots = [self.src] + [self.root / 'firmware/src' / d for d in ('app', 'model', 'ui')]
+        files = [f for r in roots if r.is_dir() for f in list(r.rglob('*.cpp')) + list(r.rglob('*.h'))]
+        for p in sorted(files):
             if p.name.startswith('Lang') and p.suffix == '.cpp' or 'ExternLib' in p.parts: continue
             src = strip_comments(self.read(p))
+            # a layer's own marker, #define N_(en) en, is a definition, not a use
+            src = re.sub(r'^#define N_\(en\) en\b', lambda m: ' ' * len(m[0]), src, flags=re.M)
             if p.name == 'Lang.h':  # not the definitions of T, Tc, TCTX and N_ themselves
                 src = re.sub(r'^#define (TCTX|N_)\(.*$|^(?:__attribute__\(\(format_arg\(1\)\)\) )?inline const char \*(T|Tc)\(', lambda m: ' ' * len(m[0]), src, flags=re.M)
             def where(pos): return f'{self.rel(p)}:{src.count(chr(10), 0, pos) + 1}'

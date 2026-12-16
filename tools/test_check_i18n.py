@@ -19,6 +19,9 @@ class CheckI18n(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.base = pathlib.Path(cls.tmp.name) / 'base'
         shutil.copytree(ROOT / REL, cls.base / REL)
+        for layer in ('app', 'model', 'ui'):  # the layers check_i18n also scans
+            if (ROOT / 'firmware/src' / layer).is_dir():
+                shutil.copytree(ROOT / 'firmware/src' / layer, cls.base / 'firmware/src' / layer)
 
     @classmethod
     def tearDownClass(cls):

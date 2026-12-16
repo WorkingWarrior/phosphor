@@ -9,6 +9,7 @@
 #include "../../../app/alarm.h"
 #include "../../../app/egg_timer.h"
 #include "../../../app/display_policy.h"
+#include "../../../model/ui_model.h"
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -49,39 +50,28 @@ using namespace vfd;
 
 static Prefs prefs;
 
-// The swipe ring, in order. The key is what "hide=" in the settings file and the web page use.
-struct PageInfo {
-  Mode mode;
-  const char *key, *en;
-  bool can_hide;
-};
-static const PageInfo PAGES[] = {
-  { Mode::Clock, "clock", N_("CLOCK"), false },
-  { Mode::Radio, "radio", N_("RADIO"), true },
-  { Mode::Weather, "weather", N_("WEATHER"), true },
-  { Mode::Timer, "timer", N_("TIMER"), true },
-  { Mode::Study, "study", N_("FOCUS"), true },
-  { Mode::Hourglass, "hourglass", N_("HOURGLASS"), true },
-  { Mode::Aquarium, "aquarium", N_("FISH TANK"), true },
-  { Mode::Snow, "snow", N_("SNOW"), true },
-  { Mode::Fire, "fire", N_("FIREPLACE"), true },
-  { Mode::Sea, "sea", N_("LIGHTHOUSE"), true },
-  { Mode::Wave, "wave", N_("SHIP"), true },
-  { Mode::Lava, "lava", N_("LAVA LAMP"), true },
-  { Mode::Tools, "tools", N_("TOOLS"), true },
-  { Mode::Play, "play", N_("PLAY"), true },
-  { Mode::Settings, "settings", N_("SETTINGS"), false },
-};
-static constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
+// The swipe ring, its visibility, the auto page, hints, the banner and the gesture rules: model/ui_model.h.
+using model::PAGES;
+using model::PAGE_COUNT;
+static_assert((int)model::Page::Clock == (int)Mode::Clock && (int)model::Page::Radio == (int)Mode::Radio &&
+                  (int)model::Page::Settings == (int)Mode::Settings && (int)model::Page::App == (int)Mode::App,
+              "model::Page mirrors Mode");
+static_assert((int)model::Gesture::Tap == (int)Gesture::Tap && (int)model::Gesture::SwipeDown == (int)Gesture::SwipeDown,
+              "model::Gesture mirrors Gesture");
+static model::Page pageOf(Mode m) { return (model::Page)m; }
+static Mode modeOf(model::Page p) { return (Mode)p; }
 
-// Whether the ring has the page: a menu page only while it lists apps, and not one the settings hide.
-static bool pageInRing(int i)
+static model::RingFilter ringFilter()
 {
-  const PageInfo &p = PAGES[i];
-  if ((p.mode == Mode::Play || p.mode == Mode::Tools) && Apps_Count(p.mode) == 0) return false;
-  return !(p.can_hide && settings::pageHidden(p.key));
+  model::RingFilter f;
+  for (int i = 0; i < PAGE_COUNT; i++) {
+    if (PAGES[i].can_hide && settings::pageHidden(PAGES[i].key)) f.hidden |= 1u << i;
+  }
+  f.tools_listed = Apps_Count(Mode::Tools) > 0;
+  f.play_listed = Apps_Count(Mode::Play) > 0;
+  return f;
 }
-static bool pageListed(const PageInfo &p) { return (p.mode != Mode::Play && p.mode != Mode::Tools) || Apps_Count(p.mode) > 0; }
+static bool pageInRing(int i) { return model::inRing(i, ringFilter()); }
 
 static const char *weekdayName(int d, bool long_name = false)
 {
@@ -102,42 +92,16 @@ static int64_t volume_shown_ms = 0;
 #define VOLUME_SHOW_MS 1500
 
 // One-line banner over the bottom of the page: first-visit hints and prompts. Cleared when the page changes.
-static std::string banner;
-static int64_t banner_until_ms = 0;
+static model::Banner banner;
 static void showBanner(const char *en, uint32_t ms)
 {
-  banner = T(en);
-  banner_until_ms = (esp_timer_get_time() / 1000) + ms;
+  banner.show(en, nowMs(), ms);
   state.dirty = true;
 }
-static bool banner_prompt = false;  // the banner is the low-battery question: a tap answers yes
-static bool bannerOn() { return banner_until_ms && banner_until_ms - (esp_timer_get_time() / 1000) > 0; }
+static bool bannerOn() { return banner.on(nowMs()); }
 
-// First-visit hints: each page of the ring shows one line the first time it is entered, then never again. The seen
-// bits (bit = Mode value) are kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them all back.
-struct Hint {
-  Mode mode;
-  const char *en;  // same wording as the Settings > Help pages
-};
-static const Hint HINTS[] = {
-  { Mode::Clock, N_("TAP THE BELL: ALARM ON/OFF") },
-  { Mode::Radio, N_("TAP: PLAY / STOP") },
-  { Mode::Weather, N_("SWIPE LEFT/RIGHT: NEXT PAGE") },
-  { Mode::Timer, N_("TAP: START / PAUSE") },
-  { Mode::Study, N_("TAP: START / PAUSE") },
-  { Mode::Hourglass, N_("HOURGLASS: TILT TO POUR") },
-  { Mode::Aquarium, N_("FISH TANK: TAP TO FEED") },
-  { Mode::Snow, N_("SNOW: TAP OR SHAKE TO STIR") },
-  { Mode::Fire, N_("FIREPLACE: TAP, CAT WAKES") },
-  { Mode::Sea, N_("LIGHTHOUSE: TAP, BIG WAVE") },
-  { Mode::Wave, N_("SHIP: TAP THE WATER") },
-  { Mode::Lava, N_("LAVA LAMP: TAP, NEW COLORS") },
-  { Mode::Tools, N_("TOOLS: TAP A TILE TO OPEN IT") },
-  { Mode::Play, N_("PLAY: TAP A TILE TO OPEN IT") },
-  { Mode::Settings, N_("SWIPE UP/DOWN: PICK AN ITEM") },
-};
-static uint32_t hints_seen = 0;
-#define HINT_MS 3000
+// First-visit hints: bits (bit = Mode value) kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them back.
+static model::Hints hints;
 
 // Countdown timer: minutes set with the buttons, counts down, rings (the interval programs come back later). The rules
 // in app/egg_timer.h; here the beeps, the screen and NVS "egg".
@@ -902,15 +866,10 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   // the radio starts silent: only select the saved station. Radio_Play here would send the radio task a connect,
   // which could reach lwIP before Net_Begin has created the TCP/IP stack (an assert)
   Radio_Select(prefs.getUChar("st2", 6));
-  hints_seen = prefs.getUInt("hints2", 0);
+  hints.seen = prefs.getUInt("hints2", 0);
   if (prefs.isKey("hints")) {  // before the Tools page the bits counted ring positions: carry them over by page
-    static const Mode OLD[] = { Mode::Clock, Mode::Radio, Mode::Weather, Mode::Timer, Mode::Study, Mode::Hourglass,
-                                Mode::Aquarium, Mode::Snow, Mode::Fire, Mode::Sea, Mode::Wave, Mode::Lava, Mode::Settings };
-    uint16_t old = prefs.getUShort("hints", 0);
-    for (int i = 0; i < 13; i++) {
-      if (old & (1 << i)) hints_seen |= 1u << (int)OLD[i];
-    }
-    prefs.putUInt("hints2", hints_seen);
+    hints.seen |= model::Hints::migrate(prefs.getUShort("hints", 0));
+    prefs.putUInt("hints2", hints.seen);
     prefs.remove("hints");
   }
   Weather_Begin();
@@ -918,34 +877,14 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   Motion_Begin(bus);
 }
 
-// Pages the auto page setting turns through: the ones that only show something.
-static bool ambient(Mode m)
-{
-  return m == Mode::Clock || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Fire ||
-         m == Mode::Sea || m == Mode::Wave || m == Mode::Lava;
-}
-
-static int64_t last_touch_ms = 0, last_cycle_ms = 0;
+static model::AutoPage auto_page;
 
 static void autoPage()
 {
-  int minutes = SettingsUi_CycleMin();
-  if (!minutes || clock_alarm.ringing() || !ambient(state.mode)) return;
-  uint32_t per = minutes * 60000UL;
-  if ((esp_timer_get_time() / 1000) - last_touch_ms < per || (esp_timer_get_time() / 1000) - last_cycle_ms < per) return;
-  last_cycle_ms = (esp_timer_get_time() / 1000);
-  int idx = 0;
-  for (int i = 0; i < PAGE_COUNT; i++) {
-    if (PAGES[i].mode == state.mode) idx = i;
-  }
-  for (int k = 1; k < PAGE_COUNT; k++) {
-    int j = (idx + k) % PAGE_COUNT;
-    Mode m = PAGES[j].mode;
-    if (ambient(m) && pageInRing(j)) {
-      state.mode = m;
-      state.dirty = true;
-      return;
-    }
+  model::Page next;
+  if (auto_page.tick(nowMs(), pageOf(state.mode), SettingsUi_CycleMin(), clock_alarm.ringing(), ringFilter(), next)) {
+    state.mode = modeOf(next);
+    state.dirty = true;
   }
 }
 
@@ -954,23 +893,14 @@ static void hintTick()
   static Mode last = Mode::Info;  // not a ring page: the first tick counts as entering the current one
   if (state.mode != last) {
     last = state.mode;
-    banner_until_ms = 0;
-    uint32_t bit = 1u << (int)state.mode;
-    if (!(hints_seen & bit)) {
-      for (const Hint &h : HINTS) {
-        if (h.mode != state.mode) continue;
-        hints_seen |= bit;
-        prefs.putUInt("hints2", hints_seen);
-        showBanner(h.en, HINT_MS);
-      }
+    banner.clear();
+    if (const char *h = hints.enter(pageOf(state.mode))) {
+      prefs.putUInt("hints2", hints.seen);
+      showBanner(h, model::Hints::SHOW_MS);
     }
     state.dirty = true;
   }
-  if (banner_until_ms && !bannerOn()) {
-    banner_until_ms = 0;
-    state.dirty = true;
-  }
-  if (!banner_until_ms) banner_prompt = false;
+  if (banner.tick(nowMs())) state.dirty = true;
 }
 
 // Night dim and the low-battery question. Both use the board's temporary dimming, so the saved brightness is never
@@ -1006,7 +936,7 @@ static void dimTick(const DateTime &now)
   app::DimRules::Out o = dim_rules.tick(dimInputs(now));
   if (o.set_dim) board().setDim(o.dim_pct);
   if (o.ask_low_batt) {
-    banner_prompt = true;
+    banner.prompt = true;
     showBanner(N_("LOW BATTERY: DIM SCREEN? TAP = YES"), LOW_BATT_PROMPT_MS);
   }
 }
@@ -1020,7 +950,7 @@ void Gadget_Tick(const DateTime &now)
   autoPage();
   alarmTick(now);
   for (int i = 0; i < PAGE_COUNT; i++) {  // the page on screen was just hidden (web settings): back to the clock
-    if (PAGES[i].mode == state.mode && !pageInRing(i) && !clock_alarm.ringing()) {
+    if (PAGES[i].page == pageOf(state.mode) && !pageInRing(i) && !clock_alarm.ringing()) {
       state.mode = Mode::Clock;
       state.dirty = true;
     }
@@ -1076,7 +1006,7 @@ void Gadget_Render(const DateTime &now)
   }
   bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
   if (state.mode != Mode::Hourglass && !full) theme::decorate();
-  if (bannerOn() && !clock_alarm.ringing() && !full) ClockFaces_Banner(banner);  // the hourglass stands alone on black, no machine border
+  if (bannerOn() && !clock_alarm.ringing() && !full) ClockFaces_Banner(T(banner.text()));  // the hourglass stands alone on black, no machine border
   if (state.mode == Mode::Radio && radio_world) RadioFaces_Border();
 }
 
@@ -1084,7 +1014,7 @@ static uint32_t frameMsBase(Mode m);
 uint32_t Gadget_FrameMs(Mode m)
 {
   uint32_t ms = frameMsBase(m);
-  if (banner_until_ms && (!ms || ms > 100)) ms = 100;  // so the banner leaves on time
+  if (banner.pending() && (!ms || ms > 100)) ms = 100;  // so the banner leaves on time
   return ms;
 }
 
@@ -1112,15 +1042,7 @@ static uint32_t frameMsBase(Mode m)
 
 static void goPage(int dir)
 {
-  int idx = 0;
-  for (int i = 0; i < PAGE_COUNT; i++) {
-    if (PAGES[i].mode == state.mode) idx = i;
-  }
-  do {
-    idx = (idx + dir + PAGE_COUNT) % PAGE_COUNT;
-  } while (!pageInRing(idx));
-  Mode next = PAGES[idx].mode;
-  state.mode = next;
+  state.mode = modeOf(model::step(pageOf(state.mode), dir, ringFilter()));
   state.mode_until_ms = 0;
   state.dirty = true;
 }
@@ -1194,53 +1116,52 @@ static void tapTimer(int x, int y)
 
 bool Gadget_TouchDown(int x, int y)
 {
-  if (state.mode != Mode::App || clock_alarm.ringing() || egg.phase() == Phase::Done || (banner_prompt && bannerOn())) return false;
+  if (state.mode != Mode::App || clock_alarm.ringing() || egg.phase() == Phase::Done || (banner.prompt && bannerOn())) return false;
   if (!Apps_TouchDown(x, y)) return false;
-  last_touch_ms = (esp_timer_get_time() / 1000);
+  auto_page.touched(nowMs());
   state.dirty = true;
   return true;
 }
 
 void Gadget_Gesture(Gesture g, int x, int y)
 {
-  last_touch_ms = (esp_timer_get_time() / 1000);
-  if (banner_prompt && bannerOn() && g == Gesture::Tap) {  // yes to "dim the screen?"
-    banner_prompt = false;
-    banner_until_ms = 0;
-    board().setDim(dim_rules.acceptLowBatt(settings::lowBattDimPct()));
-    state.dirty = true;
-    return;
-  }
-  if (clock_alarm.ringing()) {
-    stopAlarm();
-    return;
-  }
-  if (egg.silence()) {  // any touch silences the egg timer
-    state.dirty = true;
-    return;
-  }
-  if (state.mode == Mode::App && Apps_Gesture(g, x, y)) {  // an open app owns taps, holds and its own swipes
-    state.dirty = true;
-    return;
-  }
-  switch (g) {
-    case Gesture::SwipeLeft: goPage(1); return;
-    case Gesture::SwipeRight: goPage(-1); return;
-    case Gesture::SwipeUp:  // on the settings page: walk the list (finger up = further down it)
-      if (state.mode == Mode::Settings) {
-        SettingsUi_Step(1);
-        break;
-      }
-      changeVolume(Radio_Volume() < 20 ? 5 : 10);
+  auto_page.touched(nowMs());
+  model::RouteIn in;
+  in.page = pageOf(state.mode);
+  in.prompt_on = banner.prompt && bannerOn();
+  in.ringing = clock_alarm.ringing();
+  in.timer_done = egg.phase() == Phase::Done;
+  in.app_open = state.mode == Mode::App;
+  in.app_declined = false;
+  in.volume = Radio_Volume();
+  int arg = 0;
+  model::Route r = model::route((model::Gesture)g, in, arg);
+  if (r == model::Route::ToApp) {
+    if (Apps_Gesture(g, x, y)) {  // an open app owns taps, holds and its own swipes
+      state.dirty = true;
       return;
-    case Gesture::SwipeDown:
-      if (state.mode == Mode::Settings) {
-        SettingsUi_Step(-1);
-        break;
-      }
-      changeVolume(Radio_Volume() <= 20 ? -5 : -10);
+    }
+    in.app_declined = true;
+    r = model::route((model::Gesture)g, in, arg);
+  }
+  switch (r) {
+    case model::Route::AcceptPrompt:  // yes to "dim the screen?"
+      banner.prompt = false;
+      banner.clear();
+      board().setDim(dim_rules.acceptLowBatt(settings::lowBattDimPct()));
+      state.dirty = true;
       return;
-    case Gesture::LongPress:
+    case model::Route::StopAlarm: stopAlarm(); return;
+    case model::Route::SilenceTimer:  // any touch silences the egg timer
+      egg.silence();
+      state.dirty = true;
+      return;
+    case model::Route::ToApp: return;  // not reached: route() gives ToApp only before the app declined
+    case model::Route::NextPage: goPage(1); return;
+    case model::Route::PrevPage: goPage(-1); return;
+    case model::Route::SettingsStep: SettingsUi_Step(arg); break;
+    case model::Route::Volume: changeVolume(arg); return;
+    case model::Route::PageHold:
       if (state.mode == Mode::Clock) {
         clock_alarm.on = !clock_alarm.on;
         savePrefs();
@@ -1267,7 +1188,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
         SettingsUi_Hold();
       }
       break;
-    case Gesture::Tap:
+    case model::Route::PageTap:
       switch (state.mode) {
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Radio: tapRadio(x, y); break;
@@ -1301,10 +1222,10 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
 {
   if (name == "hints") {  // "reset": every first-visit hint shows again
     if (arg == "reset") {
-      hints_seen = 0;
+      hints.seen = 0;
       prefs.putUInt("hints2", 0);
     }
-    return "{\"hints_seen\":" + std::to_string(hints_seen) + "}";
+    return "{\"hints_seen\":" + std::to_string(hints.seen) + "}";
   }
   if (name == "app") {  // open an app by key (level | coin | breathe | score | lamp), "close" or empty = back to its menu
     if (arg == "close" || !arg.length()) Apps_Close();
@@ -1407,7 +1328,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
 static int listedPage(int i)
 {
   for (int k = 0; k < PAGE_COUNT; k++) {
-    if (pageListed(PAGES[k]) && i-- == 0) return k;
+    if (model::listed(k, ringFilter()) && i-- == 0) return k;
   }
   return -1;
 }
@@ -1415,7 +1336,7 @@ static int listedPage(int i)
 int Gadget_PageCount()
 {
   int n = 0;
-  for (int k = 0; k < PAGE_COUNT; k++) n += pageListed(PAGES[k]);
+  for (int k = 0; k < PAGE_COUNT; k++) n += model::listed(k, ringFilter());
   return n;
 }
 
