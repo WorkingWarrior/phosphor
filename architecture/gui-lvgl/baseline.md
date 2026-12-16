@@ -1,0 +1,100 @@
+# GUI refactor · baseline and stage results
+
+Measurements the later stages are compared against (`03-migration-roadmap.md`). Labels as in `architecture/README.md`:
+[HW] measured on a board, [HOST] host test, [CODE] read from the sources. Nothing here is an estimate.
+
+## Setup
+
+- Board: Waveshare ESP32-S3-Touch-LCD-3.49, revision V2 (TE edges 17-18 in 150 ms), USB powered from the host, Wi-Fi
+  to the home network. Theme atari, display on, brightness unchanged.
+- Stage 0 firmware: `v2.0.3-63-gc7a955f` (origin/main with PR #1 + the stage 0 instrumentation, no LVGL).
+- Stage 1 firmware: built from the stage 1 tree (reported as `v2.0.3-68-g95b407e`, the commit it was built on, plus the
+  then uncommitted stage 1 changes that are the commits after it on the branch).
+- Method: for each page, `POST /page`, wait 2 s, then one 10 s window of `GET /diag` counters. Radio run: volume 3,
+  radio on (station 22, an HTTP MP3 stream), 9 page changes over about 55 s, then radio off and the volume restored.
+  The script is a throwaway; the same counters are in `/diag` (README, GET /diag).
+
+## Per page, stage 0 → stage 1 [HW] V2
+
+| page | fps 0 → 1 | wakes/s 0 → 1 | render max ms 0 → 1 | push last ms 0 → 1 | main task CPU % 0 → 1 |
+|---|---|---|---|---|---|
+| clock | 2.0 → 2.0 | 20.5 → 18.0 | 35.4 → 54.0 | 14.2 → 14.2 | 3.5 → 5.3 |
+| info | 0.9 → 1.0 | 19.3 → 18.8 | 40.7 → 60.3 | 13.9 → 14.0 | 1.9 → 3.0 |
+| aquarium | 20.0 → 19.9 | 20.1 → 19.9 | 30.8 → 53.2 | 14.0 → 18.3 | 27.9 → 47.5 |
+| fire | 19.9 → 19.9 | 20.0 → 19.9 | 33.7 → 52.8 | 13.7 → 18.6 | 29.0 → 47.5 |
+| snow | 20.0 → 20.0 | 20.1 → 20.0 | 31.8 → 49.8 | 14.6 → 13.8 | 26.3 → 45.0 |
+| sea | 19.9 → 19.8 | 20.0 → 19.8 | 32.8 → 52.8 | 14.7 → 13.9 | 29.7 → 47.6 |
+| lava | 18.8 → 13.9 | 18.8 → 13.9 | 55.8 → 74.8 | 14.4 → 14.5 | 47.6 → 48.3 |
+| wave | 20.0 → 17.0 | 20.1 → 17.0 | 40.8 → 62.7 | 15.1 → 18.8 | 37.0 → 48.2 |
+| weather | 16.5 → 16.7 | 16.6 → 16.8 | 31.8 → 50.0 | 17.9 → 14.3 | 22.1 → 37.7 |
+| radio | 19.9 → 20.0 | 20.0 → 20.0 | 27.8 → 46.6 | 18.2 → 14.4 | 22.4 → 40.9 |
+| timer | 2.5 → 2.5 | 22.0 → 17.5 | 37.0 → 55.9 | 14.4 → 13.8 | 4.5 → 6.8 |
+| hourglass | 19.7 → 20.0 | 19.8 → 20.0 | 25.9 → 46.7 | 14.4 → 14.6 | 23.0 → 42.0 |
+| settings | 1.0 → 1.0 | 20.3 → 20.0 | 22.9 → 42.0 | 14.0 → 14.2 | 1.2 → 2.2 |
+| tools | 0.0 → 0.0 | 20.0 → 20.0 | 0.0 → 0.0 | 14.4 → 14.2 | 0.1 → 0.2 |
+| play | 0.0 → 0.0 | 20.0 → 20.0 | 0.0 → 0.0 | 14.6 → 13.7 | 0.1 → 0.2 |
+
+`render` is the legacy page render plus, in stage 1, the LVGL refresh of the bridge screen; `push` is the panel
+transfer of a whole frame. 10 s windows, so the fps of animated pages varies by about ±1 between runs.
+
+## Memory and radio [HW] V2
+
+| | stage 0 | stage 1 |
+|---|---|---|
+| internal free (clock page) | 72 644 | 71 644 |
+| internal minimum free since boot (after the radio run) | 38 940 | 37 588 |
+| internal largest block | 31 744 | 31 744 |
+| PSRAM free (clock page) | 7 149 520 | 6 581 312 |
+| stack free: main / radio / radio_net (bytes) | 5 952 / 4 600 / 3 980 | 4 240 / 4 568 / 3 964 |
+| radio run: underruns / dry / ring minimum (bytes) | 3 / 0 / 12 288 | 2 / 0 / 24 527 |
+| radio task CPU % during the run | 13.6 | 15.7 |
+
+## Build size [HOST] (`idf.py size`, against `audit/after/summary.txt`, which predates PR #1)
+
+| | audit/after | stage 1 | delta |
+|---|---|---|---|
+| phosphor.bin | 1 779 072 | 2 047 040 | +267 968 (45 % of the 4.5 MB app slot) |
+| Flash code (.text) | 1 152 940 | 1 398 620 | +245 680 |
+| Flash data (.rodata) | 500 008 | 522 076 | +22 068 |
+| DIRAM used | 205 479 | 208 239 | +2 760 (.bss +2 544) |
+| IRAM | 16 384 (full) | 16 384 (full) | 0 |
+
+Build warnings: 0 (`./build.sh`).
+
+## Stage 1 findings and open items
+
+- **Idle wake-ups** [HW]: LVGL adds none. Pages that draw nothing (tools, play) wake 20.0/s in both stages: that is the
+  existing loop cadence, not LVGL (there is no LVGL refresh or read timer; the refresh runs only from `present()`).
+  The clock page went from 20.5 to 18.0/s, within the closure bound (≤ baseline + 10 %).
+- **Frame cost of the bridge** [HW]: the LVGL refresh copies the whole 640x172 legacy canvas (PSRAM) into the LVGL frame
+  buffer (PSRAM), about 9-10 ms of main-task time per frame (main CPU on 20 fps pages 26-30 % → 45-48 %). Pages that were
+  already near their frame budget lose frames: lava 18.8 → 13.9 fps, wave 20.0 → 17.0 fps. This is inherent to the
+  bridge (one more full-frame PSRAM copy) and goes away as screens move to LVGL objects (stages 2-3); it is not
+  optimised away here.
+- **PSRAM** [HW]: about 568 KB less free. 220 KB is the LVGL frame buffer; the remaining ~348 KB is not yet attributed
+  (stable over the run, so not a leak). To be explained in stage 2 when the LVGL heap is sized (`02` section 7).
+- **Main stack** [HW]: 1.7 KB less headroom (LVGL runs on the main task); 4.2 KB left.
+- **Reference comparison** [HW]: 368 screens in 4 themes captured with `tools/hil/capture_screens.py` on stage 1; 139
+  are byte-identical to `reference/`, the rest differ only in animation phase and live data (clock time, weather,
+  dealt cards, stars), checked by eye on a sample. No layout or colour change.
+- **Input** [HW] through `/cmd touch`, which now goes through LVGL's input like a finger: swipes left/right change
+  the page by exactly one step; up/down change the volume and do not start the timer (a swipe never also makes a tap);
+  tap starts and pauses the timer; hold resets it (long press); in the runner game a `press` on the upper half makes
+  the runner jump while the finger is still down (touch-down action on press). A real finger was not tested.
+- **Not executed** (closure gate): 30 min HTTPS MP3 run with page and theme cycling, minimum free after 30 min, forced
+  flush timeout (fault injection) on the board, V1 board.
+
+## Deviations from the design in stages 0-1
+
+| What | Why | Where documented |
+|---|---|---|
+| Stages 0 and 1 in one pull request | asked for together; commits stay per step | this file |
+| `Faulted` restarts the board (`esp_restart` from the loop, after the log line) | recovery cannot be bounded on ESP-IDF 6.1: `esp_lcd` waits for stuck SPI transactions with `portMAX_DELAY`, so a hang ends in the task watchdog instead | `02` section 4.1 |
+| Per-chunk ownership as transfer numbers and one atomic completion count, not per-chunk flags | the same guarantee; it also covers a completion that arrives before `draw_bitmap` returns, and needs no flag clearing in the ISR | `02` section 4.1 |
+| `hal::display` has no `set_panel_on`; `hal::touch` has `active()` and `edgeFromIsr()` | the panel is never put to sleep on this module (sleep stops touch wake-up); the loop needs the idle bound and the shared expander IRQ | `02` section 4.1 |
+| No LVGL refresh timer: `present()` refreshes synchronously when the legacy code has rendered | verification (a) of stage 1: a refresh timer would wake the loop with nothing invalid | `02` section 4.8, stage 1 item 5 |
+| LVGL default theme off | one screen (the bridge), no styles to theme; turned on with the theme work in stage 2 | `sdkconfig.defaults` |
+| `/cmd touch` goes through LVGL's input path (like a finger) instead of calling the gesture handlers directly; new kinds `press` and `release` | stage 1 item 5 (d). Visible differences: a tap can be used up by a page's touch-down handler as with a finger, and an unknown kind is still a tap | README, `/cmd` table |
+| NVS: `cycle` and `xmas` are in the `ui` namespace | the roadmap's contract table was wrong; the freeze test follows the code | `03` stage 0 table |
+| `menu-05` (CITY) of every theme not in `reference/` | it shows the owner's location | `reference/index.json` |
+| The bridge costs ~9-10 ms per frame (lava and wave lose 3-5 fps) | full-frame PSRAM copy by LVGL; removed by the stage 2-3 screens | findings above |
