@@ -146,7 +146,7 @@ bool Apps_Open(const char *key)
   from_menu = menu;
   cur = a;
   radio_paused = false;
-  if (a->needs_speaker && Radio_On()) {
+  if (a->needs_speaker && Radio_Active()) {
     radio_paused = true;
     Radio_Stop();
   }

@@ -5,6 +5,7 @@
 #include <esp_log.h>
 
 #include "adc_bsp.h"
+#include "ChargeTrend.h"
 
 static adc_cali_handle_t cali_handle;
 static adc_oneshot_unit_handle_t adc1_handle;
@@ -28,7 +29,7 @@ void Adc_PortInit(float divider) {
 }
 
 float Adc_GetBatteryVoltage(int *data) {
-  int value;
+  int value = 0;
   int tage = 0;
   float vol = 0;
   esp_err_t err;
@@ -63,16 +64,10 @@ static float curvePercent(float v) {
   return 0;
 }
 
-// Smoothed state, advanced by Adc_Update() (every few seconds from the sensor loop).
-static float smooth_v = 0;
-static bool charging = false;
-static float charge_ref_v = 0;
-static int64_t charge_ref_ms = 0;
-
-#define SMOOTH_ALPHA 0.1f           // one sample per 5 s: a time constant of about 50 s, so radio bursts do not move it
-#define CHARGE_CHECK_MS 120000      // compare the smoothed voltage with the one two minutes ago
-#define CHARGE_STEP_V 0.02f         // a rise this big in that window = charging, a fall this big = not charging
-#define CHARGE_FULL_V 4.18f         // a cell only sits this high while the charger holds it
+// Smoothed state, advanced by Adc_Update() (every 5 s by day, about every 30 s in the night sleep loop). The filter and the
+// charge inference are time-based and live in ChargeTrend.h, so they do not depend on the call interval.
+static ChargeTrend trend;
+static float last_sample_v = 0;
 
 void Adc_Update(void) {
   // Average a few raw reads: one sample jumps by tens of mV while the radio draws current.
@@ -83,29 +78,17 @@ void Adc_Update(void) {
     if (v > 0) { sum += v; ok++; }
   }
   if (!ok) return;
-  float v = sum / ok;
-  smooth_v = smooth_v <= 0 ? v : smooth_v + SMOOTH_ALPHA * (v - smooth_v);
+  last_sample_v = sum / ok;
+  trend.update(esp_timer_get_time() / 1000, last_sample_v);
+}
 
-  // This board has no charge-status pin (the TCA9554 only has the battery latch and the amp pin used, and the charger
-  // IC is not wired to a GPIO), so "charging" is inferred from the voltage: at the top, or climbing over two minutes.
-  // It holds its state in between, so it does not flicker; on USB with a full cell it reads true (the cell sits at the top).
-  int64_t now = (esp_timer_get_time() / 1000);
-  if (!charge_ref_ms) {
-    charge_ref_ms = now;
-    charge_ref_v = smooth_v;
-  } else if (now - charge_ref_ms >= CHARGE_CHECK_MS) {
-    float d = smooth_v - charge_ref_v;
-    if (d >= CHARGE_STEP_V) charging = true;
-    else if (d <= -CHARGE_STEP_V) charging = false;
-    charge_ref_v = smooth_v;
-    charge_ref_ms = now;
-  }
-  if (smooth_v >= CHARGE_FULL_V) charging = true;
+float Adc_LastSampleV(void) {
+  return last_sample_v;
 }
 
 float Adc_GetSmoothedVoltage(void) {
-  if (smooth_v <= 0) Adc_Update();
-  return smooth_v;
+  if (trend.smoothed() <= 0) Adc_Update();
+  return trend.smoothed();
 }
 
 uint8_t Adc_GetBatteryLevel(void) {
@@ -113,5 +96,9 @@ uint8_t Adc_GetBatteryLevel(void) {
 }
 
 bool Adc_IsCharging(void) {
-  return charging;
+  return trend.charging();
+}
+
+void Adc_LoadStep(void) {
+  trend.loadStep(esp_timer_get_time() / 1000);
 }

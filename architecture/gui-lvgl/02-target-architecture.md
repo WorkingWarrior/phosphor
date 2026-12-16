@@ -106,7 +106,8 @@ firmware/
       lang/                     Lang*.cpp
       alarm.*  egg_timer.*  study_timer.*          from Gadget.cpp / Study.cpp
       display_policy.*          brightness levels, BOOT stepping, night dim, low-battery dim, display on/off request
-      power.*                   night light-sleep orchestration (from Touch349Board::sleepIfDue)
+      power.*                   night light-sleep orchestration and battery cut-off (from Touch349Power.cpp;
+                                NightPolicy.h and BatteryGuard.h move unchanged)
       games/                    runner_sim.h (RunnerSim.h), blackjack_rules.*, fener_rules.*
       tools/                    level, coin, breathe, score, lamp state machines
     model/
@@ -226,7 +227,7 @@ Existing communication that must change (details and evidence in `01-audit.md` s
 | F-01 | Radio command: `want_on`, `want_station`, `cmd_pending`, `want_url` as separate `volatile`s; `Radio_State()` composes three of them | command queue to the radio task (play/select/stop/url/volume), `Radio_State()` from one atomic state word |
 | F-02 | Radio analysis: `levels[14]`, `trace_out[128]`, `vu_out[2]`, beat fields written element by element | one `RadioAnalysis` struct published by seqlock; one getter |
 | F-03 | Motion: `grav[3]`, `raw[3]`, `shake` as separate `volatile`s; `Motion_TakeKnock` reads then clears a `volatile bool` | gravity/shake snapshot by seqlock; knocks as an atomic counter |
-| F-04 | Settings read by the weather task (`lat`, `lon`, `fahrenheit`) and written by `settings::apply` (HTTP task) and `setUtcOffset` (weather task) without synchronisation | settings as an immutable snapshot (`std::shared_ptr<const SettingsData>` swapped under a mutex); the UTC offset is posted to the settings owner |
+| F-04 | Settings read by the weather task (`lat`, `lon`, `fahrenheit`) and written by `settings::apply` (HTTP task) and `setUtcOffset` (weather task) without synchronisation | settings as an immutable snapshot (`std::shared_ptr<const SettingsData>` swapped under a mutex); the zone report is posted to the settings owner (done in PR #1: `core/ZoneMailbox.h`) |
 | F-05 | Settings lookup: `look_city`/`look_lat`/`look_lon` written by `iplookup`, published by `volatile Look look` | result struct published with release ordering (or mutex), state as an atomic |
 | F-06 | Update check: `newer[24]` written by `update_check`, read as `const char *` by the UI | snapshot copy under a mutex |
 | keep | `Weather_Get()` copies under a mutex; `Radio_Title()` under a mutex; Motion demand timestamps are `std::atomic` | already correct |
@@ -490,8 +491,9 @@ Removed: `canvas_` (becomes the LVGL frame buffer), `scratch_` (overlay is an LV
 - **Display off/on**: `display_policy` requests it; the UI runs the collapse transition (non-blocking, timer-driven
   frames pushed with `hal::display::push_frame`, backlight via hardware fade), then `ui::suspend()` stops screen timers
   and rendering. `resume()` invalidates the screen and plays the unfold. No LVGL work happens while the display is off.
-- **Night sleep**: `app/power` asks the model whether sleep is allowed (`Gadget_MaySleep` rules), suspends the UI
-  first, then Motion/Net, then enters light sleep (existing sequence).
+- **Night sleep**: `app/power` asks the model whether sleep is allowed (`nightSleepBlock()` on `NightInputs`,
+  `../power-management.md` 3), suspends the UI first, then Motion/Net, then enters light sleep (existing sequence,
+  including its bounded handling of failed sleep entries).
 
 ### 5.5 Theme switch and shared resource lifecycle
 

@@ -14,6 +14,7 @@ and fixes stay authoritative for the areas it covers) or the theme design source
 | [gui-lvgl/01-audit.md](gui-lvgl/01-audit.md) | Audit of the current presentation subsystem, technical debt, boundary violations |
 | [gui-lvgl/02-target-architecture.md](gui-lvgl/02-target-architecture.md) | Target layers, dependency rules, directory layout, contracts, concurrency, ownership, lifecycle, themes and effects |
 | [gui-lvgl/03-migration-roadmap.md](gui-lvgl/03-migration-roadmap.md) | Staged migration, continue and closure gates, test and hardware validation plan |
+| [power-management.md](power-management.md) | Current power management: screen power, night light sleep, low-battery cut-off, charge inference, power log, time zone, their HTTP/NVS contracts |
 | [gui-lvgl/04-claude-code-execution-prompt.md](gui-lvgl/04-claude-code-execution-prompt.md) | Self-contained prompt for a Claude Code session that starts the implementation |
 
 ## Rules for these documents

@@ -462,7 +462,7 @@ static int64_t br_last = 0;
 
 static void breatheBeep()
 {
-  if (!br_beep || Radio_On()) return;
+  if (!br_beep || Radio_Active()) return;
   static const int HZ[4] = { 523, 440, 392, 440 };
   Radio_Beep(HZ[br_phase], 45);
 }
@@ -499,7 +499,7 @@ static bool breatheGesture(Gesture g, int, int)
   }
   if (g == Gesture::LongPress) {
     br_beep = !br_beep;
-    if (br_beep && !Radio_On()) Radio_Beep(660, 40);
+    if (br_beep && !Radio_Active()) Radio_Beep(660, 40);
     return true;
   }
   return false;

@@ -21,7 +21,12 @@ void Radio_PlayUrl(const char *url);  // try a stream URL (settings page "test")
 void Radio_Stop();
 void Radio_Toggle();
 RadioState Radio_State();
-bool Radio_On();               // playing or trying to
+// What the user asked for: on from Play until Stop, also while it reconnects and after it gave up (Failed), so a
+// toggle stops it and the face shows the failure.
+bool Radio_On();
+// What the speaker really does: playing, or connecting / reconnecting. False once a stream failed for good, so a
+// dead stream neither keeps the board awake at night nor stops the alarm from starting the radio again.
+bool Radio_Active();
 int Radio_Station();           // the station playing or last played
 std::string Radio_Title();          // "ARTIST - SONG" from the stream, empty if none yet
 
