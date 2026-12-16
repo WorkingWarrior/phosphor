@@ -191,6 +191,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
+| `GET /diag` | runtime counters as JSON: frames, loop wake-ups, radio underruns, heap, task stacks and CPU |
 | `POST /page` `name=clock\|radio\|weather\|timer\|study\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |

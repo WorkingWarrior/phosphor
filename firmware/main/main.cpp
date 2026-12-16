@@ -4,6 +4,7 @@
 // The bar handles its own touch and back buttons (Touch349Board): swipe left/right = page, swipe up/down = volume,
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
+#include "../src/core/Diag.h"
 #include "../src/core/state.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -133,6 +134,7 @@ static void setup()
 static void loop()
 {
   http::lock();  // HTTP requests run in the server's task, only while the loop sleeps
+  diag::loopWake();
   Watchdog_Feed();
   board().sleepIfDue();
   Net_Loop();
@@ -157,7 +159,9 @@ static void loop()
     last_second = now.second;
     last_frame_ms = (esp_timer_get_time() / 1000);
     state.dirty = false;
+    int64_t t0 = esp_timer_get_time();
     board().render(now);
+    diag::frameRendered((int)state.mode, (uint32_t)(esp_timer_get_time() - t0));
   }
   // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) or an HTTP request
   // wakes the loop.

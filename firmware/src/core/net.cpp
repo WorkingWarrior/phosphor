@@ -41,6 +41,7 @@
 #include "Board.h"
 #include "HttpServer.h"
 #include "Assets.h"
+#include "Diag.h"
 #include "Improv.h"
 #include "Portal.h"
 #include "Wifi.h"
@@ -210,6 +211,12 @@ static void setupRoutes()
   // Not in /status: 40 records are about 2 KB, more than its buffer.
   http::on("/power", HTTP_GET, [](http::Req &r) {
     std::string json = PowerLog_Json(POWERLOG_SLOTS) + "\n";
+    r.send(200, "application/json", json.c_str(), json.length());
+  });
+
+  // Runtime counters (frames, loop wake-ups, radio underruns, heap, task stacks and CPU): see core/Diag.h.
+  http::on("/diag", HTTP_GET, [](http::Req &r) {
+    std::string json = diag::json(MODE_NAMES, sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]));
     r.send(200, "application/json", json.c_str(), json.length());
   });
 

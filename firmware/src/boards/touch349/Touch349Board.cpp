@@ -30,6 +30,7 @@
 #include <esp_lcd_io_spi.h>
 #include <esp_lcd_panel_io.h>
 #include "ExternLib/axs15231b/esp_lcd_axs15231b.h"
+#include "../../core/Diag.h"
 #include "../../core/net.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
@@ -517,6 +518,7 @@ void Touch349Board::push(const uint16_t *landscape)
   }
   while (xSemaphoreTake(flush_done_, 0) == pdTRUE) {
   }  // drop stale "done" counts from a frame that was cut short
+  int64_t t0 = esp_timer_get_time();
   int pending = 0;
   for (int x0 = 0, n = 0; x0 < WIDTH; x0 += CHUNK_ROWS, n++) {
     uint16_t *buf = dma_[n & 1];
@@ -543,6 +545,7 @@ void Touch349Board::push(const uint16_t *landscape)
       return;
     }
   }
+  diag::framePushed((uint32_t)(esp_timer_get_time() - t0));
 }
 
 // A chunk is 11 KB over a 40 MHz quad bus: milliseconds. Waiting forever for a lost "done" would freeze the whole
@@ -554,6 +557,7 @@ bool Touch349Board::waitFlush()
     return true;
   }
   flush_fails_++;
+  diag::flushTimeout();
   ESP_LOGW("display", "flush timeout (%d)", flush_fails_);
   if (flush_fails_ >= FLUSH_MAX_FAILS) {
     ESP_LOGE("display", "stuck, restarting");
