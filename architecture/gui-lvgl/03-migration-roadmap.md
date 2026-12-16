@@ -240,11 +240,11 @@ safe exclusive access the hardware step is deferred and reported; it is never ru
 | Flash growth | app slot is 4.5 MB with 39 % used [AUDIT]; tracked per PR |
 | Bridge lingers | stage 5 is a hard gate; each batch deletes its legacy code |
 
-## 6. Open decisions for the owner
+## 6. Owner decisions taken during planning
 
-- **D-1 · System pages' look.** Info, message, Wi-Fi setup, notices and the brightness overlay are drawn today with
+- **D-1 · System pages' look. Decided 2026-12-16: option A (themed fonts).** Info, message, Wi-Fi setup, notices and the brightness overlay are drawn today with
   U8g2 Helvetica in one fixed look, outside the themes. Option A (recommended): they become ordinary themed screens with
   the theme fonts (VFD dot matrix, C64/Amiga 8x8), consistent with the rest and without new font assets; the message
   page keeps auto-fit by choosing pitch/scale. Option B: keep a neutral look with a new proportional LVGL font
   generated from an OFL font with Latin Extended-A (Turkish, Polish), 3-4 sizes; closer to today, adds an estimated
-  100-150 KB of flash and a font licence to track. Until decided, stage 3e is planned with option A.
+  100-150 KB of flash and a font licence to track. Stage 3e implements option A.

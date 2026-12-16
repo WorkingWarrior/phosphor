@@ -406,7 +406,7 @@ functionality, or require a screen change.
 - Input: one pointer device in `LV_INDEV_MODE_EVENT`; long-press time 700 ms; LVGL scrolling disabled on ring pages
   (horizontal swipes belong to page navigation).
 - Widgets: only those used (label, image, obj, canvas if used, qrcode); built-in fonts off except one fallback if a
-  system screen needs it (see open decision D-1 in `03-migration-roadmap.md`).
+  system screen needs it (decision D-1 in `03-migration-roadmap.md`: system pages use the theme fonts, so none is expected).
 - Development builds: `LV_USE_ASSERT_*`, `LV_USE_LOG` to `esp_log`, `LV_USE_SYSMON`/perf monitor behind a Kconfig
   switch; release builds without them.
 
