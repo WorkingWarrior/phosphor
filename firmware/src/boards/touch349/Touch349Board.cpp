@@ -43,7 +43,6 @@
 #define RTC_ADDR 0x51
 #define TCA9554_ADDR 0x20
 
-#define BRIGHTNESS_MIN_PCT 45  // below this the backlight looks switched off (15% and 25% measured dark on a v2 board)
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
@@ -227,29 +226,42 @@ void Touch349Board::initBacklight()
   channel.timer_sel = LEDC_TIMER_3;
   Prefs prefs;
   prefs.begin("rlcd", true);
-  brightness_pct_ = std::clamp<int>(prefs.getUChar("bright", brightness_pct_), BRIGHTNESS_MIN_PCT, 100);
+  light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
   prefs.end();
   channel.duty = 256;  // dark (active low) until the first picture comes in with the power-on transition
   channel.hpoint = 0;
   ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_channel_config(&channel));
+  // Fades run in the LEDC hardware: the loop does not wait for them (stage 2; they were 10 ms vTaskDelay steps).
+  fade_ok_ = ledc_fade_func_install(0) == ESP_OK;
 }
+
+// The backlight driver is active low (as in Waveshare's demo): full duty (256 of 8 bits) is dark, 0 is full light.
+static uint32_t dutyOf(int pct) { return (100 - std::clamp(pct, 0, 100)) * 256 / 100; }
 
 void Touch349Board::setDuty(int pct)
 {
-  // The backlight driver is active low (as in Waveshare's demo): full duty (256 of 8 bits) is dark, 0 is full light.
-  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, (100 - std::clamp(pct, 0, 100)) * 256 / 100);
+  if (fade_ok_) {
+    ledc_fade_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);  // a fade still running would overwrite the duty
+    ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, dutyOf(pct), 0);
+    return;
+  }
+  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, dutyOf(pct));
   ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
-// Blocking glide with an ease-out, in 10 ms steps.
-void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms)
+// Linear glide in the LEDC hardware from the duty it has now (from_pct only matters without the fade driver). wait:
+// return when it is done (the display-off path, which switches the supply off after it); otherwise at once. A new
+// fade or setDuty replaces one still running.
+void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms, bool wait)
 {
-  const int steps = std::max(1, ms / 10);
-  for (int i = 1; i <= steps; i++) {
-    float t = 1 - powf(1 - (float)i / steps, 3);
-    setDuty(from_pct + (int)lroundf((to_pct - from_pct) * t));
-    vTaskDelay(pdMS_TO_TICKS(10));
+  if (!fade_ok_) {
+    setDuty(to_pct);
+    return;
   }
+  (void)from_pct;
+  ledc_fade_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+  ledc_set_fade_time_and_start(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, dutyOf(to_pct), std::max(ms, 1),
+                               wait ? LEDC_FADE_WAIT_DONE : LEDC_FADE_NO_WAIT);
 }
 
 // Shows the level overlay at once (unless the caller shows the level itself), then the light glides to the new level.
@@ -257,8 +269,7 @@ void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms)
 void Touch349Board::setBrightness(int pct, bool show_level)
 {
   int from = lightPct();
-  dim_pct_ = -1;  // a hand on the brightness wins over night mode / low-battery dimming
-  brightness_pct_ = std::clamp(pct, BRIGHTNESS_MIN_PCT, 100);
+  light_.setBrightness(pct);  // a hand on the brightness wins over night mode / low-battery dimming
   if (display_on_) {
     if (show_level) {
       level_until_ms_ = (esp_timer_get_time() / 1000) + LEVEL_SHOW_MS;
@@ -268,7 +279,7 @@ void Touch349Board::setBrightness(int pct, bool show_level)
   }
   Prefs prefs;
   prefs.begin("rlcd", false);
-  prefs.putUChar("bright", brightness_pct_);
+  prefs.putUChar("bright", light_.brightness());
   prefs.end();
 }
 
@@ -276,7 +287,7 @@ void Touch349Board::setBrightness(int pct, bool show_level)
 void Touch349Board::setDim(int pct)
 {
   int from = lightPct();
-  dim_pct_ = pct < 0 ? -1 : std::clamp(pct, BRIGHTNESS_MIN_PCT, 100);
+  light_.setDim(pct);
   if (display_on_) fadeBacklight(from, lightPct(), 400);
 }
 
@@ -284,16 +295,9 @@ void Touch349Board::setDim(int pct)
 // straight to full light.
 void Touch349Board::stepBrightness()
 {
-  int i = 0;
-  for (int k = 1; k < LEVEL_COUNT; k++) {
-    if (std::abs(LEVELS[k] - brightness_pct_) < std::abs(LEVELS[i] - brightness_pct_)) {
-      i = k;
-    }
-  }
-  if (i + level_dir_ < 0 || i + level_dir_ >= LEVEL_COUNT) {
-    level_dir_ = -level_dir_;
-  }
-  setBrightness(LEVELS[i + level_dir_]);
+  app::DisplayPolicy next = light_;
+  setBrightness(next.step());
+  light_ = next;  // keeps the direction the step chose (setBrightness set the same level)
 }
 
 static void fill565(uint16_t *buf, uint16_t color, int count)

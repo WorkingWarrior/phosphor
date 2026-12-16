@@ -295,8 +295,8 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
   const int left = (W - (meter_w + value_gap + value_w)) / 2;
   const int top = 84;
   int lit = 0;
-  for (int v : LEVELS) {
-    lit += brightness_pct_ >= v;
+  for (int k = 0; k < LEVEL_COUNT; k++) {
+    lit += light_.brightness() >= LEVELS[k];
   }
   lit = std::max(lit, 1);
 
@@ -318,7 +318,7 @@ void Touch349Board::drawLevelOverlay(const uint16_t *under)
   page_.paint(scratch_, DIM);
 
   char value[8];
-  snprintf(value, sizeof(value), "%%%d", brightness_pct_);
+  snprintf(value, sizeof(value), "%%%d", light_.brightness());
   u8g2_ClearBuffer(u8g2);
   u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
   u8g2_DrawUTF8(u8g2, left + meter_w + value_gap, top + seg_h - 1, value);  // baseline on the segments' bottom edge
