@@ -4,6 +4,7 @@
 
 #include "clock_screen.h"
 #include "gallery.h"
+#include "radio_screen.h"
 #include "timer_screen.h"
 #include "weather_screen.h"
 #include "../components/banner.h"
@@ -19,6 +20,7 @@ Kind kind_ = Kind::None;
 ClockScreen *clock_ = nullptr;
 TimerScreen *timer_ = nullptr;
 WeatherScreen *weather_ = nullptr;
+RadioScreen *radio_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -35,6 +37,10 @@ void leave()
   if (weather_) {
     weatherDelete(weather_);
     weather_ = nullptr;
+  }
+  if (radio_) {
+    radioDelete(radio_);
+    radio_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -89,6 +95,19 @@ bool weather(const model::WeatherView &v, const WeatherArt &art)
     kind_ = Kind::Weather;
   }
   weatherUpdate(weather_, v, art);
+  return true;
+}
+
+bool radio(const model::RadioView &v, const RadioArt &art)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Radio || !radioFits(radio_, v)) {
+    leave();
+    radio_ = radioCreate(layer, v);
+    kind_ = Kind::Radio;
+  }
+  radioUpdate(radio_, v, art);
   return true;
 }
 

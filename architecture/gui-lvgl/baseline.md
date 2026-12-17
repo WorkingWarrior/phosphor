@@ -310,11 +310,58 @@ of it each frame. That is 30.5 % against stage 0's 22.1 % (stage 1: 37.7 %). A f
 slower) is the next step for this page and is listed under the risks. The machine skies with moving weather (rain,
 snow, fog, storm) redraw the picture every frame and were not measured here (the live sky was still).
 
+### 3a: radio page native [HW] V2
+
+`ui/screens/radio_screen`: header (channel, genre, STEREO, time), station name (VFD dot cells with ghosts; machines in
+the theme face), scrolling title line (LVGL circular scroll), inline volume, dial with needle, seven genre presets,
+the Amiga tracker rows and bevels, the C64 border pulse. Data as `model::RadioView` (`Gadget_RadioView`, which also
+steps the spectrum, peaks and VU ballistics once a frame). New `ui/fx/visualizer` (198x94, five looks, invalidated
+only when the drawn values change). The companion cells (dancers, cassette) still come from the legacy animation
+(`RadioFace_Companion`) and are shown by `fx/dot_matrix`; the Amiga backdrop is the legacy picture or, without one
+in the asset pack, the moving `RetroWorld` scene, drawn into the canvas. Both are 3b items. Degraded mode shows the
+system clock on this page. Deleted: `drawRadio`, `RadioFaces_Draw`, `RadioFaces_Border`, `struct RadioFaceData`,
+the legacy equalizer drawing (`RadioFace_DrawEq` and its six looks) and `RadioFace_DrawSlot`.
+
+Runtime change found here: a scrolling label (an LVGL animation, 33 ms timer) refreshed and pushed the screen on its
+own between page frames, so a playing radio made two full transfers per frame (28.5 pushes/s at 14.3 fps). `ui::run`
+now takes the page's frame period; on pages that redraw on a period, what LVGL's timers change waits for the next
+frame's `commit()`, and the loop no longer wakes for those timers. Result: one transfer per frame, 20 fps.
+
+Checked on the board: four themes stopped and playing, the five equalizer looks and three companion states
+(`/cmd radioface eq<n>`, `comp`), play and stop by tap, a preset tap (station change), the inline volume (VFD,
+Amiga), the Amiga chosen preset. Leak check, 15 cycles of (4 themes, clock, radio, companion, look): LVGL heap used
+38 800 → 38 740 B (585 blocks both), PSRAM free 7 086 600 → 7 086 660, internal free 31 848 → 31 852. Stable.
+
+Playing, under the stage 0 conditions (volume 3, station 22, HTTP MP3), equalizer bars, 10 s windows, against stage 0
+(radio 19.9 fps, render max 27.8 ms, push 18.2 ms, main task CPU 22.4 % in atari; stage 1 40.9 %):
+
+| theme | fps | pushes/s | render avg/max ms | compose avg/max ms | push avg/max ms | main task CPU % | radio task CPU % | underruns |
+|---|---|---|---|---|---|---|---|---|
+| atari | 20.0 | 20.0 | 1.0/2.0 | 12.4/17.1 | 15.2/17.4 | 27.8-28.0 (3 runs) | 13.7-13.9 | 0 |
+| vfd | 20.0 | 20.0 | 1.0/1.9 | 12.6/17.1 | 15.2/18.2 | 27.9-28.1 (2 runs) | 13.9 | 0 |
+| c64 | 20.0 | 20.0 | 1.1/2.1 | 18.6/28.6 | 15.1/17.7 | 33.7-34.0 (2 runs) | 14.5-14.6 | 0 |
+| amiga | 18.6 | 18.6 | 1.2/2.4 | 33.1/46.5 | 15.2/17.7 | 44.8-45.1 (2 runs) | 15.7-15.8 | 0 |
+
+By look (atari, one run each): peaks 24.8 %, mirror 25.7 %, bars 28.0 %, scope 28.6 %, VU 29.3 %. Stopped: atari
+pushes nothing (1.2 % CPU); Amiga 23.6 % (the moving backdrop). The C64 pulse first made a draw task of every stripe
+in every redrawn strip (38.6 %); its fills are now culled to the area being redrawn (34 %). The Amiga figure is the
+legacy `RetroWorld` backdrop changing every frame, so the whole screen is composed every frame; it goes with the
+scenes in 3b and was not optimized (per the brief). Station 5 (SomaFM) gave the same atari figures within 0.5 %. One earlier atari run on station 22 gave 23.2 % (compose
+8.0 ms); unexplained, possibly a title short enough not to scroll then (hypothesis, not checked). The radio task took
+13.6 % at stage 0 and 13.7-15.8 % here; no underruns or dry reads in any window.
+
 ### Regressions and risks after 3a
 
 - VFD weather: main task CPU 30.5 % against stage 0's 22.1 % (the legacy sky animation and a full-matrix repaint
   every 60 ms). Not yet fixed.
 - Machine weather with moving rain, snow, fog or storm: the legacy picture redrawn every frame, not measured.
+- Radio, atari and VFD: main task CPU about 28 % against stage 0's 22.4 % at the same 20 fps (scrolling title, companion
+  and equalizer composed by LVGL each frame). C64 34 %. Not yet reduced; candidates are the visualizer's per-cell draw
+  tasks and the companion's per-frame repaint.
+- Radio, Amiga: 18.6 fps against 19.9 at stage 0 and 45 % CPU: the legacy moving backdrop forces a full-screen compose
+  every frame. Transitional until the scenes are native (3b).
+- `ui::run` frame coalescing: on a page with a frame period, an LVGL animation is drawn at the page's rate, not at
+  LVGL's 33 ms. Pages without a period are unchanged.
 
 | Item | State |
 |---|---|

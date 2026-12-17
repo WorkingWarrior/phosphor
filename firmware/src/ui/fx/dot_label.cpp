@@ -89,6 +89,13 @@ void dotLabelInk(lv_obj_t *dl, lv_color_t ink, bool glow, lv_color_t glow_c)
   }
 }
 
+void dotLabelShadow(lv_obj_t *dl, bool on)
+{
+  if (!(flags(dl) & HAS_SHADOW)) return;
+  lv_obj_t *sh = lv_obj_get_child(dl, 0);
+  if (lv_obj_is_hidden(sh) == on) lv_obj_set_hidden(sh, !on);
+}
+
 void dotLabelScroll(lv_obj_t *dl, int width)
 {
   for (uint32_t i = 0; i < lv_obj_get_child_count(dl); i++) {

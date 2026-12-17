@@ -262,7 +262,8 @@ static void drawMessagePage()
 
 void Touch349Board::render(const DateTime &now)
 {
-  if (state.mode == Mode::Clock || state.mode == Mode::Timer || (state.mode == Mode::Weather && Gadget_WeatherNative())) {
+  if (state.mode == Mode::Clock || state.mode == Mode::Timer || state.mode == Mode::Radio ||
+      (state.mode == Mode::Weather && Gadget_WeatherNative())) {
     if (!ui::isOwner()) {  // an HTTP handler: LVGL is the main loop's, which redraws on its next pass
       state.dirty = true;
       return;
@@ -284,7 +285,8 @@ void Touch349Board::render(const DateTime &now)
   switch (state.mode) {
     case Mode::Clock:
     case Mode::Timer:
-    case Mode::Weather: drawClockPage(now); break;  // Degraded: the native pages fall back to the system clock
+    case Mode::Weather:
+    case Mode::Radio: drawClockPage(now); break;  // Degraded: the native pages fall back to the system clock
     case Mode::Info: drawInfoPage(now); break;
     case Mode::Message: drawMessagePage(); break;
     default: break;
@@ -293,7 +295,7 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// The native pages (ui/screens): clock, timer and weather so far (batch 3a). False in Degraded.
+// The native pages (ui/screens): clock, timer, weather and radio (batch 3a). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme((ui::theme::Id)theme::current());
@@ -316,6 +318,12 @@ bool Touch349Board::renderNative(const DateTime &now)
     ui::screens::WeatherArt art;
     Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
     ui::screens::weather(v, art);
+  } else if (state.mode == Mode::Radio) {
+    model::RadioView v;
+    Gadget_RadioView(now, v);
+    ui::screens::RadioArt art;
+    Gadget_RadioArt(ui::screens::current() != ui::screens::Kind::Radio, art);
+    ui::screens::radio(v, art);
   } else {
     model::ClockView v;
     Gadget_ClockView(now, v);

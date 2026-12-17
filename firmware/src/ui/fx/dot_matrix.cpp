@@ -11,6 +11,8 @@ struct State {
   uint16_t *cells;
   uint16_t *px;  // the canvas buffer, cols * pitch x rows * pitch
   int w, h;
+  const uint16_t *back;  // the backdrop at the matrix's corner (nullptr: the surface color), back_stride px a row
+  int back_stride;
 };
 
 // The buffer from the cells inside cells c0..c1, r0..r1 (and the glow of their neighbors reaching in). Each pixel row is
@@ -26,7 +28,8 @@ void paint(State *s, int c0, int r0, int c1, int r1)
   if (x1 > (int)(sizeof(line) / sizeof(line[0]))) x1 = sizeof(line) / sizeof(line[0]);
   int ca = c0 > 0 ? c0 - 1 : 0, cb = c1 + 1 < k.cols ? c1 + 1 : k.cols - 1;
   for (int y = r0 * p; y < (r1 + 1) * p && y < s->h; y++) {
-    for (int x = x0; x < x1; x++) line[x] = k.surface;
+    if (s->back) memcpy(line + x0, s->back + y * s->back_stride + x0, (size_t)(x1 - x0) * sizeof(uint16_t));
+    else for (int x = x0; x < x1; x++) line[x] = k.surface;
     // Glows: the cells whose glow square (a pixel round the dot) covers this row.
     for (int r = (y - d) / p; r <= (y + 1) / p; r++) {
       if (r < 0 || r >= k.rows || y < r * p - 1 || y > r * p + d) continue;
@@ -44,6 +47,7 @@ void paint(State *s, int c0, int r0, int c1, int r1)
     if (y - r * p < d) {
       const uint16_t *row = s->cells + r * k.cols;
       for (int c = c0; c <= c1; c++) {
+        if (!row[c] && s->back) continue;  // over a backdrop an unlit dot is not drawn
         uint16_t v = row[c] ? row[c] : k.unlit;
         int xb = c * p + d > x1 ? x1 : c * p + d;
         for (int x = c * p; x < xb; x++) line[x] = v;
@@ -95,6 +99,16 @@ void dotMatrixLook(lv_obj_t *obj, uint16_t unlit, const uint16_t glow_key[2], co
   k.unlit = unlit;
   memcpy(k.glow_key, glow_key, sizeof(k.glow_key));
   memcpy(k.glow, glow, sizeof(k.glow));
+  paintAll(s);
+  lv_obj_invalidate(obj);
+}
+
+void dotMatrixBackdrop(lv_obj_t *obj, const uint16_t *px, int stride, bool changed)
+{
+  auto *s = (State *)lv_obj_get_user_data(obj);
+  if (s->back == px && s->back_stride == stride && !changed) return;
+  s->back = px;
+  s->back_stride = stride;
   paintAll(s);
   lv_obj_invalidate(obj);
 }

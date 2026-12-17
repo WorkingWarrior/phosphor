@@ -57,4 +57,24 @@ struct WeatherView {
   } days[3];
 };
 
+// The radio page (batch 3a): the station, what plays, the tuning dial, the genre presets and the visualizer.
+struct RadioView {
+  static constexpr int BANDS = 14, TRACE = 128, GROUPS = 7;
+  enum class Eq : uint8_t { Bars, Peaks, Mirror, Vu, Scope };  // the visualizer look (NVS radio/eq)
+  std::string channel, genre, station, time;  // "CH 03", "ROCK", the station's name, "HH:MM"
+  std::string line;         // under the name: the stream title, "LIVE", "STOPPED · TAP TO PLAY", ...
+  std::string line_narrow;  // the same in fewer cells (the machine fonts' 16 px cells)
+  std::string volume_label; // "VOL"
+  int volume = -1;          // 0..100 while it changes (shown instead of the line), else -1
+  bool playing = false, failed = false;
+  bool companion = true;    // the companion (dancers, cassette) sits left of the visualizer
+  int station_index = 0, station_count = 1;
+  int group = 0, groups = 0;
+  std::string genres[GROUPS];  // the presets' keys, upper case
+  Eq eq = Eq::Bars;
+  uint8_t level[BANDS] = {}, peak[BANDS] = {};  // 0..10 (bars and peaks fall slowly)
+  float needle[2] = {};     // VU needles 0..1 (with their ballistics)
+  int8_t trace[TRACE] = {}; // the scope's wave, -100..100
+};
+
 }  // namespace model

@@ -44,3 +44,14 @@ why, and which captures show it. The owner reviews this list against `reference/
 | VFD, condition | Big letters with the readings beside them whenever they fit before the days (the machines' rule), instead of "six letters or fewer" | One rule |
 | Machines, texts | The dark rim is the dot label's glow layer in black (about a pixel) instead of eight 2 px offset copies | Native dot label layers |
 | 2600, temperature | The theme's digit style (as on the clock and timer) instead of the grey ramp | The page uses the theme's digit style |
+
+## Stage 3a: radio
+
+| Where | Change | Why |
+|---|---|---|
+| C64, border pulse | The loading stripes are drawn by a draw callback on one screen-sized object, only the four border strips invalidated, instead of a container style animation as `02-target-architecture.md` 6.1 suggests | A style animation cannot give 4 px stripes in up to eight colors that step with the music; the callback stays inside LVGL's draw pipeline and invalidation |
+| Equalizer, all looks | One `fx/visualizer` widget (bars, peaks, mirror, VU, scope) drawn with LVGL fills, lines and arcs; looks are close to the legacy ones, not pixel-identical (VU scale and needle start at the box's bottom edge, scope graticule as dashed lines) | One widget for all themes, look index from NVS as before |
+| Companion (dancers, cassette) | Shown through `fx/dot_matrix` (the cells from the legacy animation; LVGL canvas) | Native dot matrix; the animation itself is a 3b item |
+| Amiga, chosen preset | Black label without its drop shadow on the orange button | The shadow made the label unreadable on orange |
+| Volume while it changes | Shown inline under the station name on every theme (the page hides the global volume overlay) | As the legacy page did on the VFD; now one rule |
+

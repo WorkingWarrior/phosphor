@@ -24,6 +24,21 @@ inline lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c,
   return o;
 }
 
+// The Workbench's raised panel: it darkens what is behind it to half, lit edges top and left, shaded bottom and right
+// (02: native styles, not a pixel pass).
+inline lv_obj_t *bevel(lv_obj_t *parent, int x, int y, int w, int h, const theme::ThemeDef &t)
+{
+  lv_obj_t *p = box(parent, x, y, w, h, lv_color_black(), LV_OPA_50);
+  lv_obj_set_style_border_color(p, C(t.panel_hi), 0);
+  lv_obj_set_style_border_width(p, 2, 0);
+  lv_obj_set_style_border_side(p, (lv_border_side_t)(LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT), 0);
+  lv_obj_t *q = box(p, -2, -2, w, h, lv_color_black(), LV_OPA_TRANSP);
+  lv_obj_set_style_border_color(q, C(t.panel_lo), 0);
+  lv_obj_set_style_border_width(q, 2, 0);
+  lv_obj_set_style_border_side(q, (lv_border_side_t)(LV_BORDER_SIDE_BOTTOM | LV_BORDER_SIDE_RIGHT), 0);
+  return p;
+}
+
 // Text whose cells start at y, like the legacy kit's text(x, y): a dot font line starts two pitches above its cells.
 inline lv_obj_t *text(lv_obj_t *parent, const fx::DotLook &look, int x, int y, const char *s = "")
 {

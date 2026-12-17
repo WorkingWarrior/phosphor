@@ -1,5 +1,6 @@
 #pragma once
 #include "../../../model/views.h"
+#include "../../../ui/screens/radio_screen.h"
 #include "../../../ui/screens/weather_screen.h"
 
 // The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
@@ -34,6 +35,10 @@ void Gadget_WeatherView(model::WeatherView &v);
 // The sky under the native page: the VFD's matrix cells, or the machines' picture (redrawn when fresh, on a change, or
 // while it moves).
 void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art);
+// The radio page: its view (this also steps the equalizer's levels, peaks and needles: one call a frame), and what the
+// legacy code still makes for it, the Amiga's backdrop (drawn into the canvas when fresh) and the companion's cells.
+void Gadget_RadioView(const DateTime &now, model::RadioView &v);
+void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art);
 // What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
 void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.

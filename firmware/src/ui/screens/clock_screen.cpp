@@ -74,15 +74,8 @@ static void buildColumn(ClockScreen *c, const theme::ThemeDef &t)
   lv_obj_t *r = c->root;
   const bool vfd = !c->machine;
   lv_color_t bright = C(t.pal.ink), dim = C(t.pal.ink_dim), hot = C(t.pal.accent);
-  if (c->amiga) {  // a raised panel that darkens the picture to half (02: native styles, not a pixel pass)
-    lv_obj_t *p = box(r, 402, 14, 230, 152, lv_color_black(), LV_OPA_50);
-    lv_obj_set_style_border_color(p, C(t.panel_hi), 0);
-    lv_obj_set_style_border_width(p, 2, 0);
-    lv_obj_set_style_border_side(p, (lv_border_side_t)(LV_BORDER_SIDE_TOP | LV_BORDER_SIDE_LEFT), 0);
-    lv_obj_t *q = box(p, -2, -2, 230, 152, lv_color_black(), LV_OPA_TRANSP);
-    lv_obj_set_style_border_color(q, C(t.panel_lo), 0);
-    lv_obj_set_style_border_width(q, 2, 0);
-    lv_obj_set_style_border_side(q, (lv_border_side_t)(LV_BORDER_SIDE_BOTTOM | LV_BORDER_SIDE_RIGHT), 0);
+  if (c->amiga) {
+    bevel(r, 402, 14, 230, 152, t);
   } else if (c->atari) {  // dark glass over the scene: 3/8 of it shows through
     box(r, 400, 0, 240, H, lv_color_black(), 160);
   }

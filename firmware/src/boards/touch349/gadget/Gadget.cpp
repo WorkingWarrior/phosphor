@@ -270,7 +270,10 @@ const uint16_t *Gadget_ClockArt()
 
 void Gadget_Overlays(int &volume, std::string &banner_line)
 {
-  volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS ? Radio_Volume() : -1;
+  // the radio page shows the volume under the station's name
+  volume = state.mode != Mode::Radio && volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS
+               ? Radio_Volume()
+               : -1;
   banner_line = bannerOn() && !clock_alarm.ringing() ? T(banner.text()) : "";
 }
 
@@ -285,103 +288,68 @@ static void drawVolumeBar(int x, int y)
   }
 }
 
-static bool radio_world = false;
-
-static void drawRadio(const DateTime &now)
+void Gadget_RadioView(const DateTime &now, model::RadioView &v)
 {
-  radio_world = false;
+  static_assert(model::RadioView::BANDS == RADIO_BANDS && model::RadioView::TRACE == RADIO_TRACE, "radio view sizes");
+  static_assert(model::RadioView::GROUPS >= settings::MAX_GROUPS, "radio view presets");
   int st = std::clamp(Radio_Station(), 0, settings::stationCount() - 1);
   const RadioStation &s = settings::station(st);
   RadioState rs = Radio_State();
-  std::string gname = settings::group(s.group).name;
-  str::upper(gname);
+  v.channel = "CH " + two(st + 1);
+  v.genre = settings::group(s.group).name;
+  str::upper(v.genre);
+  v.station = s.name;
+  v.time = hhmm(now);
+  v.playing = rs == RadioState::Playing;
+  v.failed = rs == RadioState::Failed;
+  v.station_index = st;
+  v.station_count = settings::stationCount();
+  v.group = s.group;
+  v.groups = std::min(settings::groupCount(), model::RadioView::GROUPS);
+  for (int i = 0; i < v.groups; i++) {
+    v.genres[i] = settings::group(i).key;
+    str::upper(v.genres[i]);
+  }
+  v.volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS ? Radio_Volume() : -1;
+  v.volume_label = T("VOL");
+  // under the name: what is playing; the machines' 16 px cells take the shorter wording (20 fit beside the companion)
+  std::string dots = str::sub(std::string("..."), 0, (int)((esp_timer_get_time() / 1000) / 400 % 4));
+  switch (rs) {
+    case RadioState::Off:
+      v.line = T("STOPPED · TAP TO PLAY");
+      v.line_narrow = T("STOPPED: TAP TO PLAY");
+      break;
+    case RadioState::Connecting: v.line = v.line_narrow = std::string(T("CONNECTING")) + dots; break;
+    case RadioState::Failed:
+      v.line = T("NO SIGNAL · TAP TO RETRY");
+      v.line_narrow = T("NO SIGNAL: TAP AGAIN");
+      break;
+    case RadioState::Playing:
+      v.line = Radio_Title();
+      if (!v.line.length()) v.line = T("LIVE");
+      v.line_narrow = v.line;
+      break;
+  }
+  v.companion = RadioFace_Slot();
+  v.eq = (model::RadioView::Eq)RadioFace_Spectrum(v.level, v.peak, v.needle, v.trace);
+}
 
-  if (theme::current() != theme::VFD) {
-    if (theme::current() == theme::AMIGA) {
-      if (!RetroPicture_Draw("radio_amiga") && !RetroWorld_Draw()) clear();
-    } else clear(theme::current() == theme::C64 ? px::rgb(53, 40, 121) : 0);
-    RadioFaceData f;
-    f.channel = "CH " + two(st + 1); f.genre = gname; f.station = s.name; f.time = hhmm(now);
-    f.playing = rs == RadioState::Playing; f.failed = rs == RadioState::Failed;
-    f.station_index = st; f.station_count = settings::stationCount();
-    f.show_volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS;
-    f.volume = Radio_Volume(); f.volume_label = T("VOL");
-    f.group = s.group; f.groups = settings::groupCount();
-    for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; str::upper(f.genres[i]); }
-    switch (rs) {
-      case RadioState::Off: f.line = T("STOPPED: TAP TO PLAY"); break;  // 20 machine cells fit beside the companion
-      case RadioState::Connecting: f.line = std::string(T("CONNECTING")) + str::sub(std::string("..."), 0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
-      case RadioState::Failed: f.line = T("NO SIGNAL: TAP AGAIN"); break;
-      case RadioState::Playing: f.line = Radio_Title(); if (!f.line.length()) f.line = T("LIVE"); break;
+void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art)
+{
+  static uint16_t cells[26 * 32];
+  static theme::Id last_theme = theme::VFD;
+  static bool world = false;  // the backdrop is the moving world (no radio picture in the pack)
+  art.picture = nullptr;
+  if (theme::current() == theme::AMIGA) {
+    art.picture_changed = fresh || last_theme != theme::AMIGA || world;
+    if (art.picture_changed) {
+      world = !RetroPicture_Draw("radio_amiga");
+      if (world && !RetroWorld_Draw()) clear();
     }
-    radio_world = true;
-    RadioFaces_Draw(f);
-    return;
+    art.picture = canvas();
   }
-  clear();
-  text(("CH " + two(st + 1)).c_str(), 16, 10, 2, DIM_INK);
-  text(gname.c_str(), 96, 10, 2, LIT_INK);
-  text("STEREO", 440, 10, 2, rs == RadioState::Playing ? HOT_INK : GHOST_INK);
-  text(hhmm(now).c_str(), 568, 10, 2, DIM_INK);
-
-  bool slot = RadioFace_Slot();  // the companion left of the equalizer takes the right end of the name and dial
-  int right = slot ? 336 : 400;
-  char name[17];
-  snprintf(name, sizeof(name), slot ? "%-13.13s" : "%-16s", s.name.c_str());
-  text(name, 16, 36, 4, 3, { LIT, HALO, GHOST });
-
-  // line under the name: volume while it changes, else what is playing
-  if (volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS) {
-    drawVolumeBar(16, 78);
-  } else {
-    std::string line;
-    Ink ink = DIM_INK;
-    switch (rs) {
-      case RadioState::Off: line = T("STOPPED · TAP TO PLAY"); break;
-      case RadioState::Connecting: line = std::string(T("CONNECTING")) + str::sub(std::string("..."), 0, (int)((esp_timer_get_time() / 1000) / 400 % 4)); break;
-      case RadioState::Failed:
-        line = T("NO SIGNAL · TAP TO RETRY");
-        ink = HOT_INK;
-        break;
-      case RadioState::Playing:
-        line = Radio_Title();
-        if (!line.length()) line = T("LIVE");
-        break;
-    }
-    int w = textWidth(line.c_str(), 2), box = right + 12 - 16;
-    clip(16, 70, right + 12, 100);
-    if (w <= box) {
-      text(line.c_str(), 16, 80, 2, ink);
-    } else {
-      int span = w + 60, off = (int)((esp_timer_get_time() / 1000) / 30 % span);
-      text(line.c_str(), 16 - off, 80, 2, ink);
-      text(line.c_str(), 16 - off + span, 80, 2, ink);
-    }
-    noClip();
-  }
-
-  // tuning dial with the needle on this station
-  for (int x = 16; x <= right; x += 8) {
-    bool major = (x - 16) % 64 == 0;
-    rect(x, major ? 106 : 110, major ? 2 : 1, major ? 10 : 6, major ? DIM : GHOST);
-  }
-  int nx = 16 + st * (right - 16) / std::max(settings::stationCount() - 1, 1);
-  rect(nx - 3, 100, 6, 22, HOTH);
-  rect(nx - 1, 102, 2, 18, HOT);
-
-  RadioFace_DrawSlot();
-  RadioFace_DrawEq();
-
-  // genre presets
-  for (int i = 0; i < settings::groupCount(); i++) {
-    int x = 16 + i * 87;
-    bool cur = i == s.group;
-    frame(x, 136, 83, 28, cur ? DIM : GHOST);
-    std::string key = settings::group(i).key;
-    str::upper(key);
-    const char *n = key.c_str();
-    text(n, x + 41 - textWidth(n, 2) / 2, 143, 2, cur ? LIT_INK : GHOST_INK);
-  }
+  last_theme = theme::current();
+  art.companion = RadioFace_Companion(cells, art.unlit, art.glow_key, art.glow) ? cells : nullptr;
 }
 
 // The sky over the desk, one 100x34 dot matrix (4 px pitch) right of the readings: the weather itself fills it, a
@@ -859,7 +827,6 @@ bool Gadget_Draws(Mode m)
 void Gadget_Render(const DateTime &now)
 {
   switch (state.mode) {
-    case Mode::Radio: drawRadio(now); break;
     case Mode::Weather: drawWeather(); break;
     case Mode::Aquarium: {
       WeatherNow w = Weather_Get();
@@ -893,7 +860,6 @@ void Gadget_Render(const DateTime &now)
   bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
   if (state.mode != Mode::Hourglass && !full) theme::decorate();
   if (bannerOn() && !clock_alarm.ringing() && !full) ClockFaces_Banner(T(banner.text()));  // the hourglass stands alone on black, no machine border
-  if (state.mode == Mode::Radio && radio_world) RadioFaces_Border();
 }
 
 static uint32_t frameMsBase(Mode m);
