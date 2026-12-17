@@ -357,7 +357,7 @@ void present(const uint16_t *landscape)
   }
 }
 
-uint32_t run(int64_t now_ms)
+uint32_t run(int64_t now_ms, uint32_t frame_ms)
 {
   ownerOnly("ui::run");
   if (mode_ == Mode::Off) return UINT32_MAX;
@@ -366,8 +366,9 @@ uint32_t run(int64_t now_ms)
   while (inject_q_ && xQueueReceive(inject_q_, &in, 0) == pdTRUE) play(in, now_ms);
 
   uint32_t wait = mode_ == Mode::Ready ? lv_timer_handler() : LV_NO_TIMER_READY;
-  if (wait == LV_NO_TIMER_READY) wait = UINT32_MAX;
-  if (dirty_ && mode_ == Mode::Ready) refresh();  // an animation (or anything else) changed what is on screen
+  if (wait == LV_NO_TIMER_READY || frame_ms) wait = UINT32_MAX;  // the frame's own wake runs the timers
+  // an animation (or anything else) changed what is on screen; with frames, the next one's commit() draws it
+  if (dirty_ && mode_ == Mode::Ready && !frame_ms) refresh();
   pump(now_ms);
   if (panel_behind_ && !hal::display::faulted() && panel_active_.load(std::memory_order_acquire)) {
     // a frame still owed to the panel: come back for it (next pass, or when the back-off ends)

@@ -155,7 +155,7 @@ static void loop()
   }
 
   // LVGL (ui/runtime): /cmd touches queued for the loop, a frame that did not reach the panel.
-  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000);
+  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000, board().frameIntervalMs());
   if (ui::faulted()) {
     // The display's DMA could not be recovered (hal/display.h): no buffer is safe to touch again.
     ESP_LOGE("main", "display faulted, restarting");

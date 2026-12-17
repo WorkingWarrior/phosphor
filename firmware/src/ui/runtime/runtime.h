@@ -50,8 +50,10 @@ void present(const uint16_t *landscape);
 // Once every loop pass: touches injected by /cmd, a frame owed to the panel. Every frame goes to the panel under one
 // policy whatever asked for it (a refresh or this retry): after a failure at most one attempt per pass, a 1 s back-off
 // after three in a row, nothing while the panel is inactive. Returns how long the loop may sleep as far as the UI is
-// concerned (UINT32_MAX: no limit).
-uint32_t run(int64_t now_ms);
+// concerned (UINT32_MAX: no limit). frame_ms: the page redraws (and commits) on its own every frame_ms; what LVGL's
+// timers change meanwhile (a scrolling label) waits for that frame, so each frame is one transfer to the panel, and
+// the loop does not wake for those timers between frames. 0: changes are drawn at once.
+uint32_t run(int64_t now_ms, uint32_t frame_ms = 0);
 // Display on / off (the board's setDisplayOn, any task): no frames are sent while off; switching on clears the
 // failure count and back-off.
 void setPanelActive(bool active);
