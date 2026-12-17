@@ -13,16 +13,11 @@ struct RadioFaceData {
   bool playing, show_volume, failed;
   int station_index, station_count;
 };
-struct WeatherFace {
-  WeatherNow weather;
-  Sky sky;
-  bool day;
-  std::string condition, humidity, wind;
-  std::string days[3];
-};
 void RadioFaces_Draw(const RadioFaceData &face);
 void RadioFaces_Border();
-void WeatherFaces_Draw(const WeatherFace &face);
+// The machines' weather sky (picture and the moving rain, snow, fog or storm) into the canvas; returns the canvas.
+// Redraws only when fresh, when the sky, day or theme changed, or while it moves; changed says whether it did.
+const uint16_t *WeatherFaces_Art(Sky sky, bool day, bool fresh, bool &changed);
 void MachineLabel(const std::string &s, int x, int y, uint16_t color, bool shadow = false);
 void MachinePanel(int x, int y, int w, int h);
 void MachineTemperature(const std::string &s, int x, int y, bool amiga, bool atari);
@@ -33,4 +28,3 @@ int MachineTextWidth(const std::string &s);
 uint8_t MachineGlyphRow(const uint8_t *rows, uint32_t ch, int r);
 int MachineBlockText(const std::string &s, int x, int y, bool draw = true);
 
-void MachineWashText(const std::string &s, int x, int y, uint16_t colorOverride = 0);

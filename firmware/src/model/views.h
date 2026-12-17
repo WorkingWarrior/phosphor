@@ -39,4 +39,22 @@ struct TimerView {
   int progress = 0;        // 0..1000 of the set time gone
 };
 
+// The weather page (batch 3a). Sky follows the weather service's order.
+enum class Sky : uint8_t { Unknown, Clear, PartCloud, Cloud, Fog, Drizzle, Rain, Shower, Snow, Storm };
+
+struct WeatherView {
+  bool valid = false;
+  std::string temp;        // "%2d" or "--"
+  std::string condition;   // the sky's name, or "WAIT"
+  std::string hum_line, wind_line;  // "HUM 60%", "WIND 12"
+  std::string compact_line;          // "60%  12 KM/H", when the condition takes the line
+  Sky sky = Sky::Unknown;
+  bool day = true;
+  struct Day {
+    bool shown = false;
+    Sky sky = Sky::Unknown;
+    std::string name, t_max;  // "WED", "12"
+  } days[3];
+};
+
 }  // namespace model

@@ -21,10 +21,6 @@ struct TimerScreen {
 
 namespace {
 
-const theme::Rgb C64_WASH[] = { theme::rgb(255, 255, 255), theme::rgb(154, 210, 132), theme::rgb(184, 199, 111),
-                                theme::rgb(112, 164, 178) };
-const theme::Rgb C64_HOT[] = { theme::rgb(184, 105, 98) };
-
 constexpr int COL = 470, COL_W = W - COL;  // the information column, right of the rocket
 constexpr int BAR_X = 20, BAR_Y = 122, BAR_W = 604, BAR_H = 4;
 constexpr int BTN_X = 16, BTN_PITCH = 122, BTN_Y = 136, BTN_W = 116, BTN_H = 28;
@@ -74,15 +70,7 @@ TimerScreen *timerCreate(lv_obj_t *parent)
   lv_obj_add_style(s->root, &theme::styles().surface, 0);
   pictureInit(s->art, s->root);
 
-  // The C64's timer digits are the light BASIC wash with a dark rim (its clock digits are the plain BASIC blue).
-  static theme::ThemeDef c64_timer;
-  const theme::ThemeDef *dt = &t;
-  if (s->c64) {
-    c64_timer = t;
-    c64_timer.digits = { theme::DigitFace::BasicBlock, C64_WASH, 4, C64_HOT, 1, 4, 0x000000, 2 };
-    dt = &c64_timer;
-  }
-  fx::DigitsLook dl = { geom(t.digits.face), dt, false, true };
+  fx::DigitsLook dl = { geom(t.digits.face), &readingDigits(t), false, true };
   s->digits = fx::digits(s->root, dl);
   lv_obj_set_pos(s->digits, 20, 12);
   lv_obj_set_size(s->digits, 420 - 20, 100);

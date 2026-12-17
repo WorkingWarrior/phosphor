@@ -1,5 +1,6 @@
 #pragma once
 #include "../../../model/views.h"
+#include "../../../ui/screens/weather_screen.h"
 
 // The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
 // the VFD look: clock + alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
@@ -27,6 +28,12 @@ void Gadget_TimerView(model::TimerView &v);
 // The timer's legacy picture and rocket in the canvas. fresh: the canvas may hold something else (redraw it);
 // changed: set when the pixels changed.
 const uint16_t *Gadget_TimerArt(bool fresh, bool &changed);
+// The weather page: native unless the next days are up (a tap; legacy until they migrate).
+bool Gadget_WeatherNative();
+void Gadget_WeatherView(model::WeatherView &v);
+// The sky under the native page: the VFD's matrix cells, or the machines' picture (redrawn when fresh, on a change, or
+// while it moves).
+void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art);
 // What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
 void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.

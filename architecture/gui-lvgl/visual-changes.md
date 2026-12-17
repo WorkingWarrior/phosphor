@@ -34,3 +34,13 @@ why, and which captures show it. The owner reviews this list against `reference/
 | 2600, digits | The theme's shadow (blue, 4 px) instead of a black shadow and black rim | The timer uses the theme's digit style like the clock |
 | Column texts | Long lines roll round with LVGL's circular label scroll; the title is clipped at the screen edge (as before) | Native long mode instead of a hand-rolled scroll offset |
 | C64, state line when the time is up | The theme accent (BASIC green) instead of the C64 red | The palette has no separate alert color; adding one is a theme-table change left for review |
+
+## Stage 3a: weather
+
+| Where | Change | Why |
+|---|---|---|
+| Machines, next days | The VFD's 9x5 pictograms at 2 px (the sun in the accent: gold, peach on the 2600) instead of the machines' own rectangle icons | One set of pictograms for all themes |
+| VFD, next days | The degree is a small ring like the machines' instead of the `°` glyph | One layout for all themes |
+| VFD, condition | Big letters with the readings beside them whenever they fit before the days (the machines' rule), instead of "six letters or fewer" | One rule |
+| Machines, texts | The dark rim is the dot label's glow layer in black (about a pixel) instead of eight 2 px offset copies | Native dot label layers |
+| 2600, temperature | The theme's digit style (as on the clock and timer) instead of the grey ramp | The page uses the theme's digit style |

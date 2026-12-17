@@ -55,6 +55,20 @@ inline void setLook(lv_obj_t *l, const theme::ThemeDef &t, theme::Ink ink)
   fx::dotLabelInk(l, k.ink, k.glow, k.glow_c);
 }
 
+// The big readings' digits (timer, temperature): the theme's, except the C64's, which are the light BASIC wash with a
+// dark rim there (its clock digits are the plain BASIC blue).
+inline const theme::ThemeDef &readingDigits(const theme::ThemeDef &t)
+{
+  static const theme::Rgb WASH[] = { theme::rgb(255, 255, 255), theme::rgb(154, 210, 132), theme::rgb(184, 199, 111),
+                                     theme::rgb(112, 164, 178) };
+  static const theme::Rgb HOT[] = { theme::rgb(184, 105, 98) };
+  static theme::ThemeDef c64;
+  if (t.digits.face != theme::DigitFace::BasicBlock) return t;
+  c64 = t;
+  c64.digits = { theme::DigitFace::BasicBlock, WASH, 4, HOT, 1, 4, 0x000000, 2 };
+  return c64;
+}
+
 // A 640x172 RGB565 picture from the legacy renderer (a scene, a pushed picture) behind the native objects.
 struct Picture {
   lv_obj_t *img = nullptr;

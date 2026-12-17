@@ -67,4 +67,13 @@ void spriteColor(lv_obj_t *obj, lv_color_t color)
   lv_obj_invalidate(obj);
 }
 
+void spriteRows(lv_obj_t *obj, const char *const *rows, int n)
+{
+  State *s = (State *)lv_obj_get_user_data(obj);
+  if (!s || (s->rows == rows && s->n == n)) return;
+  s->rows = rows;
+  s->n = (uint8_t)n;
+  lv_obj_invalidate(obj);
+}
+
 }  // namespace ui::fx

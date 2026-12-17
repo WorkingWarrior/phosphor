@@ -5,10 +5,11 @@
 
 #include "../../model/views.h"
 #include "../theme/theme_def.h"
+#include "weather_screen.h"
 
 namespace ui::screens {
 
-enum class Kind : uint8_t { None, Clock, Timer, Gallery };
+enum class Kind : uint8_t { None, Clock, Timer, Weather, Gallery };
 
 // The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
 void setTheme(theme::Id id);
@@ -17,6 +18,8 @@ void setTheme(theme::Id id);
 bool clock(const model::ClockView &v, const uint16_t *art);
 // Shows the egg timer; art: the legacy picture and rocket, art_changed: its pixels changed. False in Degraded.
 bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed);
+// Shows the weather page over the legacy sky (art). False in Degraded.
+bool weather(const model::WeatherView &v, const WeatherArt &art);
 // The development gallery (CONFIG_PHOSPHOR_UI_GALLERY); overlays: the volume and banner overlays on top (the
 // brightness overlay's scrim would hide them; POST /brightness shows it).
 // False in Degraded or when the gallery is not built.

@@ -7,5 +7,7 @@ namespace ui::fx {
 
 lv_obj_t *sprite(lv_obj_t *parent, const char *const *rows, int n, int scale, lv_color_t color);
 void spriteColor(lv_obj_t *obj, lv_color_t color);
+// Other rows of the same size (a different pictogram).
+void spriteRows(lv_obj_t *obj, const char *const *rows, int n);
 
 }  // namespace ui::fx

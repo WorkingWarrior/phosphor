@@ -559,7 +559,8 @@ static void fog(uint32_t t)
   }
 }
 
-static void drawSky(Sky s, bool day)
+// The VFD weather sky: fills the matrix cells (drawn by ui/fx/dot_matrix on the native weather page).
+static void skyCells(Sky s, bool day)
 {
   uint32_t t = (uint32_t)(esp_timer_get_time() / 1000);  // animation phase; wraps like a 32-bit ms counter
   memset(sky, 0, sizeof(sky));
@@ -611,46 +612,6 @@ static void drawSky(Sky s, bool day)
     }
     default: stars(t, 20); break;
   }
-
-  // matrix: unlit dots faint, lit ones with their glow
-  for (int r = 0; r < SKY_R; r++) {
-    for (int c = 0; c < SKY_C; c++) {
-      uint16_t col = sky[r][c];
-      if (col == LIT || col == HOT) rect(SKY_X + c * 4 - 1, r * 4 - 1, 5, 5, col == HOT ? HOTH : HALO);
-    }
-  }
-  for (int r = 0; r < SKY_R; r++) {
-    for (int c = 0; c < SKY_C; c++) {
-      uint16_t col = sky[r][c];
-      rect(SKY_X + c * 4, r * 4, 3, 3, col ? col : FAINT);
-    }
-  }
-}
-
-// Small icons for the next days, 9 dots wide.
-static void skyIcon(Sky s, int x, int y)
-{
-  static const char *const SUN[] = { ".#..#..#.", "..#####..", "#.#####.#", "..#####..", ".#..#..#." };
-  static const char *const PART[] = { "..#......", "#.###....", ".####.##.", "#.##....#", "..#######" };
-  static const char *const CLOUD[] = { "...###...", ".##...##.", "#.......#", "#########", "........." };
-  static const char *const FOG[] = { "#########", ".........", ".#######.", ".........", "#########" };
-  static const char *const RAIN[] = { "...###...", ".##...##.", "#########", ".#..#..#.", "#..#..#.." };
-  static const char *const SNOW[] = { "...###...", ".##...##.", "#########", ".#..#..#.", "...#..#.." };
-  static const char *const STORM[] = { "...###...", ".##...##.", "#########", "....##...", "...##...." };
-  const char *const *rows = CLOUD;
-  uint16_t col = LIT;
-  switch (s) {
-    case Sky::Clear: rows = SUN; col = HOT; break;
-    case Sky::PartCloud: rows = PART; break;
-    case Sky::Fog: rows = FOG; break;
-    case Sky::Drizzle:
-    case Sky::Rain:
-    case Sky::Shower: rows = RAIN; break;
-    case Sky::Snow: rows = SNOW; break;
-    case Sky::Storm: rows = STORM; break;
-    default: break;
-  }
-  sprite(rows, 5, x, y, 2, col);
 }
 
 static int sky_force = -1;   // /cmd sky: preview a sky (Sky index), -1 = the real one
@@ -658,66 +619,69 @@ static bool sky_night = false;
 
 static int64_t forecast_until = 0;  // tap on the weather page: the next days, for a while
 
+static bool forecastOn()
+{
+  if (forecast_until && (esp_timer_get_time() / 1000) - forecast_until < 0) return true;
+  forecast_until = 0;
+  return false;
+}
+
+// The next days (a tap on the weather page): still the legacy renderer's.
 static void drawWeather()
 {
   WeatherNow w = Weather_Get();
-  if (forecast_until && (esp_timer_get_time() / 1000) - forecast_until < 0) {
-    const char *days[3];
-    for (int i = 0; i < 3; i++) days[i] = w.next[i].weekday < 0 ? "--" : weekdayName(w.next[i].weekday);
-    Forecast_Draw(w, days);
-    return;
-  }
-  forecast_until = 0;
-  if (theme::current() != theme::VFD) {
-    WeatherFace f;
-    f.weather = w; f.day = sky_force >= 0 ? !sky_night : w.day; f.sky = sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown;
-    f.condition = f.sky != Sky::Unknown ? Weather_SkyName(f.sky) : T("WAIT");
-    for (int i = 0; i < 3; i++) f.days[i] = weekdayName(w.next[i].weekday);
-    WeatherFaces_Draw(f);
-    return;
-  }
-  clear();
+  const char *days[3];
+  for (int i = 0; i < 3; i++) days[i] = w.next[i].weekday < 0 ? "--" : weekdayName(w.next[i].weekday);
+  Forecast_Draw(w, days);
+}
 
-  // temperature: two 7-segment cells, right aligned, the empty one ghosted
-  char tbuf[6];
-  if (w.valid) {
-    snprintf(tbuf, sizeof(tbuf), "%2d", w.temp);
-  } else {
-    strcpy(tbuf, "--");
-  }
-  int end = seg(tbuf, 20, 22, 56, 92, 10, 10, { w.valid ? LIT : DIM, w.valid ? HALO : NONE, GHOST });
-  int dx = end - 10 + 8;
-  rect(dx, 20, 18, 18, HALO);
-  rect(dx + 2, 22, 14, 14, LIT);
-  rect(dx + 6, 26, 6, 6, BG);
+bool Gadget_WeatherNative() { return !forecastOn(); }
 
-  Sky s = sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown;
-  bool day = sky_force >= 0 ? !sky_night : w.day;
-  const char *cond = s != Sky::Unknown ? Weather_SkyName(s) : T("WAIT");
+static Sky shownSky(const WeatherNow &w) { return sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown; }
+static bool shownDay(const WeatherNow &w) { return sky_force >= 0 ? !sky_night : w.day; }
+
+void Gadget_WeatherView(model::WeatherView &v)
+{
+  WeatherNow w = Weather_Get();
+  Sky s = shownSky(w);
+  v.valid = w.valid;
+  char t[8];
+  if (w.valid) snprintf(t, sizeof(t), "%2d", w.temp);
+  else strcpy(t, "--");
+  v.temp = t;
+  v.sky = (model::Sky)s;
+  v.day = shownDay(w);
+  v.condition = s != Sky::Unknown ? Weather_SkyName(s) : T("WAIT");
   std::string hum = Percent(w.humidity);
-  if (glyphCount(cond) <= 6) {
-    // short sky name in big letters, humidity and wind beside it
-    text(cond, 20, 132, 3, 2, LIT_INK);
-    if (w.valid) {
-      text((std::string(T("HUM ")) + hum).c_str(), 140, 126, 2, DIM_INK);
-      text((std::string(T("WIND ")) + std::to_string(w.wind)).c_str(), 140, 150, 2, DIM_INK);
-    }
-  } else {
-    // long name ("PARTLY CLOUDY") takes the line; humidity and wind go under it
-    text(cond, 20, 126, 2, LIT_INK);
-    if (w.valid) text((hum + "  " + std::to_string(w.wind) + (settings::fahrenheit() ? " MPH" : T(" KM/H"))).c_str(), 20, 150, 2, DIM_INK);
-  }
-
-  drawSky(s, day);
-
+  v.hum_line = std::string(T("HUM ")) + hum;
+  v.wind_line = std::string(T("WIND ")) + std::to_string(w.wind);
+  v.compact_line = hum + "  " + std::to_string(w.wind) + (settings::fahrenheit() ? " MPH" : T(" KM/H"));
   for (int i = 0; i < 3; i++) {
     const WeatherDay &d = w.next[i];
-    if (d.weekday < 0) continue;
-    int x = 268 + i * 122;
-    skyIcon(d.sky, x, 149);
-    text(weekdayName(d.weekday), x + 26, 148, 2, DIM_INK);
-    text((std::to_string(d.t_max) + "°").c_str(), x + 72, 148, 2, LIT_INK);
+    v.days[i].shown = d.weekday >= 0;
+    if (!v.days[i].shown) continue;
+    v.days[i].sky = (model::Sky)d.sky;
+    v.days[i].name = weekdayName(d.weekday);
+    v.days[i].t_max = std::to_string(d.t_max);
   }
+}
+
+void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art)
+{
+  WeatherNow w = Weather_Get();
+  Sky s = shownSky(w);
+  bool day = shownDay(w);
+  if (theme::current() == theme::VFD) {
+    skyCells(s, day);
+    art.sky = &sky[0][0];
+    art.sky_unlit = FAINT;
+    art.glow_key[0] = LIT;
+    art.glow_key[1] = HOT;
+    art.glow[0] = HALO;
+    art.glow[1] = HOTH;
+    return;
+  }
+  art.picture = WeatherFaces_Art(s, day, fresh, art.picture_changed);
 }
 
 static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };

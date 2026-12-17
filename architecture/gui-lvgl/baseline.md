@@ -272,10 +272,49 @@ progress, "RUNNING" line) and the end (hot digits, rocket launch with smoke, "TI
 setting was restored after the test.
 
 Running timer, VFD, 10 s window: page cadence 16.6/s (the legacy 60 ms), 16.6 pushes/s (the progress bar moves every
-frame on a 20 s timer), render 0.6 ms, compose avg 3.0 / max 15.4 ms, push 14.0 ms, main task CPU 14.1 %. No stage 0
-figure exists for this page; the next comparison is against the legacy timer on the stage 0 firmware at closure.
+frame on a 20 s timer), render 0.6 ms, compose avg 3.0 / max 15.4 ms, push 14.0 ms, main task CPU 14.1 %.
+
+Idle timer against stage 0 (the per-page table above, same 10 s window method), atari: page cadence 2.5/s (stage 0
+2.5), 0 pushes/s (nothing changes), render avg/max 0.4/0.4 ms (stage 0 max 37.0), main task CPU 0.4 % (stage 0 4.5 %).
+VFD the same (0.4 %). The running case has no stage 0 figure.
+
+### 3a: weather page native [HW] V2
+
+`ui/screens/weather_screen`: temperature digits (theme face, the C64's in the light BASIC wash as on the timer, shared
+through `screens/kit.h` `readingDigits`), degree ring, condition, humidity and wind, the next three days (pictogram,
+name, maximum). Data as `model::WeatherView`. The sky stays legacy: on the VFD its cells come from the legacy sky
+animation and are shown by the new `ui/fx/dot_matrix` (an `lv_canvas`, 400x136 RGB565 in the LVGL heap: +108 800 B
+PSRAM while the page is up; only the rectangle of changed cells is invalidated); on the machines the sky picture with
+its rain, snow, fog or storm is drawn into the canvas and shown as a picture, redrawn only while it moves or when it
+changes. The next-days view (a tap) is still the legacy `Forecast_Draw`; the board switches to the bridge for it and
+back. Deleted: the legacy VFD weather drawing and `skyIcon`, `WeatherFaces_Draw`, `miniSky`, `MachineWashText`
+(unused since the timer moved), `struct WeatherFace`.
+
+Checked on the board: the four themes, the tap to the next days and back, rain (C64), snow (C64), storm (VFD,
+split layout for a short condition). Leak check, 6 cycles of (4 themes x weather, tap, tap, clock): PSRAM free
+6 917 680-6 917 688, internal 60 616-60 796, LVGL heap used 10 720-10 728 B. Stable.
+
+Per page, 10 s windows, against stage 0 (weather 16.5 fps, render max 31.8 ms, CPU 22.1 %; stage 1 37.7 %):
+
+| theme | sky | fps | pushes/s | render avg/max ms | compose avg/max ms | push avg/max ms | main task CPU % |
+|---|---|---|---|---|---|---|---|
+| vfd | cloud (moves) | 16.7 | 16.7 | 16.2/19.7 | 7.1/10.2 | 14.2/15.1 | 30.5 |
+| c64 | cloud (still) | 16.6 | 0.0 | 0.6/0.8 | — | — | 1.0 |
+| amiga | cloud (still) | 16.6 | 0.0 | 0.6/0.8 | — | — | 1.0 |
+| atari | cloud (still) | 16.6 | 0.0 | 0.5/0.8 | — | — | 1.0 |
+
+The VFD sky is the cost: the legacy animation recomputes all 3 400 cells every 60 ms (about 9 ms of the render time)
+and the moving clouds change cells across the whole matrix, so the canvas repaint (about 6 ms) and the push cover most
+of it each frame. That is 30.5 % against stage 0's 22.1 % (stage 1: 37.7 %). A first version that drew each dot with
+`lv_draw_fill` composed for 54 ms a frame (48.5 % CPU) and was replaced. Making the sky's own animation cheaper (or
+slower) is the next step for this page and is listed under the risks. The machine skies with moving weather (rain,
+snow, fog, storm) redraw the picture every frame and were not measured here (the live sky was still).
 
 ### Regressions and risks after 3a
+
+- VFD weather: main task CPU 30.5 % against stage 0's 22.1 % (the legacy sky animation and a full-matrix repaint
+  every 60 ms). Not yet fixed.
+- Machine weather with moving rain, snow, fog or storm: the legacy picture redrawn every frame, not measured.
 
 | Item | State |
 |---|---|

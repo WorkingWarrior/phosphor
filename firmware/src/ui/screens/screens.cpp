@@ -5,6 +5,7 @@
 #include "clock_screen.h"
 #include "gallery.h"
 #include "timer_screen.h"
+#include "weather_screen.h"
 #include "../components/banner.h"
 #include "../components/brightness_overlay.h"
 #include "../components/volume_overlay.h"
@@ -17,6 +18,7 @@ namespace {
 Kind kind_ = Kind::None;
 ClockScreen *clock_ = nullptr;
 TimerScreen *timer_ = nullptr;
+WeatherScreen *weather_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -29,6 +31,10 @@ void leave()
   if (timer_) {
     timerDelete(timer_);
     timer_ = nullptr;
+  }
+  if (weather_) {
+    weatherDelete(weather_);
+    weather_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -70,6 +76,19 @@ bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed)
     kind_ = Kind::Timer;
   }
   timerUpdate(timer_, v, art, art_changed);
+  return true;
+}
+
+bool weather(const model::WeatherView &v, const WeatherArt &art)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Weather) {
+    leave();
+    weather_ = weatherCreate(layer);
+    kind_ = Kind::Weather;
+  }
+  weatherUpdate(weather_, v, art);
   return true;
 }
 
