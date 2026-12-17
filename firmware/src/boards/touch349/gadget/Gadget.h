@@ -1,6 +1,7 @@
 #pragma once
 #include "../../../model/views.h"
 #include "../../../ui/screens/radio_screen.h"
+#include "../../../ui/screens/scene_screen.h"
 #include "../../../ui/screens/weather_screen.h"
 
 // The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
@@ -39,6 +40,13 @@ void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art);
 // legacy code still makes for it, the Amiga's backdrop (drawn into the canvas when fresh) and the companion's cells.
 void Gadget_RadioView(const DateTime &now, model::RadioView &v);
 void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art);
+// The ambient scenes (batch 3b): which pages are scenes; what the page shows around the current scene; the raster that draws
+// its frame (simulation and drawing, as before) onto the page's surface.
+bool Gadget_IsScene(Mode m);
+void Gadget_SceneView(const DateTime &now, model::SceneView &v);
+ui::screens::SceneArt Gadget_SceneArt();
+// Time the scenes drew inside LVGL refreshes since the last call (us): content, counted as render, not compose.
+uint32_t Gadget_TakeSceneUs();
 // What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
 void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.

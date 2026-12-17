@@ -6,11 +6,12 @@
 #include "../../model/views.h"
 #include "../theme/theme_def.h"
 #include "radio_screen.h"
+#include "scene_screen.h"
 #include "weather_screen.h"
 
 namespace ui::screens {
 
-enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Gallery };
+enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Gallery };
 
 // The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
 void setTheme(theme::Id id);
@@ -23,6 +24,9 @@ bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed);
 bool weather(const model::WeatherView &v, const WeatherArt &art);
 // Shows the radio page; art: the Amiga's backdrop and the companion's cells. False in Degraded.
 bool radio(const model::RadioView &v, const RadioArt &art);
+// Shows an ambient scene: its pixels from art (the same raster for every scene: the board's current one), the corner
+// text and the frame from v. False in Degraded.
+bool scene(const model::SceneView &v, const SceneArt &art);
 // The development gallery (CONFIG_PHOSPHOR_UI_GALLERY); overlays: the volume and banner overlays on top (the
 // brightness overlay's scrim would hide them; POST /brightness shows it).
 // False in Degraded or when the gallery is not built.

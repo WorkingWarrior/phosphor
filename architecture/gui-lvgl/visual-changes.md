@@ -55,3 +55,10 @@ why, and which captures show it. The owner reviews this list against `reference/
 | Amiga, chosen preset | Black label without its drop shadow on the orange button | The shadow made the label unreadable on orange |
 | Volume while it changes | Shown inline under the station name on every theme (the page hides the global volume overlay) | As the legacy page did on the VFD; now one rule |
 
+## Stage 3b: scenes
+
+| Page | Legacy | Native | Why |
+|---|---|---|---|
+| All scenes | the corner time (and the aquarium's temperature) drawn into the picture with the VFD font in the scene's ink; on the machines' wave an 8-copy black outline | a dot label right-aligned 12 px from the right edge, same font size, the scene's ink; on the machines a black glow rim instead of the outline | the text is a component over the picture, so it no longer has to be redrawn into each frame |
+| All scenes except hourglass | `theme::decorate()` border rectangles drawn into the canvas | the theme's `styles().frame` box | the frame is the theme's style, shared with the other native pages |
+

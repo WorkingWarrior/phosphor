@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include "gadget/Apps.h"
+#include "gadget/Gadget.h"
 #include "gadget/Settings.h"
 #include "gadget/Radio.h"
 #include "gadget/Motion.h"
@@ -183,7 +184,10 @@ void Touch349Board::initPanel()
     if (ok) diag::framePushed(us);
     else diag::flushTimeout(us);
   };
-  hooks.composed = [](uint32_t us) { diag::frameComposed(us); };
+  hooks.composed = [](uint32_t us) {  // a scene drawing itself in the refresh is content (render), not compose
+    uint32_t scene = Gadget_TakeSceneUs();
+    diag::frameComposed(us > scene ? us - scene : 0);
+  };
   diag::setUiHeapSource([] {
     ui::HeapUse h = ui::heapUse();
     return diag::UiHeap{ h.used, h.peak, h.blocks };

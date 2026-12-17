@@ -368,3 +368,64 @@ scenes in 3b and was not optimized (per the brief). Station 5 (SomaFM) gave the 
 | Amiga/2600 clock CPU 6.0-7.4 % vs 3.5 % at stage 0 | Regression, bounded: comes from the legacy sky under a native page; batch 3b (native skies) removes it |
 | Unfold transition not played when the screen wakes on the native clock | Deliberate (`visual-changes.md`); native transition is a later batch |
 | Degraded mode shows the U8g2 system clock instead of the themed clock | Transitional, per brief; goes with the legacy renderer |
+
+### 3b: ambient scenes native [HW] V2
+
+Aquarium, snow globe, fire, sea, wave, lava lamp, hourglass and study run on one native screen
+(`ui/screens/scene_screen`): an `fx/pixel_surface` the board rasterises, the corner text as a dot label, the theme's
+frame as `styles().frame`. The volume and banner overlays are the native ones. The scenes' simulations and drawing are
+unchanged; the surface's draw callback runs the scene's frame with the vfd canvas pointed at LVGL's frame buffer when
+the area is the whole screen (every frame: the page invalidates the surface), so the picture is written once, where it
+is shown (02 6.2). Any other area draws into the canvas and copies; `pixel_surface` falls back to an image of its own
+buffer when the layer is not the RGB565 frame buffer.
+
+`render` includes the scene's drawing inside the refresh (`Gadget_TakeSceneUs`, subtracted from `compose` by the board's
+hook), so the three spans keep their stage 2 meaning.
+
+Per scene, main task CPU %, fps, render/compose/push average ms; 10 s windows, display on. Stage 0 was measured in the
+atari theme only.
+
+| scene | stage 0 atari | atari | vfd | c64 | amiga |
+|---|---|---|---|---|---|
+| aquarium | 27.9 · 20.0 | 32.1 · 20 · 14.6/3.8/14.5 | 41.2 · 20 · 25.1/2.4/14.5 | 34.7 · 20 | 38.1 · 20 |
+| fire | 29.0 · 19.9 | 32.2 · 20 · 16.3/2.7/14.1 | 31.8 · 20 · 16.8/1.9/14.2 | 33.3 · 20 | 45.9 · 20 |
+| snow | 26.3 · 20.0 | 29.6 · 20 · 13.6/2.8/14.1 | 29.4 · 20 | 31.6 · 20 | 32.4 · 20 |
+| sea | 29.7 · 19.9 | 32.9 · 20 · 17.0/2.7/14.2 | 45.7 · 20 · 30.6/1.9/14.3 | 34.9 · 20 | 35.6 · 20 |
+| lava | 47.6 · 18.8 | 46.6 · 20 · 32.7/0.8/14.3 | 46.0 · 20 | 48.4 · 14.4 | 48.8 · 10.0 |
+| wave | 37.0 · 20.0 | 40.2 · 20 · 23.1/3.4/14.5 | 45.0 · 20 | 47.7 · 19.9 | 48.1 · 17.8 |
+| hourglass | 23.0 · 19.7 | 24.1 · 19.9 · 10.1/0.8/14.0 | 24.0 · 20 | 24.0 · 19.9 | 29.2 · 20 |
+| study | not measured | 28.6 · 20 · 14.6/0.8/14.4 | 25.4 · 20 | 30.0 · 20 | 29.9 · 20 |
+
+- Against the stage 1 bridge (fire 47.5 %, aquarium 47.5 %, hourglass 42.0 %) the bridge's full-screen copy is gone:
+  compose is 0.8-5.4 ms (the frame, the corner label and, on the C64/Amiga frame styles, their border) instead of about
+  18 ms. Against stage 0, atari, the scenes cost 1-4 points more CPU at the same fps; lava is 1 point less and now holds
+  20 fps (18.8 at stage 0).
+- An intermediate version kept the drawing in the board's render pass and copied the canvas into the frame buffer in the
+  draw callback: atari fire 42.2 %, aquarium 42.7 %. Drawing in the callback took that to 32.2 % and 32.1 %.
+- Sea, VFD, was at 8.8 fps (render 87 ms) on the first native build. Root cause in the scene, not the page: `sea()`
+  called `sinf` with arguments up to about 1000 rad (`x * freq` on the far rows plus a drift that grows with the frame
+  count), which takes newlib's slow range reduction. The phases now advance per pixel within one turn: 20 fps, render
+  23-31 ms. The same pattern is likely in other legacy scenes (lava on C64/Amiga at 14.4 and 10 fps, wave Amiga 17.8);
+  not investigated in this batch.
+- PSRAM: the first visit of each scene in each theme allocates its lazily created buffers (about 93 KB over the first
+  pass of all scenes and themes); a second pass of the same pages leaves PSRAM free unchanged (7 051 172 → 7 051 172 B on
+  snow/wave VFD), so it is a bounded first-use cost, not growth.
+- Leak check, 2 × 15 cycles of fire → aquarium → study → wave → theme switch on the scene page → clock: LVGL used
+  10 448 → 10 572 → 10 560 B (231 → 234 → 234 blocks), PSRAM free 6 824 968 → 6 824 832 → 6 824 844 B, internal free
+  59 144 → 59 016 → 59 136 B. No growth on the second run.
+- Screens: all eight scenes in all four themes captured after the change; the pictures match the legacy references
+  (`reference/*/study-1.png` and the 3a captures) apart from the corner text (`visual-changes.md`).
+- Not measured: radio playing over a scene page (underruns), scene pages with the volume or banner overlay up,
+  Degraded fallback of the scene pages on hardware.
+
+### Regressions and risks after 3b
+
+| Item | State |
+|---|---|
+| Scenes 1-4 points of CPU over stage 0 (atari) at the same fps | Regression, bounded: the LVGL refresh of the frame and the corner label (0.8-5.4 ms compose) |
+| Lava C64 14.4 fps and Amiga 10 fps, wave Amiga 17.8 fps | Pre-existing in the scene code (render 52-84 ms); not compared with stage 0, which measured atari only |
+| VFD aquarium 41 % and sea 46 % CPU | Scene render cost (25-31 ms), no stage 0 reference in VFD |
+| Corner text one frame behind the scene | Deliberate: the scene sets it while it draws inside the refresh; the label shows it the next frame (50 ms) |
+| `px::present`/`px::overlay` kept | Deviation from the 3b table: they are the scenes' pixel writers and now write the frame buffer from the surface's draw; the canvas detour and the bridge path for scenes are gone. Removing them means rewriting each scene's drawing |
+| `RetroScene` split not finished; Amiga radio backdrop and Amiga/2600 clock sky still legacy `RetroWorld` pictures in the canvas | Open; next part of 3b |
+| `pixel_surface` image fallback allocates a full-size buffer from the LVGL heap | Not hit on the scene pages (compose stays under 6 ms); if hit and the allocation fails, the surface is not drawn |

@@ -824,24 +824,87 @@ bool Gadget_Draws(Mode m)
          m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App;
 }
 
-void Gadget_Render(const DateTime &now)
+bool Gadget_IsScene(Mode m)
 {
+  return m == Mode::Aquarium || m == Mode::Snow || m == Mode::Fire || m == Mode::Sea || m == Mode::Study ||
+         m == Mode::Wave || m == Mode::Lava || m == Mode::Hourglass;
+}
+
+// One frame of the current scene, simulation and drawing as before, into the canvas (whatever buffer vfd::canvas() is).
+static DateTime scene_now;
+static bool scene_pending = false, canvas_has_scene = false;
+static uint32_t scene_raster_us = 0;
+
+static void sceneDraw()
+{
+  px::cornerReset();
+  std::string corner = hhmm(scene_now);
   switch (state.mode) {
-    case Mode::Weather: drawWeather(); break;
     case Mode::Aquarium: {
       WeatherNow w = Weather_Get();
-      std::string corner = hhmm(now);
       if (w.valid) corner += "  " + std::to_string(w.temp) + "°";
       Fishtank_Draw(corner.c_str());
       break;
     }
-    case Mode::Snow: Snowglobe_Draw(hhmm(now).c_str()); break;
-    case Mode::Fire: Fireplace_Draw(hhmm(now).c_str()); break;
-    case Mode::Sea: Seaside_Draw(hhmm(now).c_str()); break;
-    case Mode::Study: Study_Draw(hhmm(now).c_str()); break;
-    case Mode::Wave: Wave_Draw(hhmm(now).c_str()); break;
+    case Mode::Snow: Snowglobe_Draw(corner.c_str()); break;
+    case Mode::Fire: Fireplace_Draw(corner.c_str()); break;
+    case Mode::Sea: Seaside_Draw(corner.c_str()); break;
+    case Mode::Study: Study_Draw(corner.c_str()); break;
+    case Mode::Wave: Wave_Draw(corner.c_str()); break;
     case Mode::Lava: Lava_Draw(""); break;
     case Mode::Hourglass: Hourglass_Draw(""); break;
+    default: break;
+  }
+}
+
+void Gadget_SceneView(const DateTime &now, model::SceneView &v)
+{
+  // The frame itself is drawn in the page's refresh (sceneRaster); the corner text is the last frame's, which the
+  // scenes set as they draw (the same minute but at the turn of one).
+  scene_now = now;
+  scene_pending = true;
+  const px::Corner &c = px::cornerNow();
+  v.corner = c.text;
+  v.corner_y = c.y;
+  v.corner_ink = ((c.ink >> 11) & 31) * 255 / 31 << 16 | ((c.ink >> 5) & 63) * 255 / 63 << 8 | (c.ink & 31) * 255 / 31;
+  v.frame = state.mode != Mode::Hourglass;
+}
+
+// The scene page's pixels, called from LVGL's draw (02 6.2). A whole-screen area with the screen's stride (each frame:
+// the page invalidates the surface) is the frame buffer itself: the scene draws straight into it, as it drew into the
+// canvas, with no copy. Any other area takes the frame from the canvas.
+static void sceneRaster(void *, uint16_t *dst, int stride, int x0, int y0, int x1, int y1)
+{
+  int64_t t0 = esp_timer_get_time();
+  uint16_t *cv = canvas();
+  if (scene_pending && stride == vfd::W && x0 == 0 && y0 == 0 && x1 == vfd::W - 1 && y1 == vfd::H - 1) {
+    vfd::begin(dst);
+    sceneDraw();
+    vfd::begin(cv);
+    scene_pending = canvas_has_scene = false;
+  } else {
+    if (scene_pending || !canvas_has_scene) sceneDraw();
+    scene_pending = false;
+    canvas_has_scene = true;
+    for (int y = y0; y <= y1; y++)
+      memcpy(dst + (y - y0) * stride, cv + y * vfd::W + x0, (x1 - x0 + 1) * sizeof(uint16_t));
+  }
+  scene_raster_us += (uint32_t)(esp_timer_get_time() - t0);
+}
+
+uint32_t Gadget_TakeSceneUs()
+{
+  uint32_t us = scene_raster_us;
+  scene_raster_us = 0;
+  return us;
+}
+
+ui::screens::SceneArt Gadget_SceneArt() { return { sceneRaster, nullptr }; }
+
+void Gadget_Render(const DateTime &now)
+{
+  switch (state.mode) {
+    case Mode::Weather: drawWeather(); break;
     case Mode::Settings: SettingsUi_Draw(); break;
     case Mode::Tools:
     case Mode::Play:
@@ -858,8 +921,8 @@ void Gadget_Render(const DateTime &now)
     drawVolumeBar(158, 78);
   }
   bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
-  if (state.mode != Mode::Hourglass && !full) theme::decorate();
-  if (bannerOn() && !clock_alarm.ringing() && !full) ClockFaces_Banner(T(banner.text()));  // the hourglass stands alone on black, no machine border
+  if (!full) theme::decorate();
+  if (bannerOn() && !clock_alarm.ringing() && !full) ClockFaces_Banner(T(banner.text()));
 }
 
 static uint32_t frameMsBase(Mode m);

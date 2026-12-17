@@ -77,4 +77,13 @@ struct RadioView {
   int8_t trace[TRACE] = {}; // the scope's wave, -100..100
 };
 
+// An ambient scene (aquarium, snow globe, fire, sea, wave, lava, hourglass, study): the picture is the scene's own
+// (a pixel surface the board rasterises); the page adds the corner text and the theme's frame.
+struct SceneView {
+  std::string corner;      // the time (and the temperature); "" none
+  int corner_y = 0;        // its top on the 640x172 screen; right-aligned 12 px from the right edge
+  uint32_t corner_ink = 0; // 0xRRGGBB, chosen by the scene against its picture
+  bool frame = true;       // the theme's border (the hourglass stands alone on black)
+};
+
 }  // namespace model

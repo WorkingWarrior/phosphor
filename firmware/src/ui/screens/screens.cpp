@@ -5,6 +5,7 @@
 #include "clock_screen.h"
 #include "gallery.h"
 #include "radio_screen.h"
+#include "scene_screen.h"
 #include "timer_screen.h"
 #include "weather_screen.h"
 #include "../components/banner.h"
@@ -21,6 +22,7 @@ ClockScreen *clock_ = nullptr;
 TimerScreen *timer_ = nullptr;
 WeatherScreen *weather_ = nullptr;
 RadioScreen *radio_ = nullptr;
+SceneScreen *scene_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -41,6 +43,10 @@ void leave()
   if (radio_) {
     radioDelete(radio_);
     radio_ = nullptr;
+  }
+  if (scene_) {
+    sceneDelete(scene_);
+    scene_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -108,6 +114,19 @@ bool radio(const model::RadioView &v, const RadioArt &art)
     kind_ = Kind::Radio;
   }
   radioUpdate(radio_, v, art);
+  return true;
+}
+
+bool scene(const model::SceneView &v, const SceneArt &art)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Scene) {
+    leave();
+    scene_ = sceneCreate(layer, art);
+    kind_ = Kind::Scene;
+  }
+  sceneUpdate(scene_, v);
   return true;
 }
 

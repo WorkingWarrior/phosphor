@@ -235,8 +235,17 @@ static void sea(Light l)
     float ph = hash32(y * 7) % 628 / 100.0f;
     // column of the sun/moon reflection
     float hw = 5 + d * 14;
-    for (int x = 0; x < W; x++) {
-      float w = sinf(x * freq + drift + ph) + 0.45f * sinf(x * freq * 2.3f - drift * 1.7f + ph * 2);
+    // the phases advance by a step per pixel and stay within one turn: sinf of a large argument takes newlib's slow
+    // range reduction (x * freq alone reaches ~1000 rad on the far rows, and the drift grows with the frame count)
+    constexpr float TURN = 6.2831853f;
+    float a1 = fmodf(drift + ph, TURN), a2 = fmodf(-drift * 1.7f + ph * 2, TURN);
+    if (a2 < 0) a2 += TURN;
+    if (a1 < 0) a1 += TURN;
+    const float s1 = fmodf(freq, TURN), s2 = fmodf(freq * 2.3f, TURN);
+    for (int x = 0; x < W; x++, a1 += s1, a2 += s2) {
+      if (a1 >= TURN) a1 -= TURN;
+      if (a2 >= TURN) a2 -= TURN;
+      float w = sinf(a1) + 0.45f * sinf(a2);
       uint8_t c = base;
       // crests only on every other row and only the tallest part: clean dashes instead of speckle
       if (w > 1.15f && ((y - HORIZON) & 1)) c = crest;
@@ -508,8 +517,7 @@ void Seaside_Draw(const char *corner_text)
   else shootingStar();
   present();
   if (corner_text && *corner_text) {
-    int w = vfd::textWidth(corner_text, 2);
-    vfd::text(corner_text, vfd::W - 12 - w, 154, 2, vfd::Ink{ l == Light::Day ? px::ink(N1) : px::ink(C3) });
+    px::corner(corner_text, 154, l == Light::Day ? px::ink(N1) : px::ink(C3));
   }
 }
 
