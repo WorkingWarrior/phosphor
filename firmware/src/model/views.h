@@ -192,4 +192,13 @@ struct FenerView {
   std::string pause, resume, leave;  // pause card: "PAUSE", "TAP: CONTINUE", "SWIPE SIDEWAYS: MENU"
 };
 
+// The endless runner (batch 3d): the world is a picture the game draws; over it the score, the best score, the new
+// zone's name and the title or game-over panel. Texts translated and formatted.
+struct RunnerView {
+  std::string score, hi, zone;  // zone: empty when no banner shows
+  enum class Panel : uint8_t { None, Ready, Dead } panel = Panel::None;
+  std::string title, line1, line2;  // the panel's lines (Dead: line2 empty until a tap may retry)
+  bool world_moved = false;         // the world picture changed since the last view
+};
+
 }  // namespace model

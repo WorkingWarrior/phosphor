@@ -29,6 +29,7 @@ MenuScreen *menu_ = nullptr;
 ToolScreen *tool_ = nullptr;
 BlackjackScreen *blackjack_ = nullptr;
 FenerScreen *fener_ = nullptr;
+RunnerScreen *runner_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -69,6 +70,10 @@ void leave()
   if (fener_) {
     fenerDelete(fener_);
     fener_ = nullptr;
+  }
+  if (runner_) {
+    runnerDelete(runner_);
+    runner_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -200,6 +205,19 @@ bool fener(const model::FenerView &v, const FenerArt &art)
     kind_ = Kind::Fener;
   }
   fenerUpdate(fener_, v);
+  return true;
+}
+
+bool runner(const model::RunnerView &v, const RunnerArt &art)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Runner) {
+    leave();
+    runner_ = runnerCreate(layer, art);
+    kind_ = Kind::Runner;
+  }
+  runnerUpdate(runner_, v);
   return true;
 }
 
