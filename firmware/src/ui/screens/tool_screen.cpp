@@ -69,55 +69,6 @@ void ellipseAt(lv_obj_t *o, int cx, int cy, int rx, int ry)
   setSize(o, w, h);
 }
 
-// A text and its look, so it can be aligned again when its text changes.
-struct Text {
-  lv_obj_t *obj = nullptr;
-  fx::DotLook look = {};
-  Ink ink = Ink::Ink;
-  int x = 0, y = 0;
-  int room = 640;  // the widest it may be; a wider text closes up its letters
-  enum Align : uint8_t { Left, Right, Center } align = Left;
-};
-
-// Made with a glowing ink, so it can take any role later (a label made dim has no glow layer).
-Text label(lv_obj_t *parent, const theme::ThemeDef &t, Ink ink, int p, int x, int y, Text::Align align = Text::Left)
-{
-  Text l;
-  l.look = theme::textLook(t, Ink::Ink, p);
-  l.obj = text(parent, l.look, x, y);
-  l.ink = Ink::Ink;
-  l.x = x;
-  l.y = y;
-  l.align = align;
-  if (align == Text::Left) l.room = W - x - 8;
-  setLook(l.obj, t, ink);
-  l.ink = ink;
-  return l;
-}
-
-void setText(Text &l, const theme::ThemeDef &t, const std::string &s, Ink ink)
-{
-  show(l.obj, !s.empty());
-  if (ink != l.ink) {
-    fx::DotLook k = theme::textLook(t, ink, l.look.p);
-    fx::dotLabelInk(l.obj, k.ink, k.glow, k.glow_c);
-    l.ink = ink;
-  }
-  if (strcmp(lv_label_get_text(fx::dotLabelMain(l.obj)), s.c_str()) == 0) return;
-  fx::dotLabelText(l.obj, s.c_str());
-  int w = fitText(l.obj, l.look, s.c_str(), l.room);
-  if (l.align == Text::Left) return;
-  lv_obj_set_x(l.obj, l.align == Text::Right ? l.x - w : l.x - w / 2);
-}
-
-lv_obj_t *outline(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c, int width = 1)
-{
-  lv_obj_t *o = box(parent, x, y, w, h, c, LV_OPA_TRANSP);
-  lv_obj_set_style_border_color(o, c, 0);
-  lv_obj_set_style_border_width(o, width, 0);
-  return o;
-}
-
 lv_obj_t *disc(lv_obj_t *parent, int cx, int cy, int r, lv_color_t c)
 {
   lv_obj_t *o = box(parent, cx - r, cy - r, 2 * r + 1, 2 * r + 1, c);

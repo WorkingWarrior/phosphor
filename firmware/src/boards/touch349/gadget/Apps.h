@@ -20,7 +20,7 @@ struct App {
   bool full_screen;         // draws the whole panel: no theme border or banner over it
   void (*enter)();          // may be null
   void (*exit)();
-  void (*draw)(const DateTime &now);  // a legacy page (the games until batch 3d); null for a native screen (view)
+  void (*draw)(const DateTime &now);  // a legacy page; null for a native screen (view or show)
   // Tap, hold and vertical swipes; true = handled (an unhandled up/down swipe changes the volume).
   bool (*gesture)(Gesture g, int x, int y);
   void (*tick)();           // every loop while open (motion, timers)
@@ -33,6 +33,8 @@ struct App {
   void (*touch)(bool down, int x, int y);
   // A native screen's view (the tools, ui/screens/tool_screen); null for a legacy page (draw).
   void (*view)(model::ToolView &v);
+  // A game's native screen (batch 3d): builds its view and shows it (ui/screens); false in Degraded. Null for the rest.
+  bool (*show)();
 };
 
 // Menu pages: Mode::Tools or Mode::Play.
@@ -49,6 +51,8 @@ void Apps_Draw(const DateTime &now);
 bool Apps_Native();
 // The open app's view; false when it has none.
 bool Apps_ToolView(model::ToolView &v);
+// Shows the open game's native screen; false when it has none or in Degraded.
+bool Apps_Show();
 // Gesture while Mode::App; true = used (a left/right swipe closes the app).
 bool Apps_Gesture(Gesture g, int x, int y);
 bool Apps_TouchDown(int x, int y);  // see App::touch_down

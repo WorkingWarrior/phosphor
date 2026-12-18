@@ -157,7 +157,7 @@ void Apps_Draw(const DateTime &now)
   if (cur && cur->draw) cur->draw(now);
 }
 
-bool Apps_Native() { return cur && cur->view; }
+bool Apps_Native() { return cur && (cur->view || cur->show); }
 
 bool Apps_ToolView(model::ToolView &v)
 {
@@ -165,6 +165,8 @@ bool Apps_ToolView(model::ToolView &v)
   cur->view(v);
   return true;
 }
+
+bool Apps_Show() { return cur && cur->show && cur->show(); }
 
 bool Apps_Gesture(Gesture g, int x, int y)
 {

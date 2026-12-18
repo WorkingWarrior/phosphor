@@ -1,6 +1,9 @@
 #pragma once
 // Small helpers the screens share (internal to ui/screens): plain styled objects, legacy-positioned dot text, change-only
 // setters, and the full-screen RGB565 picture that carries a legacy scene under a native screen until it migrates.
+#include <cstring>
+#include <string>
+
 #include "lvgl.h"
 #include "../fx/digits.h"
 #include "../fx/dot_label.h"
@@ -131,6 +134,55 @@ inline fx::DigitGeom readingGeom(theme::DigitFace f)
     case theme::DigitFace::BasicBlock: return { f, 9, 98, 0, 10 };
   }
   return { f, 70, 100, 12, 12 };
+}
+
+// A text and its look, so it can be aligned again when its text changes.
+struct Text {
+  lv_obj_t *obj = nullptr;
+  fx::DotLook look = {};
+  theme::Ink ink = theme::Ink::Ink;
+  int x = 0, y = 0;
+  int room = 640;  // the widest it may be; a wider text closes up its letters
+  enum Align : uint8_t { Left, Right, Center } align = Left;
+};
+
+// Made with a glowing ink, so it can take any role later (a label made dim has no glow layer).
+inline Text label(lv_obj_t *parent, const theme::ThemeDef &t, theme::Ink ink, int p, int x, int y, Text::Align align = Text::Left)
+{
+  Text l;
+  l.look = theme::textLook(t, theme::Ink::Ink, p);
+  l.obj = text(parent, l.look, x, y);
+  l.ink = theme::Ink::Ink;
+  l.x = x;
+  l.y = y;
+  l.align = align;
+  if (align == Text::Left) l.room = W - x - 8;
+  setLook(l.obj, t, ink);
+  l.ink = ink;
+  return l;
+}
+
+inline void setText(Text &l, const theme::ThemeDef &t, const std::string &s, theme::Ink ink)
+{
+  show(l.obj, !s.empty());
+  if (ink != l.ink) {
+    fx::DotLook k = theme::textLook(t, ink, l.look.p);
+    fx::dotLabelInk(l.obj, k.ink, k.glow, k.glow_c);
+    l.ink = ink;
+  }
+  if (strcmp(lv_label_get_text(fx::dotLabelMain(l.obj)), s.c_str()) == 0) return;
+  fx::dotLabelText(l.obj, s.c_str());
+  int w = fitText(l.obj, l.look, s.c_str(), l.room);
+  if (l.align == Text::Left) return;
+  lv_obj_set_x(l.obj, l.align == Text::Right ? l.x - w : l.x - w / 2);
+}
+
+inline lv_obj_t *outline(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c, int width = 1)
+{
+  lv_obj_t *o = box(parent, x, y, w, h, c, LV_OPA_TRANSP);
+  lv_obj_set_style_border_color(o, c, 0);
+  lv_obj_set_style_border_width(o, width, 0);
+  return o;
 }
 
 // A 640x172 RGB565 picture from the legacy renderer (a scene, a pushed picture) behind the native objects.

@@ -335,6 +335,7 @@ bool Touch349Board::renderNative(const DateTime &now)
   } else if (state.mode == Mode::App) {
     model::ToolView v;
     if (Apps_ToolView(v)) ui::screens::tool(v);
+    else if (!Apps_Show()) return false;
   } else if (Gadget_IsScene(state.mode)) {
     model::SceneView v;
     Gadget_SceneView(now, v);

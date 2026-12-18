@@ -27,6 +27,7 @@ RadioScreen *radio_ = nullptr;
 SceneScreen *scene_ = nullptr;
 MenuScreen *menu_ = nullptr;
 ToolScreen *tool_ = nullptr;
+BlackjackScreen *blackjack_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -59,6 +60,10 @@ void leave()
   if (tool_) {
     toolDelete(tool_);
     tool_ = nullptr;
+  }
+  if (blackjack_) {
+    blackjackDelete(blackjack_);
+    blackjack_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -164,6 +169,19 @@ bool tool(const model::ToolView &v)
     kind_ = Kind::Tool;
   }
   toolUpdate(tool_, v);
+  return true;
+}
+
+bool blackjack(const model::BlackjackView &v, const BlackjackArt &art)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Blackjack) {
+    leave();
+    blackjack_ = blackjackCreate(layer);
+    kind_ = Kind::Blackjack;
+  }
+  blackjackUpdate(blackjack_, v, art);
   return true;
 }
 

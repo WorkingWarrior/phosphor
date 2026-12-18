@@ -1,6 +1,7 @@
 #pragma once
 // What each native screen shows (02-target-architecture.md 4.4 "views"): plain values, texts already translated, built
 // by the owner of the application state for the screen to draw. Pure C++, no LVGL.
+#include <cstdint>
 #include <string>
 
 namespace model {
@@ -143,6 +144,39 @@ struct ToolView {
     bool dark_ink = false;     // the name in black (light colors), else white
     std::string name;
   } lamp;
+};
+
+// Blackjack, "21" (batch 3d): the table, the side column and the dealer's bubble. Texts translated.
+struct BlackjackView {
+  enum class Stage : uint8_t { Start, Table, Over };
+  Stage stage = Stage::Start;
+  static constexpr int MAX_CARDS = 10, HANDS = 10;
+  struct Card {
+    int8_t rank = 0;           // 0 = 2 ... 8 = 10, 9 J, 10 Q, 11 K, 12 A
+    int8_t suit = 0;           // 0 spades, 1 hearts, 2 diamonds, 3 clubs
+    bool down = false;         // its back up (the dealer's hole card)
+    bool shown = false;        // dealt (it may still be sliding in)
+    float slide = 1;           // 0 at the shoe, 1 in its place
+  };
+  Card dealer[MAX_CARDS], player[MAX_CARDS];
+  int n_dealer = 0, n_player = 0;
+  std::string dealer_total, player_total;  // "17", soft "7/17"; empty before the first card lands
+  bool dealer_total_hot = false, player_total_hot = false;  // 21 or over
+  std::string result;          // the hand's result ("YOU WIN"), empty while it is played
+  bool result_hot = false;
+  int player_wins = 0, dealer_wins = 0;
+  enum class Pip : uint8_t { Won, Lost, Push, Live, Later };
+  Pip pips[HANDS] = {};
+  std::string you, house;      // under the score
+  bool one_button = true;      // between hands: one big button (main); in a hand HIT and STAND
+  std::string main, hit, stand;
+  bool buttons_on = false;     // the buttons take a press now
+  bool stand_ring = false;     // one knock heard: STAND unless a second comes
+  std::string bubble;          // the dealer's line, empty: no bubble
+  uint8_t pose = 0;            // 0 idle, 1 blink, 2 talk, 3 smug, 4 sad, 5 shock
+  std::string title, hands;    // the start screen: "21", "10 HANDS"
+  std::string match;           // the match result: "YOU WIN", "HOUSE WINS", "DRAW"
+  bool match_hot = false;
 };
 
 }  // namespace model
