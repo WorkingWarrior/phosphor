@@ -90,6 +90,8 @@ jobs:
           /tmp/tools_test
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/blackjack_test firmware/test/blackjack_host_test.cpp firmware/src/app/games/blackjack.cpp
           /tmp/blackjack_test
+          g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/fener_test firmware/test/fener_host_test.cpp firmware/src/app/games/fener.cpp
+          /tmp/fener_test
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/model_test firmware/test/model_host_test.cpp firmware/src/model/ui_model.cpp
           /tmp/model_test
           g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp

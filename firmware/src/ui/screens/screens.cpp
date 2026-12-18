@@ -28,6 +28,7 @@ SceneScreen *scene_ = nullptr;
 MenuScreen *menu_ = nullptr;
 ToolScreen *tool_ = nullptr;
 BlackjackScreen *blackjack_ = nullptr;
+FenerScreen *fener_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -64,6 +65,10 @@ void leave()
   if (blackjack_) {
     blackjackDelete(blackjack_);
     blackjack_ = nullptr;
+  }
+  if (fener_) {
+    fenerDelete(fener_);
+    fener_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -182,6 +187,19 @@ bool blackjack(const model::BlackjackView &v, const BlackjackArt &art)
     kind_ = Kind::Blackjack;
   }
   blackjackUpdate(blackjack_, v, art);
+  return true;
+}
+
+bool fener(const model::FenerView &v, const FenerArt &art)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Fener) {
+    leave();
+    fener_ = fenerCreate(layer, art);
+    kind_ = Kind::Fener;
+  }
+  fenerUpdate(fener_, v);
   return true;
 }
 

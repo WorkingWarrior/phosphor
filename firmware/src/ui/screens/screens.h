@@ -6,13 +6,14 @@
 #include "../../model/views.h"
 #include "../theme/theme_def.h"
 #include "blackjack_screen.h"
+#include "fener_screen.h"
 #include "radio_screen.h"
 #include "scene_screen.h"
 #include "weather_screen.h"
 
 namespace ui::screens {
 
-enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Gallery };
+enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Fener, Gallery };
 
 // The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
 void setTheme(theme::Id id);
@@ -34,6 +35,8 @@ bool menu(const model::MenuView &v);
 bool tool(const model::ToolView &v);
 // Shows the Blackjack game, its dealer from art. False in Degraded.
 bool blackjack(const model::BlackjackView &v, const BlackjackArt &art);
+// Shows the lighthouse keeper game; art is read when the screen is made. False in Degraded.
+bool fener(const model::FenerView &v, const FenerArt &art);
 // The development gallery (CONFIG_PHOSPHOR_UI_GALLERY); overlays: the volume and banner overlays on top (the
 // brightness overlay's scrim would hide them; POST /brightness shows it).
 // False in Degraded or when the gallery is not built.

@@ -179,4 +179,17 @@ struct BlackjackView {
   bool match_hot = false;
 };
 
+// Fener Bekcisi, the lighthouse keeper (batch 3d): an LCD game, the same in every theme. Which LCD segments are lit,
+// and the printed card over the glass on the title and pause screens. Texts translated.
+struct FenerView {
+  static constexpr int MAX_SEGS = 96;
+  int segs = 0;               // segments in use (the art's count)
+  bool lit[MAX_SEGS] = {};
+  enum class Card : uint8_t { None, Title, Pause } card = Card::None;
+  std::string game[2];        // title: "GAME A", "GAME B"
+  std::string seas[2];        // title: "CALM SEAS", "BUSY SEAS"
+  std::string click;          // title: "CLICK ON" / "CLICK OFF"
+  std::string pause, resume, leave;  // pause card: "PAUSE", "TAP: CONTINUE", "SWIPE SIDEWAYS: MENU"
+};
+
 }  // namespace model
