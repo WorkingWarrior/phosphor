@@ -7,6 +7,7 @@
 #include "menu_screen.h"
 #include "radio_screen.h"
 #include "scene_screen.h"
+#include "system_screen.h"
 #include "timer_screen.h"
 #include "tool_screen.h"
 #include "weather_screen.h"
@@ -30,6 +31,7 @@ ToolScreen *tool_ = nullptr;
 BlackjackScreen *blackjack_ = nullptr;
 FenerScreen *fener_ = nullptr;
 RunnerScreen *runner_ = nullptr;
+SystemScreen *system_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -74,6 +76,10 @@ void leave()
   if (runner_) {
     runnerDelete(runner_);
     runner_ = nullptr;
+  }
+  if (system_) {
+    systemDelete(system_);
+    system_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -218,6 +224,74 @@ bool runner(const model::RunnerView &v, const RunnerArt &art)
     kind_ = Kind::Runner;
   }
   runnerUpdate(runner_, v);
+  return true;
+}
+
+namespace {
+// The system page up, or nullptr when another screen (or another system page) is up.
+SystemScreen *systemUp(SystemKind k) { return kind_ == Kind::System && systemKind(system_) == k ? system_ : nullptr; }
+void systemShow(SystemScreen *s)  // after leave(): one screen at a time
+{
+  system_ = s;
+  kind_ = Kind::System;
+}
+}  // namespace
+
+bool info(const model::InfoView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (!systemUp(SystemKind::Info)) {
+    leave();
+    systemShow(infoCreate(layer));
+  }
+  infoUpdate(system_, v);
+  return true;
+}
+
+bool message(const model::MessageView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (!systemShows(systemUp(SystemKind::Message), v)) {
+    leave();
+    systemShow(messageCreate(layer, v));
+  }
+  messageUpdate(system_, v);
+  return true;
+}
+
+bool notice(const model::NoticeView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (!systemShows(systemUp(SystemKind::Notice), v)) {
+    leave();
+    systemShow(noticeCreate(layer, v));
+  }
+  return true;
+}
+
+bool setup(const model::SetupView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (!systemShows(systemUp(SystemKind::Setup), v)) {
+    leave();
+    systemShow(setupCreate(layer, v));
+  }
+  return true;
+}
+
+bool image(const uint16_t *px)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (!systemUp(SystemKind::Image)) {
+    leave();
+    systemShow(imageCreate(layer));
+  }
+  imageUpdate(system_, px);
   return true;
 }
 

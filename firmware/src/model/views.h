@@ -201,4 +201,41 @@ struct RunnerView {
   bool world_moved = false;         // the world picture changed since the last view
 };
 
+// The system pages (batch 3e): the board's status in a page header, device information, a text message, a short
+// notice, the Wi-Fi setup steps. Texts translated.
+struct StatusView {
+  int batt_pct = 0;     // 0..100
+  bool charging = false;
+  int wifi_bars = 0;    // 0: offline, 1..3 by signal
+};
+
+struct InfoView {
+  static constexpr int ROWS = 9;
+  std::string title;           // "SYSTEM"
+  StatusView status;
+  std::string label[ROWS], value[ROWS];
+  int left_rows = 0;           // rows in the left column; the rest go right
+  int rows = 0;
+  std::string hint;            // the controls, bottom line
+};
+
+struct MessageView {
+  std::string title;           // empty: no header, the text takes the whole page
+  StatusView status;           // shown with a title
+  std::string text;            // fitted at the largest pitch that fits; '\n' breaks a line
+  std::string hint;            // "TAP: BACK TO THE CLOCK"
+};
+
+struct NoticeView {
+  std::string title, line;
+};
+
+struct SetupView {
+  std::string title;           // "WI-FI SETUP"
+  std::string steps[4];        // the four steps; steps[0] is followed by the network name
+  std::string network;         // the setup access point's name, bright
+  std::string footer;          // "IF NO PAGE OPENS, GO TO 192.168.4.1"
+  std::string qr;              // the QR payload (join the network)
+};
+
 }  // namespace model

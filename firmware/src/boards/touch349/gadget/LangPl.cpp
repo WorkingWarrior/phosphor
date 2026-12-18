@@ -221,6 +221,7 @@ static const lang::Entry LANG_PL[] = {
   { "SWIPE SIDEWAYS: MENU", "GEST W BOK: MENU" },
   { "SWIPE UP/DOWN: PICK AN ITEM", "GÓRA/DÓŁ: WYBIERZ POZYCJĘ" },
   { "SWIPE UP/DOWN: VOLUME", "GÓRA/DÓŁ: GŁOŚNOŚĆ" },
+  { "SYSTEM", "SYSTEM" },
   { "Shuffled by hand. Mine.", "Tasowane ręcznie. Przeze mnie." },
   { "Stop it. I'm ticklish.", "Przestań. Mam łaskotki." },
   { "T", "R" },

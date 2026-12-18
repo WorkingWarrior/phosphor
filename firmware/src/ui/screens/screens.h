@@ -10,11 +10,12 @@
 #include "runner_screen.h"
 #include "radio_screen.h"
 #include "scene_screen.h"
+#include "system_screen.h"
 #include "weather_screen.h"
 
 namespace ui::screens {
 
-enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Fener, Runner, Gallery };
+enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Fener, Runner, System, Gallery };
 
 // The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
 void setTheme(theme::Id id);
@@ -40,6 +41,13 @@ bool blackjack(const model::BlackjackView &v, const BlackjackArt &art);
 bool fener(const model::FenerView &v, const FenerArt &art);
 // Shows the endless runner; art is read when the screen is made. False in Degraded.
 bool runner(const model::RunnerView &v, const RunnerArt &art);
+// The system pages (batch 3e): device information (updated in place), a message, a notice, the Wi-Fi setup (each
+// made anew when its texts change), a pushed picture. False in Degraded.
+bool info(const model::InfoView &v);
+bool message(const model::MessageView &v);
+bool notice(const model::NoticeView &v);
+bool setup(const model::SetupView &v);
+bool image(const uint16_t *px);
 // The development gallery (CONFIG_PHOSPHOR_UI_GALLERY); overlays: the volume and banner overlays on top (the
 // brightness overlay's scrim would hide them; POST /brightness shows it).
 // False in Degraded or when the gallery is not built.

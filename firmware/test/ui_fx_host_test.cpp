@@ -1,6 +1,6 @@
 // Host tests of the pure parts of ui/theme and ui/fx: the theme table, glyph resolution, dot rasterization and the
-// digit geometry of the four digit faces.
-//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp && /tmp/ui_fx_test
+// digit geometry of the four digit faces, the text fitting of the system pages.
+//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp firmware/src/ui/fx/text_fit.cpp && /tmp/ui_fx_test
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -8,6 +8,7 @@
 #include "ui/fx/digit_runs.h"
 #include "ui/fx/dot_raster.h"
 #include "ui/fx/glyphs.h"
+#include "ui/fx/text_fit.h"
 #include "ui/theme/theme_def.h"
 
 static int fails = 0;
@@ -142,12 +143,48 @@ static void digits()
   CHECK(fx::digitRuns(seg, "88:88", runs, 3, &w) == 3, "capped at max");
 }
 
+static void textFit()
+{
+  using fx::Face;
+  // VFD: 6 px per glyph and 11 px per line at pitch 1
+  auto w = fx::wrapText(Face::Vfd, 2, "HELLO WORLD AGAIN", 12 * 11);  // 11 glyphs a line
+  CHECK(w.size() == 2 && w[0] == "HELLO WORLD" && w[1] == "AGAIN", "wrap: %zu '%s'", w.size(), w.empty() ? "" : w[0].c_str());
+  w = fx::wrapText(Face::Vfd, 1, "A\nB\n", 600);
+  CHECK(w.size() == 2 && w[0] == "A" && w[1] == "B", "newlines: %zu", w.size());
+  w = fx::wrapText(Face::Vfd, 1, "\n\nX", 600);
+  CHECK(w.size() == 3 && w[0].empty() && w[2] == "X", "blank lines kept: %zu", w.size());
+  w = fx::wrapText(Face::Vfd, 1, "ABCDEFGHIJ", 6 * 4);  // a word wider than the box breaks between letters
+  CHECK(w.size() == 3 && w[0] == "ABCD" && w[2] == "IJ", "break: %zu", w.size());
+  w = fx::wrapText(Face::Vfd, 1, "\xc5\x81\xc3\xb3" "d\xc5\xba", 6 * 2);  // Łódź: letters, not bytes
+  CHECK(w.size() == 2 && w[0] == "\xc5\x81\xc3\xb3" && w[1] == "d\xc5\xba", "utf-8: %zu", w.size());
+  w = fx::wrapText(Face::C64, 1, "AB CD", 8 * 5);  // 8 px per glyph: "AB CD" fits exactly
+  CHECK(w.size() == 1, "machine advance: %zu", w.size());
+
+  fx::TextFit f = fx::fitText(Face::Vfd, "HI", 600, 160, 5, 1);
+  CHECK(f.p == 5 && f.lines.size() == 1 && !f.cut, "short text: largest pitch %d", f.p);
+  // 40 glyphs: at p5 (30 px each) 20 a line in 600 px, 2 lines x 55 px = 110 <= 120
+  std::string forty(19, 'A');
+  forty += ' ';
+  forty += std::string(20, 'B');
+  f = fx::fitText(Face::Vfd, forty.c_str(), 600, 120, 5, 1);
+  CHECK(f.p == 5 && f.lines.size() == 2, "two lines at p5: p %d n %zu", f.p, f.lines.size());
+  f = fx::fitText(Face::Vfd, forty.c_str(), 600, 100, 5, 1);  // 110 > 100: p4 (24 px, 25 a line), 2 x 44 = 88
+  CHECK(f.p == 4 && f.lines.size() == 2, "steps down: p %d n %zu", f.p, f.lines.size());
+  std::string lots;
+  for (int i = 0; i < 400; i++) lots += "WORD ";
+  f = fx::fitText(Face::Vfd, lots.c_str(), 600, 110, 5, 1);  // p1: 10 rows of 11 px
+  CHECK(f.p == 1 && f.cut && f.lines.size() == 10, "cut: p %d n %zu cut %d", f.p, f.lines.size(), f.cut);
+  f = fx::fitText(Face::Vfd, lots.c_str(), 600, 5, 5, 1);
+  CHECK(f.lines.size() == 1 && f.cut, "always one line: %zu", f.lines.size());
+}
+
 int main()
 {
   themes();
   glyphs();
   raster();
   digits();
+  textFit();
   if (fails) {
     std::printf("%d FAILED\n", fails);
     return 1;

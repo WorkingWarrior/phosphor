@@ -16,7 +16,6 @@
 #include <freertos/semphr.h>
 #include "../../core/Board.h"
 #include "../../hw/i2c_bsp.h"
-#include "U8g2Canvas.h"
 #include "gadget/Gadget.h"
 #include "../../core/BatteryGuard.h"
 #include "../../ui/runtime/gesture.h"
@@ -125,8 +124,11 @@ class Touch349Board : public Board {
   void syncOverlays(bool native);
   // Draws the page as a native screen when it has one (Touch349Ui.cpp); false: draw it the old way.
   bool renderNative(const DateTime &now);
+  static bool nativeMode(Mode m);
+  // Shows the native screen just built and sends it to the panel now (Touch349Ui.cpp).
+  void presentNative(bool overlays);
   void pushAnim(const uint16_t *frame);  // a transition frame to the panel, at the squeeze animation's fixed pace
-  // Sends what the U8g2 pages drew.
+  // Sends what the legacy pages drew into the canvas.
   void pushCanvas() { show(canvas_); }
 
   I2cMasterBus i2c_;        // RTC, TCA9554
@@ -136,7 +138,6 @@ class Touch349Board : public Board {
   char rev_info_[24] = "";
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
-  U8g2Canvas page_;
 
   app::DisplayPolicy light_;  // saved brightness (NVS rlcd/bright), temporary dimming, BOOT steps
   int lightPct() const { return light_.applied(); }

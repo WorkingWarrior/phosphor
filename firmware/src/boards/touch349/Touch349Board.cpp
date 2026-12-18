@@ -111,10 +111,6 @@ void Touch349Board::begin()
     ESP_LOGE("touch349", "out of memory for canvas");
     return;
   }
-  page_.begin(canvas_, WIDTH, HEIGHT);
-  // Light text on a near-black ground.
-  page_.setColors(0xEF5D, 0x0841);
-
   initPanel();
   initBacklight();
   powerBegin();
