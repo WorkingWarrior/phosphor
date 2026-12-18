@@ -55,6 +55,9 @@ struct WeatherView {
     bool shown = false;
     Sky sky = Sky::Unknown;
     std::string name, t_max;  // "WED", "12"
+    std::string t_min;        // the forecast view (a tap on the page): the low, "3"
+    std::string rain;         // "RAIN 62%", empty when unknown
+    bool rain_hot = false;    // 50 % or more
   } days[3];
 };
 

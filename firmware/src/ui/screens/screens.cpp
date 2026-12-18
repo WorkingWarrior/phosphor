@@ -25,6 +25,7 @@ Kind kind_ = Kind::None;
 ClockScreen *clock_ = nullptr;
 TimerScreen *timer_ = nullptr;
 WeatherScreen *weather_ = nullptr;
+ForecastScreen *forecast_ = nullptr;
 RadioScreen *radio_ = nullptr;
 SceneScreen *scene_ = nullptr;
 MenuScreen *menu_ = nullptr;
@@ -50,6 +51,10 @@ void leave()
   if (weather_) {
     weatherDelete(weather_);
     weather_ = nullptr;
+  }
+  if (forecast_) {
+    forecastDelete(forecast_);
+    forecast_ = nullptr;
   }
   if (radio_) {
     radioDelete(radio_);
@@ -140,6 +145,19 @@ bool weather(const model::WeatherView &v, const WeatherArt &art)
     kind_ = Kind::Weather;
   }
   weatherUpdate(weather_, v, art);
+  return true;
+}
+
+bool forecast(const model::WeatherView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Forecast) {
+    leave();
+    forecast_ = forecastCreate(layer);
+    kind_ = Kind::Forecast;
+  }
+  forecastUpdate(forecast_, v);
   return true;
 }
 

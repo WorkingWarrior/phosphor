@@ -22,4 +22,10 @@ WeatherScreen *weatherCreate(lv_obj_t *parent);
 void weatherUpdate(WeatherScreen *s, const model::WeatherView &v, const WeatherArt &art);
 void weatherDelete(WeatherScreen *s);
 
+// The forecast view (a tap on the weather page): the next three days side by side, big, on the theme's surface.
+struct ForecastScreen;
+ForecastScreen *forecastCreate(lv_obj_t *parent);
+void forecastUpdate(ForecastScreen *s, const model::WeatherView &v);
+void forecastDelete(ForecastScreen *s);
+
 }  // namespace ui::screens

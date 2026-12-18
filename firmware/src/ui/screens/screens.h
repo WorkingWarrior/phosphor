@@ -16,7 +16,7 @@
 
 namespace ui::screens {
 
-enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Fener, Runner, System, Settings, Gallery };
+enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Fener, Runner, System, Settings, Forecast, Gallery };
 
 // The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
 void setTheme(theme::Id id);
@@ -27,6 +27,8 @@ bool clock(const model::ClockView &v, const uint16_t *art);
 bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed);
 // Shows the weather page over the legacy sky (art). False in Degraded.
 bool weather(const model::WeatherView &v, const WeatherArt &art);
+// Shows the weather page's forecast view (the next three days). False in Degraded.
+bool forecast(const model::WeatherView &v);
 // Shows the radio page; art: the Amiga's backdrop and the companion's cells. False in Degraded.
 bool radio(const model::RadioView &v, const RadioArt &art);
 // Shows an ambient scene: its pixels from art (the same raster for every scene: the board's current one), the corner

@@ -100,3 +100,4 @@ why, and which captures show it. The owner reviews this list against `reference/
 | Settings, Wi-Fi network name | cut at 17 characters | wrapped | nothing hidden |
 | Settings, "hold again" question | the legacy banner drawn into the page | the native banner component | same banner as the other native pages |
 | C64 settings | selected row and value in the light ink | the stage 2 C64 roles: the selected row and value in `Ink`, darker than `Dim` on this theme | theme roles as on the other C64 native pages; same open contrast item as 3c |
+| Weather forecast view (a tap on the weather page) | VFD kit text and 9 x 5 icons with gaps between the dots, a glow behind them on VFD | the same layout in the theme's dot face; the icons are solid 6 px blocks with no glow; the low and the rain chance in `Dim`, the rain chance in `Accent` from 50 % | last legacy page; the layout is unchanged |

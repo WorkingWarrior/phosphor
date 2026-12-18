@@ -25,7 +25,6 @@
 #include "../../../core/UpdateCheck.h"
 #include "Fireplace.h"
 #include "Fishtank.h"
-#include "Forecast.h"
 #include "Hourglass.h"
 #include "Lava.h"
 #include "Motion.h"
@@ -596,16 +595,7 @@ static bool forecastOn()
   return false;
 }
 
-// The next days (a tap on the weather page): still the legacy renderer's.
-static void drawWeather()
-{
-  WeatherNow w = Weather_Get();
-  const char *days[3];
-  for (int i = 0; i < 3; i++) days[i] = w.next[i].weekday < 0 ? "--" : weekdayName(w.next[i].weekday);
-  Forecast_Draw(w, days);
-}
-
-bool Gadget_WeatherNative() { return !forecastOn(); }
+bool Gadget_ForecastOn() { return forecastOn(); }
 
 static Sky shownSky(const WeatherNow &w) { return sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown; }
 static bool shownDay(const WeatherNow &w) { return sky_force >= 0 ? !sky_night : w.day; }
@@ -633,6 +623,9 @@ void Gadget_WeatherView(model::WeatherView &v)
     v.days[i].sky = (model::Sky)d.sky;
     v.days[i].name = weekdayName(d.weekday);
     v.days[i].t_max = std::to_string(d.t_max);
+    v.days[i].t_min = std::to_string(d.t_min);
+    v.days[i].rain = d.rain >= 0 ? std::string(T("RAIN ")) + Percent(d.rain) : std::string();
+    v.days[i].rain_hot = d.rain >= 50;
   }
 }
 
@@ -906,7 +899,6 @@ ui::screens::SceneArt Gadget_SceneArt() { return { sceneRaster, nullptr }; }
 void Gadget_Render(const DateTime &now)
 {
   switch (state.mode) {
-    case Mode::Weather: drawWeather(); break;
     case Mode::App: Apps_Draw(now); break;
     default: break;
   }

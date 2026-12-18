@@ -216,4 +216,68 @@ void weatherDelete(WeatherScreen *s)
   delete s;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The forecast view
+// ---------------------------------------------------------------------------------------------------------------------
+
+struct ForecastScreen {
+  struct Col {
+    lv_obj_t *icon = nullptr;
+    Text name, hi, lo, rain, none;
+  } cols[3];
+  lv_obj_t *root = nullptr;
+};
+
+ForecastScreen *forecastCreate(lv_obj_t *parent)
+{
+  const theme::ThemeDef &t = theme::current();
+  auto *s = new ForecastScreen;
+  s->root = screenRoot(parent);
+  for (int i = 0; i < 3; i++) {
+    ForecastScreen::Col &c = s->cols[i];
+    const int cx = 106 + i * 214;
+    if (i) box(s->root, cx - 107, 14, 1, 144, theme::inkColor(t, Ink::Ghost));
+    c.name = label(s->root, t, Ink::Dim, 3, cx, 12, Text::Center);
+    c.icon = fx::sprite(s->root, CLOUD, 5, 6, theme::inkColor(t, Ink::Ink));
+    lv_obj_set_pos(c.icon, cx - 27, 52);
+    c.hi = label(s->root, t, Ink::Ink, 4, cx - 36, 100, Text::Center);
+    c.lo = label(s->root, t, Ink::Dim, 3, cx + 56, 108, Text::Center);
+    c.rain = label(s->root, t, Ink::Dim, 2, cx, 142, Text::Center);
+    c.none = label(s->root, t, Ink::Ghost, 3, cx, 70, Text::Center);
+    for (Text *l : { &c.name, &c.rain, &c.none }) l->room = 200;
+    c.hi.room = 120;
+    c.lo.room = 80;
+  }
+  if (t.border_w) {
+    lv_obj_t *f = box(s->root, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
+    lv_obj_add_style(f, &theme::styles().frame, 0);
+  }
+  return s;
+}
+
+void forecastUpdate(ForecastScreen *s, const model::WeatherView &v)
+{
+  const theme::ThemeDef &t = theme::current();
+  for (int i = 0; i < 3; i++) {
+    ForecastScreen::Col &c = s->cols[i];
+    const model::WeatherView::Day &d = v.days[i];
+    setText(c.none, t, d.shown ? "" : "--", Ink::Ghost);
+    setText(c.name, t, d.shown ? d.name : "", Ink::Dim);
+    setText(c.hi, t, d.shown ? d.t_max + "\xc2\xb0" : "", Ink::Ink);
+    setText(c.lo, t, d.shown ? d.t_min + "\xc2\xb0" : "", Ink::Dim);
+    setText(c.rain, t, d.shown ? d.rain : "", d.rain_hot ? Ink::Accent : Ink::Dim);
+    show(c.icon, d.shown);
+    if (!d.shown) continue;
+    fx::spriteRows(c.icon, icon(d.sky), 5);
+    fx::spriteColor(c.icon, theme::inkColor(t, d.sky == Sky::Clear ? Ink::Accent : Ink::Ink));
+  }
+}
+
+void forecastDelete(ForecastScreen *s)
+{
+  if (!s) return;
+  lv_obj_delete(s->root);
+  delete s;
+}
+
 }  // namespace ui::screens

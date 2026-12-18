@@ -170,7 +170,7 @@ static void degradedSettings(uint16_t *cv)
 
 void Touch349Board::render(const DateTime &now)
 {
-  if (Gadget_Draws(state.mode) && !nativeMode(state.mode)) {  // the page still drawn the old way (the forecast)
+  if (Gadget_Draws(state.mode) && !nativeMode(state.mode)) {  // a legacy app page (none is left)
     Gadget_Render(now);
     pushCanvas();
     return;
@@ -199,17 +199,17 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// The pages with a native screen: every page but those Gadget_Render still draws.
+// The pages with a native screen: every page but a legacy app page (Gadget_Render; no app has one now).
 bool Touch349Board::nativeMode(Mode m)
 {
   return m == Mode::Clock || m == Mode::Timer || m == Mode::Radio || Gadget_IsScene(m) ||
-         (m == Mode::Weather && Gadget_WeatherNative()) || m == Mode::Tools || m == Mode::Play ||
+         m == Mode::Weather || m == Mode::Tools || m == Mode::Play ||
          (m == Mode::App && Apps_Native()) || m == Mode::Info || m == Mode::Message || m == Mode::Image ||
          m == Mode::Settings;
 }
 
 // The native pages (ui/screens): clock, timer, weather, radio (batch 3a), the scenes (3b), the Tools and Play menus and
-// the tools (3c), the games (3d), information, message, pushed image and settings (3e). False in Degraded.
+// the tools (3c), the games (3d), information, message, pushed image, settings and the forecast (3e). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme((ui::theme::Id)theme::current());
@@ -245,9 +245,13 @@ bool Touch349Board::renderNative(const DateTime &now)
   } else if (state.mode == Mode::Weather) {
     model::WeatherView v;
     Gadget_WeatherView(v);
-    ui::screens::WeatherArt art;
-    Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
-    ui::screens::weather(v, art);
+    if (Gadget_ForecastOn()) {
+      ui::screens::forecast(v);
+    } else {
+      ui::screens::WeatherArt art;
+      Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
+      ui::screens::weather(v, art);
+    }
   } else if (state.mode == Mode::Tools || state.mode == Mode::Play) {
     if (Apps_Count(state.mode) == 0) {  // /page play while no game is listed
       state.mode = Mode::Clock;

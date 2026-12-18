@@ -30,8 +30,8 @@ void Gadget_TimerView(model::TimerView &v);
 // The timer's legacy picture and rocket in the canvas. fresh: the canvas may hold something else (redraw it);
 // changed: set when the pixels changed.
 const uint16_t *Gadget_TimerArt(bool fresh, bool &changed);
-// The weather page: native unless the next days are up (a tap; legacy until they migrate).
-bool Gadget_WeatherNative();
+// The weather page shows the next days (a tap on it, for a while): ui::screens::forecast instead of the sky.
+bool Gadget_ForecastOn();
 void Gadget_WeatherView(model::WeatherView &v);
 // The sky under the native page: the VFD's matrix cells, or the machines' picture (redrawn when fresh, on a change, or
 // while it moves).

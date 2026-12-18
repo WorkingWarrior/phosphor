@@ -605,7 +605,7 @@ Theme atari, display on, no radio; 2 s settle, 10 s `/diag` window (`sysbench.py
 
 | Item | State |
 |---|---|
-| Weather forecast view still drawn by `Gadget_Render` through the bridge | Open: the last legacy page; to migrate before stage 5 removes the bridge |
+| Weather forecast view | Done after the first 3e commit: native `ForecastScreen` (`ui/screens/weather_screen`), `Forecast.cpp` deleted. [HW] four themes, the tap toggles both ways, 2 x 40 forecast/weather toggles with theme switches: LVGL used 11 992 -> 11 988 -> 11 996 B (269 blocks), PSRAM and internal flat. In the forecast (atari) main CPU 1.3 %, 0.1 pushes/s, render 0.6 ms avg; it renders at the weather page's 16.7 Hz frame period and pushes only on change, 33 wakes/s (the weather page's period). Stage 0 had no separate forecast figure. No page draws through `Gadget_Render` now; the path stays for an app with a legacy `draw` (none left) until stage 5 removes the bridge |
 | Settings Wi-Fi item: compose ~30 ms on each signal change | Accepted: 0.8 % CPU, below the stage 0 settings page (1.2 %) |
 | Settings on the 8 px faces: long lines close their letters by up to two pitches | Deliberate (`visual-changes.md`); open for the closure gate's visual review |
 | Setup QR and OTA/Wi-Fi notices not checked on a real portal or update | Open closure items |
