@@ -76,3 +76,14 @@ why, and which captures show it. The owner reviews this list against `reference/
 | Level, machines | wood beam with outlined `mtext` labels | vial and round vial outlines in the frame color, bubble/dot in ink or accent when level, texts in the theme's text face | palette roles and the theme text face |
 | Lamp | unchanged: the whole screen in the lamp color, the name on a plate for 1.5 s | same; the banner is hidden while the lamp is open | — |
 | Texts on the C64 | white with a dark shadow | the theme ink (light purple) on the surface | the stage 2 C64 palette roles, as on the other native pages |
+
+## Stage 3d: games
+
+| Where | Legacy | Native | Why |
+|---|---|---|---|
+| 21, match line and hand result | long Polish lines overflowed the felt | a line wider than its room closes up its letters (`fitText`) | readable inside the felt |
+| Keeper | the unlit segments drawn per frame over the backdrop, then the shadows and the lit segments | the unlit segments baked into the backdrop once; shadows and lit segments as images over it | the shadow now falls on the baked ghost instead of under it: a sub-LSB color difference where a lit segment's shadow meets a ghost |
+| Runner, panels | the title and hint lines at fixed sizes; on the machines' wider fonts and in Polish they ran out of the panel and over the best score | a line too wide for the panel takes the largest smaller pitch that fits, then closes up its letters | the text stays inside the panel |
+| Runner, score and best score | could reach under the panel on the machines' fonts | closed up to end before the panel | the panel no longer covers them |
+| Runner, C64 frame | border rectangles drawn into the picture on C64 only | the theme's `styles().frame` box (only the C64 has one) | the frame is the theme's style, as on the other native pages |
+| Runner, debug frame times | `show_fps` drew gap/draw times at the top right | removed | the frame split is in `/diag` |

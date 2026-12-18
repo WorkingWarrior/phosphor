@@ -482,4 +482,79 @@ display on, no radio.
 | C64 texts in the light purple ink on the dark purple surface | Lower contrast than the legacy white; the stage 2 C64 roles. Open for the closure gate's visual review |
 | Lamp rainbow 20.8 % CPU, one full transfer per frame | Inherent: every pixel changes; no stage 0 number |
 | Tools' animated states not compared with stage 0 | Open validation item (stage 0 measured the menus only) |
-| Games still draw through the legacy renderer (Apps_Draw, `App::draw`) | 3d |
+| Games still draw through the legacy renderer (Apps_Draw, `App::draw`) | Done in 3d |
+
+### 3d: the three games native [HW] V2
+
+The 21 table, the Lighthouse Keeper and the Runner are native screens (`ui/screens/blackjack_screen`,
+`fener_screen`, `runner_screen`, from `model::BlackjackView`, `FenerView`, `RunnerView`). Their rules moved to
+`app/games/` with no clock, NVS, sound or sensor access and an injected random source: `blackjack` (deal, dealer on
+soft 17, settling, the 10-hand match, knock input), `fener` (ship spawning by score, lanes and the gap rule, saves,
+wrecks, misses and the bonus, pace, pause, tunes), `runner` (title, run, game over, best score, retry delay, zone
+banner, sounds; the world's physics stay in `runner_sim.h`, moved there with `git mv` from `gadget/RunnerSim.h`, which
+`runner_fair_test` still runs). Each has a host test in CI (ASan/UBSan); the fener and runner tests were checked by
+mutation (fener 6/6, runner 6/6 mutants killed) [HOST]. The `gadget/Game*.cpp` files are glue: clock, `esp_random`,
+NVS (same keys: `play/fener_hiA`, `fener_hiB`, `fener_tick`, `games/run_hi2`; written only on change), speaker, the
+knock sensor, translated texts. `App::show` (added with 21) is the screens' hook; no game uses `App::draw` any more.
+
+- Keeper: the LCD backdrop with the unlit segments baked in is one RGB565 image; each of the 85 segments is an A8
+  image in ink plus an A8 shadow, shown or hidden on change only.
+- Runner: the scrolling world (scenery, obstacles, runner) is a pixel surface (02 6.2) the glue rasterises straight
+  into the frame buffer when LVGL redraws the whole strip; score, panels and the theme frame are LVGL objects over it.
+  The world is redrawn only while it moves: in a run, and on the game-over screen while snow falls or a flyer is in
+  sight. The legacy page redrew everything at 80 ms on the title and game-over screens.
+
+Game states from a fresh boot, theme atari, display on, no radio; 10 s `/diag` windows after 2 s settle
+(`gamebench.py`: 21 start, 21 player turn after a tap at 573,142, keeper title, keeper game A after a tap at 200,100,
+runner title, runner after a tap at 300,60, which runs into the first crate within a second, so the window is the
+game-over screen). Stage 0 is c7a955f with the stage 1 `core/Diag` grafted (its render time includes the push; it has
+no averages).
+
+| state | stage 0 CPU % / fps / pushes/s / wakes/s | 3d CPU % / fps / pushes/s / wakes/s | 3d render | 3d compose | 3d push |
+|---|---|---|---|---|---|
+| 21 start | 22.3 / 15.2 / 15.2 / 15.3 | 2.3 / 14.9 / 1.0 / 27.8 | 0.8/6.0 | 8.6/9.4 | 14.5/15.1 |
+| 21 player turn | 21.8 / 14.3 / 14.3 / 14.4 | 1.9 / 14.4 / 0.6 / 28.0 | 0.8/5.8 | 8.7/9.5 | 14.4/14.7 |
+| keeper title | 39.7 / 24.4 / 24.4 / 24.6 | 4.2 / 24.4 / 2.0 / 24.5 | 0.2/0.9 | 21.2/40.6 | 14.2/14.9 |
+| keeper game A | 37.8 / 24.4 / 24.4 / 29.1 | 4.1 / 24.5 / 2.6 / 52.4 | 0.2/1.0 | 10.9/46.2 | 14.3/15.3 |
+| runner title | 16.6 / 12.5 / 12.5 / 35.3 | 0.6 / 12.5 / 0.0 / 25.0 | 0.3/0.3 | — | — |
+| runner game over (crate) | 16.4 / 12.5 / 12.5 / 35.8 | 0.6 / 12.5 / 0.0 / 25.0 | 0.3/0.3 | — | — |
+
+The run itself (`runwin.py`: 6 runs, the window is the first 0.8 s before the first crate, atari), native against
+the legacy runner of e6a47cd (the commit before the migration; stage 0 has no number for this window):
+
+| runner, running | CPU % | fps = pushes/s | render | compose | push |
+|---|---|---|---|---|---|
+| legacy (e6a47cd) | 46.8-47.0 | 22.7 | 9.8-10.0/13-14 | 18.2-18.4/19-23 | 14.1-14.3/15-18 |
+| native (8dfc4db) | 45.3-45.4 | 34.6 | 0.5-0.6/0.8-1.7 | 12.5-12.7/15-18 | 14.2-14.3/15-18 |
+
+- In a run the frame period is 1 ms (as before): the loop renders as fast as compose plus push allow, so the native
+  page draws 52 % more frames at the same CPU. The game's physics steps by 8 ms whatever the frame rate.
+- Keeper compose: of the title's ~20 ms, the fixed refresh cost is ~9 ms (also seen on 21), the shadow images ~6 ms,
+  the backdrop ~3 ms (measured by removing each). Spikes of up to 46-116 ms appear in game A windows at game over,
+  when all segments blink lit at once, and at the return to the title; input is ignored then.
+- Fener screen: LVGL peak ~321 KB while it is open (220 KB backdrop plus the masks), freed on leave.
+- Leak checks, 2 x 12 cycles each with a theme switch per cycle:
+  21 (play -> 21 -> 3 taps -> poke -> theme -> clock): LVGL used 13 568 (after boot history) -> 11 336 -> 11 336 B
+  (308 -> 250 -> 250 blocks), PSRAM free 6 863 324 -> 6 865 788 -> 6 865 788, internal 58 364 -> 58 232 -> 58 236.
+  Keeper (play -> keeper -> game A -> pause hold -> theme -> clock): LVGL used 10 996 -> 10 508 -> 10 528 B
+  (256 -> 233 -> 233), PSRAM free 6 917 336 -> 6 917 916 -> 6 917 896, internal 58 124 -> 58 236 -> 58 360.
+  Runner (play -> runner -> run -> jump -> theme -> retry -> clock): LVGL used 10 140 -> 13 200 -> 13 212 B
+  (226 -> 300 -> 300; the first run fills the font and image caches of the four themes), PSRAM free
+  7 139 500 -> 7 136 144 -> 7 136 132, internal 58 012 -> 57 884 -> 58 244. No growth on the second run in any game.
+- Gestures [HW] via `/cmd touch`: 21 full match by taps to the end (`ZNOWU`), poke bubble, hit and stand, dealer bust;
+  keeper start, keeper moves, ships move, a miss lights, hold pauses, tap resumes, swipe left leaves; runner tap starts,
+  upper half jumps, crash, retry after the delay. A theme switch mid-game keeps the game's state and rebuilds the
+  screen in the new theme (21 mid-hand, keeper paused, runner on the game-over screen).
+- Screens: all three games captured in four themes (title, play, game over); differences in `visual-changes.md`.
+- Not measured: the runner's later zones (desert, city, snow) and their banner on hardware (the host test covers the
+  banner timer); a full keeper game to its natural end at high pace; the Degraded fallback of the game pages.
+
+### Regressions and risks after 3d
+
+| Item | State |
+|---|---|
+| 21 wake-ups 28/s vs 15/s at stage 0 | Open observation: CPU is 10x lower, so the wakes are cheap; not yet explained |
+| Keeper game over: compose frames up to ~100 ms while all segments blink | Accepted risk: input is ignored on that screen; the keeper's CPU fell from ~38-40 % to ~4 % |
+| Keeper game A wake-ups 52/s vs 29/s at stage 0 | Open observation, as for 21 |
+| Runner in a run: 45 % CPU | Inherent to the 1 ms frame period (as the legacy page); a frame cap is a product decision, not taken here |
+| Games' Degraded fallback not checked on hardware | Open validation item |
