@@ -10,7 +10,8 @@ build.sh runs it before compiling; any error stops the build (exit 1). Checked:
   TC("x", "y") would not compile, or would not be a key); the old L("en", "tr") and settings::tr();
 - printf conversions: a translation has the same % conversions in the same order as its key;
 - characters: valid UTF-8, no control characters, and every letter can be drawn: by the VFD font (after Vfd.cpp
-  resolve(): upper case, accents as dots) and by the C64 and Amiga fonts (ThemeFonts.h);
+  resolve(): upper case, accents as dots) and by the C64 and Amiga fonts (glyph data in ui/fx/glyphs_vfd.h and
+  glyphs_machine.h);
 - the /settings page (SettingsPage.cpp): its language buttons and its tables are the languages of the registry.
 Warnings (no failure): translations much longer than the English, page names of the web page that differ from the screen.
 
@@ -133,9 +134,14 @@ class Check:
     def scan_code(self):
         self.used = {}  # key -> first place
         self.dynamic = []
-        for p in sorted(list(self.src.rglob('*.cpp')) + list(self.src.rglob('*.h'))):
+        # the legacy board code and the layers that hold user-visible text (model/ marks its own with N_)
+        roots = [self.src] + [self.root / 'firmware/src' / d for d in ('app', 'model', 'ui')]
+        files = [f for r in roots if r.is_dir() for f in list(r.rglob('*.cpp')) + list(r.rglob('*.h'))]
+        for p in sorted(files):
             if p.name.startswith('Lang') and p.suffix == '.cpp' or 'ExternLib' in p.parts: continue
             src = strip_comments(self.read(p))
+            # a layer's own marker, #define N_(en) en, is a definition, not a use
+            src = re.sub(r'^#define N_\(en\) en\b', lambda m: ' ' * len(m[0]), src, flags=re.M)
             if p.name == 'Lang.h':  # not the definitions of T, Tc, TCTX and N_ themselves
                 src = re.sub(r'^#define (TCTX|N_)\(.*$|^(?:__attribute__\(\(format_arg\(1\)\)\) )?inline const char \*(T|Tc)\(', lambda m: ' ' * len(m[0]), src, flags=re.M)
             def where(pos): return f'{self.rel(p)}:{src.count(chr(10), 0, pos) + 1}'
@@ -190,8 +196,9 @@ class Check:
     def glyph_sets(self):
         def cps(path, pattern):
             return {int(x, 16) for x in re.findall(pattern, self.read(path), re.M)}
-        self.vfd = cps(self.gadget / 'VfdFont.h', r'^\s*\{ 0x([0-9A-Fa-f]+),')
-        tf = self.read(self.gadget / 'ThemeFonts.h')
+        fx = self.root / 'firmware/src/ui/fx'
+        self.vfd = cps(fx / 'glyphs_vfd.h', r'^\s*\{ 0x([0-9A-Fa-f]+),')
+        tf = self.read(fx / 'glyphs_machine.h')
         self.machine = {}
         for font in ('c64', 'amiga'):
             body = re.search(r'Glyph ' + font + r'_glyphs\[\] = \{(.*?)^\};', tf, re.M | re.S)
@@ -208,7 +215,7 @@ class Check:
         latin = re.search(r'LATIN1\[\] = "([^"]*)"', vfd)
         self.latin1 = latin[1] if latin else ''
         if not res or not self.vfd or not all(self.machine.values()) or len(self.latin1) != 64:
-            self.error('Vfd.cpp/VfdFont.h/ThemeFonts.h: the glyph tables or resolve() did not parse')
+            self.error('Vfd.cpp/glyphs_vfd.h/glyphs_machine.h: the glyph tables or resolve() did not parse')
 
     def vfd_base(self, cp):
         if ord('a') <= cp <= ord('z'): cp -= 32

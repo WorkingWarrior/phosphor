@@ -18,8 +18,11 @@ constexpr int MAX_PAGES = 32;
 constexpr uint32_t NONE = UINT32_MAX;
 
 std::atomic<uint32_t> wakes{0};
-std::atomic<uint32_t> rendered{0}, render_last{0}, render_max{0};
-std::atomic<uint32_t> pushed{0}, push_last{0}, push_max{0};
+std::atomic<uint32_t> rendered{0}, render_last{0}, render_max{0}, render_sum{0};
+std::atomic<uint32_t> composed{0}, compose_last{0}, compose_max{0}, compose_sum{0};
+std::atomic<uint32_t> pushed{0}, push_last{0}, push_max{0}, push_sum{0};
+uint32_t nested_us = 0;
+std::atomic<UiHeap (*)()> ui_heap{nullptr};  // compose and transfer time since renderBegin(); main loop task only
 std::atomic<uint32_t> flush_timeouts{0};
 std::atomic<uint32_t> page_frames[MAX_PAGES];
 
@@ -66,7 +69,7 @@ void heap(std::string &s, const char *name, uint32_t caps, bool last)
 // The previous call, for rates over the window between two calls (the HTTP task is the only caller).
 struct Window {
   int64_t at_us = 0;
-  uint32_t wakes = 0, rendered = 0, pushed = 0;
+  uint32_t wakes = 0, rendered = 0, composed = 0, pushed = 0;
   uint32_t pages[MAX_PAGES] = {};
   uint32_t run_total = 0;
   struct Task {
@@ -80,22 +83,43 @@ struct Window {
 
 void loopWake() { wakes.fetch_add(1, std::memory_order_relaxed); }
 
+void renderBegin() { nested_us = 0; }
+
+void setUiHeapSource(UiHeap (*source)()) { ui_heap.store(source, std::memory_order_release); }
+
 void frameRendered(int page, uint32_t us)
 {
+  us = us > nested_us ? us - nested_us : 0;
   rendered.fetch_add(1, std::memory_order_relaxed);
+  render_sum.fetch_add(us, std::memory_order_relaxed);
   render_last.store(us, std::memory_order_relaxed);
   raiseTo(render_max, us);
   if (page >= 0 && page < MAX_PAGES) page_frames[page].fetch_add(1, std::memory_order_relaxed);
 }
 
+void frameComposed(uint32_t us)
+{
+  nested_us += us;
+  composed.fetch_add(1, std::memory_order_relaxed);
+  compose_sum.fetch_add(us, std::memory_order_relaxed);
+  compose_last.store(us, std::memory_order_relaxed);
+  raiseTo(compose_max, us);
+}
+
 void framePushed(uint32_t us)
 {
+  nested_us += us;
   pushed.fetch_add(1, std::memory_order_relaxed);
+  push_sum.fetch_add(us, std::memory_order_relaxed);
   push_last.store(us, std::memory_order_relaxed);
   raiseTo(push_max, us);
 }
 
-void flushTimeout() { flush_timeouts.fetch_add(1, std::memory_order_relaxed); }
+void flushTimeout(uint32_t us)
+{
+  nested_us += us;
+  flush_timeouts.fetch_add(1, std::memory_order_relaxed);
+}
 
 void radioArm(bool playing) { radio_armed.store(playing, std::memory_order_relaxed); }
 
@@ -125,11 +149,22 @@ std::string json(const char *const *page_names, int pages)
   uint32_t w = get(wakes), r = get(rendered), p = get(pushed);
   add(s, "{\"uptime_ms\":%lld,\"window_ms\":%lld,", (long long)(now_us / 1000), (long long)((now_us - prev.at_us) / 1000));
   add(s, "\"loop\":{\"wakes\":%u,\"wakes_per_s\":%.1f},", (unsigned)w, rate(w, prev.wakes));
-  add(s, "\"frames\":{\"rendered\":%u,\"fps\":%.1f,\"render_us_last\":%u,\"render_us_max\":%u,", (unsigned)r,
-      rate(r, prev.rendered), (unsigned)get(render_last), (unsigned)render_max.exchange(0, std::memory_order_relaxed));
-  add(s, "\"pushed\":%u,\"push_fps\":%.1f,\"push_us_last\":%u,\"push_us_max\":%u,\"flush_timeouts\":%u,\"pages\":{",
+  uint32_t c = get(composed);
+  // *_us_avg: mean over the window of the spans counted in it (sums reset on every read)
+  auto avg = [](std::atomic<uint32_t> &sum, uint32_t n) {
+    uint32_t t = sum.exchange(0, std::memory_order_relaxed);
+    return n ? (unsigned)(t / n) : 0u;
+  };
+  add(s, "\"frames\":{\"rendered\":%u,\"fps\":%.1f,\"render_us_last\":%u,\"render_us_max\":%u,\"render_us_avg\":%u,",
+      (unsigned)r, rate(r, prev.rendered), (unsigned)get(render_last),
+      (unsigned)render_max.exchange(0, std::memory_order_relaxed), avg(render_sum, r - prev.rendered));
+  add(s, "\"composed\":%u,\"compose_us_last\":%u,\"compose_us_max\":%u,\"compose_us_avg\":%u,", (unsigned)c,
+      (unsigned)get(compose_last), (unsigned)compose_max.exchange(0, std::memory_order_relaxed),
+      avg(compose_sum, c - prev.composed));
+  add(s, "\"pushed\":%u,\"push_fps\":%.1f,\"push_us_last\":%u,\"push_us_max\":%u,\"push_us_avg\":%u,"
+         "\"flush_timeouts\":%u,\"pages\":{",
       (unsigned)p, rate(p, prev.pushed), (unsigned)get(push_last), (unsigned)push_max.exchange(0, std::memory_order_relaxed),
-      (unsigned)get(flush_timeouts));
+      avg(push_sum, p - prev.pushed), (unsigned)get(flush_timeouts));
   bool first = true;
   for (int i = 0; i < pages && i < MAX_PAGES; i++) {
     uint32_t n = get(page_frames[i]);
@@ -147,6 +182,10 @@ std::string json(const char *const *page_names, int pages)
   heap(s, "internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, false);
   heap(s, "dma", MALLOC_CAP_DMA, false);
   heap(s, "psram", MALLOC_CAP_SPIRAM, true);
+  if (auto src = ui_heap.load(std::memory_order_acquire)) {
+    UiHeap u = src();
+    add(s, ",\"lvgl\":{\"used\":%u,\"peak\":%u,\"blocks\":%u}", (unsigned)u.used, (unsigned)u.peak, (unsigned)u.blocks);
+  }
   s += "},\"tasks\":[";
 
   // Stack high-water marks (bytes still never used) and the share of CPU time over the window, of both cores.
@@ -173,6 +212,7 @@ std::string json(const char *const *page_names, int pages)
   prev.at_us = now_us;
   prev.wakes = w;
   prev.rendered = r;
+  prev.composed = c;
   prev.pushed = p;
   prev.run_total = total;
   for (int i = 0; i < nnext; i++) prev.tasks[i] = next[i];

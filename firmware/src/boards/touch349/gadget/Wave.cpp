@@ -522,10 +522,7 @@ static void drawReal(const char *corner_text)
     blendPx(x, 1, 175, 208, 240, 36);
     blendPx(x, FH - 1, 175, 208, 240, 70);
   }
-  if (corner_text) {
-    int w = vfd::textWidth(corner_text, 2);
-    vfd::text(corner_text, vfd::W - 12 - w, 6, 2, vfd::Ink{ vfd::DIM });
-  }
+  if (corner_text) px::corner(corner_text, 6, vfd::DIM);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -602,8 +599,7 @@ static void drawPixels(const char *corner_text)
   }
   present();
   if (corner_text) {
-    int w = vfd::textWidth(corner_text, 2);
-    vfd::text(corner_text, vfd::W - 12 - w, 6, 2, vfd::Ink{ px::ink(N5) });
+    px::corner(corner_text, 6, px::ink(N5));
   }
 }
 
@@ -762,13 +758,7 @@ static bool drawMachine(const char *corner_text, int m)
   drawMachineParticles(m, false);
   drawMachineShip(m, sp);
   drawMachineParticles(m, true);
-  if (corner_text && *corner_text) {  // the sky is busy: black outline, one font pixel wide
-    int w = vfd::textWidth(corner_text, 2), x = vfd::W - 12 - w;
-    for (int dy = -2; dy <= 2; dy += 2)
-      for (int dx = -2; dx <= 2; dx += 2)
-        if (dx || dy) vfd::text(corner_text, x + dx, 6 + dy, 2, vfd::Ink{ 0 });
-    vfd::text(corner_text, x, 6, 2, vfd::LIT_INK);
-  }
+  if (corner_text && *corner_text) px::corner(corner_text, 6, vfd::LIT);  // the sky is busy: the brightest ink
   return true;
 }
 

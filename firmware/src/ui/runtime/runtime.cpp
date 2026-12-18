@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "../../hal/display.h"
 #include "lvgl.h"
+#include "lv_mem_psram.h"
 
 namespace ui {
 
@@ -39,6 +40,8 @@ Hooks hooks_ = {};
 lv_display_t *disp_ = nullptr;
 lv_indev_t *indev_ = nullptr;
 lv_obj_t *image_ = nullptr;
+lv_obj_t *native_ = nullptr;  // the layer native screens are made in
+bool dirty_ = false;          // something was invalidated since the last refresh
 lv_image_dsc_t picture_ = {};
 uint16_t *fb_ = nullptr;
 // The last completed frame (the LVGL frame buffer, or in Degraded the picture last presented), nullptr before the
@@ -54,6 +57,7 @@ bool panel_behind_ = false;
 int push_fails_ = 0;
 int64_t retry_at_ms_ = 0;
 uint32_t pass_ = 0, attempt_pass_ = UINT32_MAX;
+uint32_t push_us_ = 0;  // push time inside the refresh in progress (not compose time)
 std::atomic<bool> panel_active_{ true };
 std::atomic<uint32_t> activations_{ 0 };  // bumped by setPanelActive(true), any task
 uint32_t activations_seen_ = 0;
@@ -95,7 +99,9 @@ void send(const uint16_t *frame, int64_t now_ms)
   int64_t t0 = esp_timer_get_time();
   hal::display::PushResult r = hal::display::push_frame(frame);
   bool ok = r == hal::display::PushResult::Ok;
-  if (hooks_.pushed) hooks_.pushed((uint32_t)(esp_timer_get_time() - t0), ok);
+  uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+  push_us_ += us;
+  if (hooks_.pushed) hooks_.pushed(us, ok);
   if (ok) {
     panel_behind_ = false;
     push_fails_ = 0;
@@ -108,7 +114,8 @@ void send(const uint16_t *frame, int64_t now_ms)
     return;
   }
   push_fails_++;
-  retry_at_ms_ = push_fails_ >= RETRIES_BEFORE_BACKOFF ? now_ms + RETRY_BACKOFF_MS : 0;
+  // the back-off counts from the end of the attempt (a failed push can itself take the whole flush timeout)
+  retry_at_ms_ = push_fails_ >= RETRIES_BEFORE_BACKOFF ? nowMs() + RETRY_BACKOFF_MS : 0;
   ESP_LOGW(TAG, "frame did not reach the panel (%d)", push_fails_);
 }
 
@@ -185,23 +192,43 @@ void feed(bool down, int x, int y, int64_t ms)
 
 void refresh()
 {
+  dirty_ = false;
   if (hal::display::faulted()) return;
+  int64_t t0 = esp_timer_get_time();
+  push_us_ = 0;
   lv_display_refr_timer(nullptr);  // the refresh timer is deleted: refresh the default (only) display now
+  uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+  if (hooks_.composed) hooks_.composed(us > push_us_ ? us - push_us_ : 0);
+}
+
+// Boot log of what each step of the start takes from PSRAM (one line per step, once).
+void psramStep(const char *step, size_t &before)
+{
+  size_t now = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  ESP_LOGI(TAG, "psram %-12s -%u B (free %u, lvgl %u B in %u blocks)", step, (unsigned)(before - now), (unsigned)now,
+           lv_psram_used(), lv_psram_blocks());
+  before = now;
 }
 
 bool setupLvgl()
 {
+  size_t free0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   fb_ = (uint16_t *)heap_caps_aligned_calloc(64, 1, FB_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!fb_) return false;
+  psramStep("framebuffer", free0);
 
   lv_init();
+  psramStep("lv_init", free0);
   lv_tick_set_cb(tick);
   disp_ = lv_display_create(W, H);
   if (!disp_) return false;
   lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(disp_, fb_, nullptr, FB_BYTES, LV_DISPLAY_RENDER_MODE_DIRECT);
   lv_display_set_flush_cb(disp_, flush);
-  lv_display_delete_refr_timer(disp_);  // refreshed by present() only
+  lv_display_delete_refr_timer(disp_);  // refreshed by present(), commit() and run() only
+  lv_display_add_event_cb(
+      disp_, [](lv_event_t *) { dirty_ = true; }, LV_EVENT_INVALIDATE_AREA, nullptr);
+  psramStep("display", free0);
 
   indev_ = lv_indev_create();
   if (!indev_) return false;
@@ -223,6 +250,14 @@ bool setupLvgl()
   picture_.header.h = H;
   picture_.header.stride = W * sizeof(uint16_t);
   picture_.data_size = FB_BYTES;
+  native_ = lv_obj_create(scr);
+  if (!native_) return false;
+  lv_obj_remove_style_all(native_);
+  lv_obj_set_clickable(native_, false);
+  lv_obj_set_scrollable(native_, false);
+  lv_obj_set_size(native_, W, H);
+  lv_obj_set_hidden(native_, true);
+  psramStep("objects", free0);
   return true;
 }
 
@@ -233,6 +268,7 @@ void teardownLvgl()
   disp_ = nullptr;
   indev_ = nullptr;
   image_ = nullptr;
+  native_ = nullptr;
   heap_caps_free(fb_);
   fb_ = nullptr;
 }
@@ -292,6 +328,8 @@ bool init(const Hooks &hooks)
 
 bool ready() { return mode_ == Mode::Ready; }
 
+HeapUse heapUse() { return { lv_psram_used(), lv_psram_peak(), lv_psram_blocks() }; }
+
 bool isOwner() { return owner_ && xTaskGetCurrentTaskHandle() == owner_; }
 
 void present(const uint16_t *landscape)
@@ -304,15 +342,22 @@ void present(const uint16_t *landscape)
     pump(nowMs());
     return;
   }
+  showNative(false);
   picture_.data = (const uint8_t *)landscape;
   // Same descriptor, new pixels: correct only while LVGL caches no images (CONFIG_LV_CACHE_DEF_SIZE=0 and
   // CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT=0, the defaults); lv_image_cache_drop is not public API in 9.6.
   lv_image_set_src(image_, &picture_);
   lv_obj_invalidate(image_);
+  static size_t first_free = 0;
+  if (!first_free) first_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   refresh();
+  if (first_free != SIZE_MAX) {
+    psramStep("first frame", first_free);
+    first_free = SIZE_MAX;
+  }
 }
 
-uint32_t run(int64_t now_ms)
+uint32_t run(int64_t now_ms, uint32_t frame_ms)
 {
   ownerOnly("ui::run");
   if (mode_ == Mode::Off) return UINT32_MAX;
@@ -321,13 +366,32 @@ uint32_t run(int64_t now_ms)
   while (inject_q_ && xQueueReceive(inject_q_, &in, 0) == pdTRUE) play(in, now_ms);
 
   uint32_t wait = mode_ == Mode::Ready ? lv_timer_handler() : LV_NO_TIMER_READY;
-  if (wait == LV_NO_TIMER_READY) wait = UINT32_MAX;
+  if (wait == LV_NO_TIMER_READY || frame_ms) wait = UINT32_MAX;  // the frame's own wake runs the timers
+  // an animation (or anything else) changed what is on screen; with frames, the next one's commit() draws it
+  if (dirty_ && mode_ == Mode::Ready && !frame_ms) refresh();
   pump(now_ms);
   if (panel_behind_ && !hal::display::faulted() && panel_active_.load(std::memory_order_acquire)) {
     // a frame still owed to the panel: come back for it (next pass, or when the back-off ends)
     wait = std::min<uint32_t>(wait, retry_at_ms_ > now_ms ? (uint32_t)(retry_at_ms_ - now_ms) : 0);
   }
   return wait;
+}
+
+lv_obj_t *nativeLayer() { return mode_ == Mode::Ready ? native_ : nullptr; }
+
+void showNative(bool on)
+{
+  ownerOnly("ui::showNative");
+  if (mode_ != Mode::Ready) return;
+  if (lv_obj_is_hidden(native_) != on) return;  // already so
+  lv_obj_set_hidden(native_, !on);
+  lv_obj_set_hidden(image_, on);
+}
+
+void commit()
+{
+  ownerOnly("ui::commit");
+  if (mode_ == Mode::Ready && dirty_) refresh();
 }
 
 void setPanelActive(bool active)

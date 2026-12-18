@@ -51,7 +51,7 @@ bool RadioFace_Slot()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Companion slot: a 26 x 32 dot matrix, 3 px pitch
+// Companion slot: a 26 x 32 dot matrix, 3 px pitch (the page draws it: ui/screens/radio_screen)
 // ---------------------------------------------------------------------------------------------------------------------
 
 static constexpr int CW = 26, CH = 32, PITCH = 3;
@@ -231,24 +231,14 @@ static void buildPoses()
 
 static Cells cells;
 
-static void drawCells()
+// The cells as colors for the page's dot matrix: lit, waiting (dim) and hot. The Workbench DIM is near-black text ink:
+// waiting figures on the Amiga picture take a light grey instead.
+static void colors(uint16_t *out)
 {
-  int x0 = RADIO_SLOT_X, y0 = RADIO_SLOT_Y;
-  // The Workbench DIM is near-black text ink: waiting figures on the Amiga picture take a light grey instead.
   const uint16_t waiting = theme::current() == theme::AMIGA ? px::rgb(153, 153, 170) : DIM;
+  const uint16_t ink[4] = { 0, LIT, waiting, HOT };
   for (int j = 0; j < CH; j++)
-    for (int i = 0; i < CW; i++)
-      if (theme::current() == theme::VFD && !cells.v[j][i]) rect(x0 + i * PITCH, y0 + j * PITCH, 2, 2, FAINT);
-  for (int j = 0; j < CH; j++)
-    for (int i = 0; i < CW; i++) {
-      uint8_t k = cells.v[j][i];
-      if (k == 1 || k == 3) rect(x0 + i * PITCH - 1, y0 + j * PITCH - 1, 4, 4, k == 3 ? HOTH : HALO);
-    }
-  for (int j = 0; j < CH; j++)
-    for (int i = 0; i < CW; i++) {
-      uint8_t k = cells.v[j][i];
-      if (k) rect(x0 + i * PITCH, y0 + j * PITCH, 2, 2, k == 1 ? LIT : k == 2 ? waiting : HOT);
-    }
+    for (int i = 0; i < CW; i++) out[j * CW + i] = ink[cells.v[j][i] & 3];
 }
 
 static int tempo_set = 1;  // 0 slow, 1 steps, 2 fast; with a little hysteresis
@@ -287,7 +277,6 @@ static void dancers()
     for (int i = 0; i < CW; i++)
       if (poses[p][j] >> i & 1) cells.v[y][i] = ink;
   }
-  drawCells();
 }
 
 // Tape counter digits, 3 x 5 cells.
@@ -348,23 +337,27 @@ static void cassette()
   miniDigit(n / 100, 7, T + 21, 2);
   miniDigit(n / 10 % 10, 11, T + 21, 2);
   miniDigit(n % 10, 15, T + 21, 2);
-  drawCells();
 }
 
-void RadioFace_DrawSlot()
+bool RadioFace_Companion(uint16_t *out, uint16_t &unlit, uint16_t glow_key[2], uint16_t glow[2])
 {
   load();
-  if (theme::current() == theme::ATARI) clip(RADIO_SLOT_X - 1, 34, RADIO_SLOT_X + 79, 126);
   if (slot == DANCERS) dancers();
   else if (slot == CASSETTE) cassette();
-  noClip();
+  else return false;
+  colors(out);
+  unlit = FAINT;
+  glow_key[0] = LIT;
+  glow_key[1] = HOT;
+  glow[0] = HALO;
+  glow[1] = HOTH;
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Equalizer: 14 bands, 196 x 88 px from (426, 34)
+// Equalizer: 14 bands, their levels and falling peaks
 // ---------------------------------------------------------------------------------------------------------------------
 
-static constexpr int EQ_X = RADIO_EQ_X, EQ_TOP = 34, EQ_W = 196, EQ_BOT = 121;
 static uint8_t spec_level[RADIO_BANDS], spec_peak[RADIO_BANDS], spec_hold[RADIO_BANDS];
 
 static void specStep()
@@ -385,70 +378,10 @@ static void specStep()
   }
 }
 
-static void eqBars()
-{
-  for (int i = 0; i < RADIO_BANDS; i++) {
-    int x = EQ_X + i * 14;
-    for (int r = 0; r < 10; r++) {
-      int y = 115 - r * 9;
-      bool on = r < spec_level[i], peak = spec_peak[i] && r == spec_peak[i] - 1 && !on, hot = r >= 8;
-      if (on || peak) rect(x - 1, y - 1, 13, 8, hot || peak ? HOTH : HALO);
-      rect(x, y, 11, 6, peak || (on && hot) ? HOT : on ? LIT : GHOST);
-    }
-  }
-}
-
-// Only the tops: the level as one lit cell, the falling peak above it, the rest of the column a thin guide.
-static void eqPeaks()
-{
-  for (int i = 0; i < RADIO_BANDS; i++) {
-    int x = EQ_X + i * 14;
-    rect(x + 5, 34, 1, 87, GHOST);
-    int l = spec_level[i], pk = spec_peak[i];
-    if (l) {
-      int y = 115 - (l - 1) * 9;
-      rect(x - 1, y - 1, 13, 8, HALO);
-      rect(x, y, 11, 6, LIT);
-    }
-    if (pk && pk > l) {
-      int y = 115 - (pk - 1) * 9 + 2;
-      rect(x - 1, y - 1, 13, 4, HOTH);
-      rect(x, y, 11, 2, HOT);
-    }
-  }
-}
-
-// Bars growing both ways from the middle line.
-static void eqMirror()
-{
-  rect(EQ_X, 77, EQ_W - 1, 1, GHOST);
-  for (int i = 0; i < RADIO_BANDS; i++) {
-    int x = EQ_X + i * 14, n = (spec_level[i] + 1) / 2;
-    for (int r = 0; r < 5; r++) {
-      bool on = r < n, hot = r >= 4;
-      int yu = 70 - r * 9, yd = 80 + r * 9;
-      for (int y : { yu, yd }) {
-        if (on) rect(x - 1, y - 1, 13, 8, hot ? HOTH : HALO);
-        rect(x, y, 11, 6, on && hot ? HOT : on ? LIT : GHOST);
-      }
-    }
-  }
-}
-
-// A dotted line, 2 px dots, clipped by the caller.
-static void dots(float x0, float y0, float x1, float y1, uint16_t c, int sz = 2)
-{
-  int n = (int)fmaxf(fabsf(x1 - x0), fabsf(y1 - y0));
-  for (int s = 0; s <= n; s++) {
-    float t = n ? (float)s / n : 0;
-    rect((int)lroundf(x0 + (x1 - x0) * t) - sz / 2, (int)lroundf(y0 + (y1 - y0) * t) - sz / 2, sz, sz, c);
-  }
-}
-
-// Two analog VU meters, left and right channel, with needle ballistics.
+// Two analog VU meters' needles, left and right channel, with their ballistics (quick up, slow down).
 static float needle[2];
 
-static void eqVu()
+static void vuStep()
 {
   float lv[2];
   Radio_Vu(lv[0], lv[1]);
@@ -456,71 +389,21 @@ static void eqVu()
     float db = 20 * log10f(fmaxf(lv[c], 0.001f));
     float target = std::clamp((db + 20) / 23, 0.0f, 1.0f);
     needle[c] += (target - needle[c]) * (target > needle[c] ? 0.35f : 0.12f);
-
-    int x = EQ_X + c * 101, w = 94, cx = x + w / 2, py = 136, R = 80;
-    if (theme::current() != theme::ATARI) frame(x, EQ_TOP - 4, w, EQ_BOT - EQ_TOP + 6, GHOST);
-    clip(x + 1, EQ_TOP - 3, x + w - 1, EQ_BOT + 1);
-    const float A = 0.56f;  // half the swing, radians
-    for (int k = 0; k <= 10; k++) {  // scale: the last three marks are the red zone
-      float a = -A + 2 * A * k / 10, s = sinf(a), co = cosf(a);
-      bool hot = k >= 8, major = k % 5 == 0 || hot;
-      float r0 = R + (major ? 1 : 3), r1 = R + 7;
-      dots(cx + s * r0, py - co * r0, cx + s * r1, py - co * r1, hot ? HOT : DIM, major ? 2 : 1);
-    }
-    for (int k = 0; k <= 40; k++) {  // the arc under the marks
-      float a = -A + 2 * A * k / 40;
-      rect((int)lroundf(cx + sinf(a) * R), (int)lroundf(py - cosf(a) * R), 1, 1, k >= 32 ? HOT : DIM);
-    }
-    float a = -A + 2 * A * needle[c], s = sinf(a), co = cosf(a);
-    dots(cx, py, cx + s * (R + 5), py - co * (R + 5), HALO, 4);
-    dots(cx, py, cx + s * (R + 5), py - co * (R + 5), needle[c] > 0.8f ? HOT : LIT, 2);
-    noClip();
-    text("VU", x + 6, EQ_BOT - 14, 2, GHOST_INK);  // corners: the needle sweeps through the middle
-    text(c ? "R" : "L", x + w - 16, EQ_BOT - 14, 2, DIM_INK);
   }
 }
 
-// Oscilloscope: the wave itself over a dotted graticule.
-static void eqScope()
-{
-  int8_t tr[RADIO_TRACE];
-  Radio_Trace(tr);
-  int mid = (EQ_TOP + EQ_BOT) / 2;
-  if (theme::current() != theme::ATARI) frame(EQ_X, EQ_TOP - 4, EQ_W - 1, EQ_BOT - EQ_TOP + 6, GHOST);
-  for (int x = EQ_X + 4; x < EQ_X + EQ_W - 4; x += 4) {
-    rect(x, mid, 1, 1, DIM);
-    rect(x, mid - 22, 1, 1, GHOST);
-    rect(x, mid + 22, 1, 1, GHOST);
-  }
-  for (int k = 1; k < 4; k++)
-    for (int y = EQ_TOP; y < EQ_BOT; y += 4) rect(EQ_X + k * EQ_W / 4, y, 1, 1, GHOST);
-
-  clip(EQ_X + 1, EQ_TOP - 3, EQ_X + EQ_W - 2, EQ_BOT + 1);
-  for (int pass = 0; pass < 2; pass++) {
-    int prev_y = mid - tr[0] * 40 / 100;
-    for (int i = 1; i < RADIO_TRACE; i++) {
-      int x0 = EQ_X + 2 + (i - 1) * (EQ_W - 5) / (RADIO_TRACE - 1), x1 = EQ_X + 2 + i * (EQ_W - 5) / (RADIO_TRACE - 1);
-      int y = mid - tr[i] * 40 / 100;
-      int ya = std::min(prev_y, y), yb = std::max(prev_y, y);
-      if (pass == 0) rect(x0 - 1, ya - 1, x1 - x0 + 3, yb - ya + 4, HALO);
-      else rect(x0, ya, x1 - x0 + 1, yb - ya + 2, LIT);
-      prev_y = y;
-    }
-  }
-  noClip();
-}
-
-void RadioFace_DrawEq()
+int RadioFace_Spectrum(uint8_t level[RADIO_BANDS], uint8_t peak[RADIO_BANDS], float vu[2], int8_t trace[RADIO_TRACE])
 {
   load();
   specStep();
-  switch (eq) {
-    case BARS: eqBars(); break;
-    case PEAKS: eqPeaks(); break;
-    case MIRROR: eqMirror(); break;
-    case VU: eqVu(); break;
-    case SCOPE: eqScope(); break;
-  }
+  memcpy(level, spec_level, RADIO_BANDS);
+  memcpy(peak, spec_peak, RADIO_BANDS);
+  if (eq == VU) vuStep();
+  vu[0] = needle[0];
+  vu[1] = needle[1];
+  if (eq == SCOPE) Radio_Trace(trace);
+  else memset(trace, 0, RADIO_TRACE);
+  return eq;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

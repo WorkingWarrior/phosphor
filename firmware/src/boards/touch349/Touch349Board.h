@@ -10,12 +10,12 @@
 // battery; BOOT (GPIO0) tap = next brightness step, hold 5 s = Wi-Fi reset; RESET restarts. Either button first stops a
 // ringing alarm. Touch never resets Wi-Fi: a palm resting on the glass must not wipe the setup.
 
+#include "../../app/display_policy.h"
 #include "gadget/Settings.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "../../core/Board.h"
 #include "../../hw/i2c_bsp.h"
-#include "U8g2Canvas.h"
 #include "gadget/Gadget.h"
 #include "../../core/BatteryGuard.h"
 #include "../../ui/runtime/gesture.h"
@@ -35,15 +35,12 @@ class Touch349Board : public Board {
  public:
   static constexpr int WIDTH = 640;
   static constexpr int HEIGHT = 172;
-  // BOOT steps through these; the overlay lights one segment per step.
-  static constexpr int LEVELS[] = { 45, 60, 75, 90, 100 };  // from BRIGHTNESS_MIN_PCT up
-  static constexpr int LEVEL_COUNT = sizeof(LEVELS) / sizeof(LEVELS[0]);
+  // BOOT steps through these (app/display_policy.h); the overlay lights one segment per step.
+  static constexpr const int *LEVELS = app::DisplayPolicy::LEVELS;
+  static constexpr int LEVEL_COUNT = app::DisplayPolicy::LEVEL_COUNT;
   // Bar palette from DESIGN.md (OKLCH converted), RGB565.
   static constexpr uint16_t BG = 0x1081;
   static constexpr uint16_t INK = 0xF77C;
-  static constexpr uint16_t DIM = 0xAD12;
-  static constexpr uint16_t RULE = 0x4A07;
-  static constexpr uint16_t AMBER = 0xFDA9;
 
   Touch349Board();
 
@@ -67,9 +64,9 @@ class Touch349Board : public Board {
   void setOwnSpeakerVolume(int pct) override;
   void ownSpeakerBeep(int hz, int ms) override;
   void setBrightness(int pct, bool show_level = true) override;
-  int brightness() const override { return brightness_pct_; }
+  int brightness() const override { return light_.brightness(); }
   void setDim(int pct) override;
-  int dimLevel() const override { return dim_pct_; }
+  int dimLevel() const override { return light_.dim(); }
   void setDisplayOn(bool on) override;
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out) override;
@@ -115,17 +112,23 @@ class Touch349Board : public Board {
   void cutOffSurvived();   // still running with the latch open: external power
   bool clearExpanderIrqLocked();  // the caller holds expander_mx_; false when the read failed
   void setDuty(int pct);
-  void fadeBacklight(int from_pct, int to_pct, int ms);
+  void fadeBacklight(int from_pct, int to_pct, int ms, bool wait = false);
+  bool fade_ok_ = false;  // LEDC fade driver installed
   // Shows a finished picture: adds the brightness overlay while it is up, unfolds it after power-on, stays dark while
   // the screen is off.
   void show(const uint16_t *landscape);
   // Power off/on transitions (an old CRT: the picture squeezes into a line, the line into a dot).
   void collapse(const uint16_t *from);
   void unfold(const uint16_t *to);
-  // The level overlay over a dimmed copy of the picture, into scratch_ (Touch349Ui.cpp).
-  void drawLevelOverlay(const uint16_t *under);
+  // Shows, updates or hides the overlays to match the board's state, in the current theme (Touch349Ui.cpp).
+  void syncOverlays(bool native);
+  // Draws the page as a native screen when it has one (Touch349Ui.cpp); false: draw it the old way.
+  bool renderNative(const DateTime &now);
+  static bool nativeMode(Mode m);
+  // Shows the native screen just built and sends it to the panel now (Touch349Ui.cpp).
+  void presentNative(bool overlays);
   void pushAnim(const uint16_t *frame);  // a transition frame to the panel, at the squeeze animation's fixed pace
-  // Sends what the U8g2 pages drew.
+  // Sends what the legacy pages drew into the canvas.
   void pushCanvas() { show(canvas_); }
 
   I2cMasterBus i2c_;        // RTC, TCA9554
@@ -134,18 +137,14 @@ class Touch349Board : public Board {
   bool v2_ = false;
   char rev_info_[24] = "";
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
-  uint16_t *scratch_ = nullptr; // picture with the overlay on it, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
-  U8g2Canvas page_;
 
-  int dim_pct_ = -1;         // temporary dimming on top of it, -1 = none
-  int lightPct() const { return dim_pct_ >= 0 ? std::min(dim_pct_, brightness_pct_) : brightness_pct_; }
-  int brightness_pct_ = 78;  // the factory duty (200 of 255) until someone sets it; kept across restarts
+  app::DisplayPolicy light_;  // saved brightness (NVS rlcd/bright), temporary dimming, BOOT steps
+  int lightPct() const { return light_.applied(); }
 
   bool display_on_ = true;
   bool unfold_next_ = true;      // the next picture comes in with the power-on transition (also at boot)
   int64_t level_until_ms_ = 0;  // brightness overlay on screen until then
-  int level_dir_ = -1;           // BOOT walks the levels down to the dimmest, then back up
 
   int64_t pwr_down_ms_ = 0;
   int64_t boot_down_ms_ = 0;

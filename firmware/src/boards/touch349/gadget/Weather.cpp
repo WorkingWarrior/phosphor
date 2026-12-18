@@ -19,11 +19,12 @@
 // For the city chosen on the settings page; timezone=auto also tells the clock its UTC offset (summer time included).
 static std::string weatherUrl()
 {
-  return "http://api.open-meteo.com/v1/forecast?latitude=" + str::fmt("%.4f", settings::lat()) +
-         "&longitude=" + str::fmt("%.4f", settings::lon()) +
+  std::shared_ptr<const settings::Data> s = settings::snapshot();  // this task is not the settings owner (F-04)
+  return "http://api.open-meteo.com/v1/forecast?latitude=" + str::fmt("%.4f", s->lat) +
+         "&longitude=" + str::fmt("%.4f", s->lon) +
          "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4" +
-         (settings::fahrenheit() ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
+         (s->fahr ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
 }
 #define REFRESH_MS (20 * 60 * 1000UL)
 #define RETRY_MS (60 * 1000UL)

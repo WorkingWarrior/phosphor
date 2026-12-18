@@ -5,6 +5,7 @@
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
 #include "../src/core/Diag.h"
+#include "esp_heap_caps.h"
 #include "../src/core/state.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -129,6 +130,8 @@ static void setup()
   board().showNotice("Phosphor", "Connecting to Wi-Fi...");
   Net_Begin(false);
   ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
+  ESP_LOGI("main", "after setup: psram free %u, internal free %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   Watchdog_Begin();  // after Wi-Fi setup, which may wait for someone at the portal
 }
 
@@ -152,7 +155,7 @@ static void loop()
   }
 
   // LVGL (ui/runtime): /cmd touches queued for the loop, a frame that did not reach the panel.
-  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000);
+  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000, board().frameIntervalMs());
   if (ui::faulted()) {
     // The display's DMA could not be recovered (hal/display.h): no buffer is safe to touch again.
     ESP_LOGE("main", "display faulted, restarting");
@@ -172,6 +175,7 @@ static void loop()
     last_second = now.second;
     last_frame_ms = (esp_timer_get_time() / 1000);
     state.dirty = false;
+    diag::renderBegin();
     int64_t t0 = esp_timer_get_time();
     board().render(now);
     diag::frameRendered((int)state.mode, (uint32_t)(esp_timer_get_time() - t0));

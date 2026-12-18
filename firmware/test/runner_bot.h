@@ -3,7 +3,7 @@
 #pragma once
 #include <map>
 #include <vector>
-#include "../src/boards/touch349/gadget/RunnerSim.h"
+#include "../src/app/games/runner_sim.h"
 
 namespace runner {
 

@@ -785,8 +785,7 @@ static void drawGlobe(const char *corner_text)
   glassShine();
   present();
   if (corner_text && *corner_text) {
-    int w = vfd::textWidth(corner_text, 2);
-    vfd::text(corner_text, vfd::W - 12 - w, 4, 2, vfd::DIM_INK);
+    px::corner(corner_text, 4, vfd::DIM);
   }
 }
 
@@ -869,8 +868,7 @@ void Snowglobe_Draw(const char *corner_text)
 
   present();
   if (corner_text && *corner_text) {
-    int w = vfd::textWidth(corner_text, 2);
-    vfd::text(corner_text, vfd::W - 12 - w, 4, 2, vfd::DIM_INK);
+    px::corner(corner_text, 4, vfd::DIM);
   }
 }
 

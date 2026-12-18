@@ -93,3 +93,5 @@ CONFIG_LV_INDEV_DEF_LONG_PRESS_TIME=700
 # CONFIG_LV_USE_LOG is not set
 # Stage 1 has one screen, the legacy bridge: no styles to theme.
 # CONFIG_LV_USE_THEME_DEFAULT is not set
+# The QR codes of the setup and settings pages (batch 3e; replaces espressif/qrcode and ricmoo QRCode, removed in stage 5).
+CONFIG_LV_USE_QRCODE=y
