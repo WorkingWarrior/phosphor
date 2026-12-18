@@ -276,6 +276,7 @@ void Gadget_Overlays(int &volume, std::string &banner_line)
                : -1;
   bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
   banner_line = bannerOn() && !clock_alarm.ringing() && !full ? T(banner.text()) : "";
+  if (state.mode == Mode::Settings && SettingsUi_Alert()) banner_line = SettingsUi_Alert();  // the Wi-Fi hold's question
 }
 
 static void drawVolumeBar(int x, int y)
@@ -906,7 +907,6 @@ void Gadget_Render(const DateTime &now)
 {
   switch (state.mode) {
     case Mode::Weather: drawWeather(); break;
-    case Mode::Settings: SettingsUi_Draw(); break;
     case Mode::App: Apps_Draw(now); break;
     default: break;
   }

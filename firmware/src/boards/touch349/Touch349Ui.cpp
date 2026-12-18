@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 // The system pages (batch 3e): information, message, pushed image, setup and notices are native screens
-// (ui/screens/system_screen) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
+// (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from gadget/SettingsUi) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
 // drawn with the legacy kit instead (transitional: it goes with the legacy renderer). The brightness, volume and banner
 // overlays follow the board's state (syncOverlays).
 
@@ -23,6 +23,7 @@
 
 #include "gadget/Apps.h"
 #include "gadget/Settings.h"
+#include "gadget/SettingsUi.h"
 #include "gadget/Theme.h"
 #include "gadget/Vfd.h"
 #include "../../core/Weekday.h"
@@ -158,9 +159,18 @@ static void degradedInfo(uint16_t *cv, const DateTime &now)
   degradedPage(cv, v.title, text, v.hint);
 }
 
+static void degradedSettings(uint16_t *cv)
+{
+  model::SettingsView v;
+  SettingsUi_View(v);
+  std::string text = v.panel == model::SettingsView::Panel::Value ? v.what + "\n" + v.value + "\n" + v.note
+                                                                   : v.lines[0] + "\n" + v.lines[1] + "\n" + v.lines[2] + "\n" + v.lines[3];
+  degradedPage(cv, v.panel == model::SettingsView::Panel::Value ? v.rows[v.sel - v.top] : v.title, text, std::string());
+}
+
 void Touch349Board::render(const DateTime &now)
 {
-  if (Gadget_Draws(state.mode) && !nativeMode(state.mode)) {  // the pages still drawn the old way (settings, forecast)
+  if (Gadget_Draws(state.mode) && !nativeMode(state.mode)) {  // the page still drawn the old way (the forecast)
     Gadget_Render(now);
     pushCanvas();
     return;
@@ -181,6 +191,8 @@ void Touch349Board::render(const DateTime &now)
     model::MessageView v;
     messageView(v);
     degradedPage(canvas_, v.title, v.text, v.hint);
+  } else if (state.mode == Mode::Settings) {
+    degradedSettings(canvas_);
   } else {
     degradedClock(canvas_, now);
   }
@@ -192,11 +204,12 @@ bool Touch349Board::nativeMode(Mode m)
 {
   return m == Mode::Clock || m == Mode::Timer || m == Mode::Radio || Gadget_IsScene(m) ||
          (m == Mode::Weather && Gadget_WeatherNative()) || m == Mode::Tools || m == Mode::Play ||
-         (m == Mode::App && Apps_Native()) || m == Mode::Info || m == Mode::Message || m == Mode::Image;
+         (m == Mode::App && Apps_Native()) || m == Mode::Info || m == Mode::Message || m == Mode::Image ||
+         m == Mode::Settings;
 }
 
 // The native pages (ui/screens): clock, timer, weather, radio (batch 3a), the scenes (3b), the Tools and Play menus and
-// the tools (3c), the games (3d), information, message and pushed image (3e). False in Degraded.
+// the tools (3c), the games (3d), information, message, pushed image and settings (3e). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme((ui::theme::Id)theme::current());
@@ -219,6 +232,10 @@ bool Touch349Board::renderNative(const DateTime &now)
   } else if (state.mode == Mode::Image) {
     ui::screens::image((const uint16_t *)state.image);
     overlays = false;  // a picture as it was sent (the brightness overlay still shows over it)
+  } else if (state.mode == Mode::Settings) {
+    model::SettingsView v;
+    SettingsUi_View(v);
+    ui::screens::settings(v);
   } else if (state.mode == Mode::Timer) {
     model::TimerView v;
     Gadget_TimerView(v);

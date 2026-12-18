@@ -238,4 +238,21 @@ struct SetupView {
   std::string qr;              // the QR payload (join the network)
 };
 
+// The settings page (batch 3e): the item list's window on the left; on the right the chosen item's value between two
+// tap zones, or a few lines (help, Wi-Fi, about) with an optional QR code. Texts translated.
+struct SettingsView {
+  static constexpr int ROWS = 5;
+  std::string rows[ROWS];  // the items shown, from top
+  int top = 0, sel = 0, count = 0;  // the first shown, the selected one, how many items
+  enum class Panel : uint8_t { Value, Lines } panel = Panel::Value;
+  // Value: what the item sets, the value, a note under it (or a brightness meter, 0..100; -1: none)
+  std::string what, value, note;
+  enum class NoteInk : uint8_t { Dim, Lit, Hot } note_ink = NoteInk::Dim;
+  int meter = -1;
+  // Lines: a title, a corner text (help page n/m), four lines (the first bright when it is the answer), a QR code
+  std::string title, corner, lines[4];
+  bool first_lit = false;
+  std::string qr;
+};
+
 }  // namespace model

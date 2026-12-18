@@ -7,6 +7,7 @@
 #include "menu_screen.h"
 #include "radio_screen.h"
 #include "scene_screen.h"
+#include "settings_screen.h"
 #include "system_screen.h"
 #include "timer_screen.h"
 #include "tool_screen.h"
@@ -32,6 +33,7 @@ BlackjackScreen *blackjack_ = nullptr;
 FenerScreen *fener_ = nullptr;
 RunnerScreen *runner_ = nullptr;
 SystemScreen *system_ = nullptr;
+SettingsScreen *settings_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -80,6 +82,10 @@ void leave()
   if (system_) {
     systemDelete(system_);
     system_ = nullptr;
+  }
+  if (settings_) {
+    settingsDelete(settings_);
+    settings_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -292,6 +298,19 @@ bool image(const uint16_t *px)
     systemShow(imageCreate(layer));
   }
   imageUpdate(system_, px);
+  return true;
+}
+
+bool settings(const model::SettingsView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Settings) {
+    leave();
+    settings_ = settingsCreate(layer);
+    kind_ = Kind::Settings;
+  }
+  settingsUpdate(settings_, v);
   return true;
 }
 

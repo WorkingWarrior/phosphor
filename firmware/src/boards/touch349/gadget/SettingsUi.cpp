@@ -18,8 +18,6 @@
 #include "../../../core/HttpGet.h"
 #include "../../../core/Prefs.h"
 #include "../../../core/Wifi.h"
-#include <ricmoo_qrcode.h>
-#include "ClockFaces.h"
 #include "../../../core/net.h"
 #include "../../../core/Board.h"
 #include "../../../core/state.h"
@@ -27,9 +25,9 @@
 #include "Gadget.h"
 #include "Settings.h"
 #include "Theme.h"
-#include "Vfd.h"
-
-using namespace vfd;
+#include "../../../app/settings_menu.h"
+#include "../../../model/views.h"
+#include "../../../ui/screens/settings_screen.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Items and texts
@@ -122,8 +120,6 @@ static const City CITIES[] = {
   { "Auckland", -36.85f, 174.76f },
 };
 static constexpr int CITY_COUNT = sizeof(CITIES) / sizeof(CITIES[0]);
-
-static const uint8_t CYCLES[] = { 0, 1, 5, 15 };  // auto page, minutes
 
 // ---------------------------------------------------------------------------------------------------------------------
 // State
@@ -354,8 +350,7 @@ static void change(int dir)
     case BRIGHT: {
       int b = board().brightness();
       if (b < 0) break;
-      int to = dir > 0 ? (b / 10 + 1) * 10 : ((b + 9) / 10 - 1) * 10;
-      board().setBrightness(std::clamp(to, 5, 100), false);  // the panel shows the level; no overlay
+      board().setBrightness(app::settings_menu::brightnessStep(b, dir), false);  // the panel shows the level; no overlay
       break;
     }
     case CITY:
@@ -366,9 +361,7 @@ static void change(int dir)
       look_gen++;  // a lookup still running is now stale: its answer is dropped
       break;
     case CYCLE: {
-      int n = sizeof(CYCLES), i = 0;
-      while (i < n && CYCLES[i] != SettingsUi_CycleMin()) i++;
-      cycle_min = CYCLES[(i + dir + n) % n];
+      cycle_min = app::settings_menu::cycleStep(SettingsUi_CycleMin(), dir);
       openPrefs();
       prefs.putUChar("cycle", cycle_min);
       break;
@@ -382,193 +375,117 @@ static void change(int dir)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Drawing
+// The view (ui/screens/settings_screen draws it)
 // ---------------------------------------------------------------------------------------------------------------------
 
-static constexpr int LIST_X = 16, ROW_Y = 19, ROW_H = 30, ROWS = 5;
-static constexpr int DIV_X = 206;               // line between list and panel
-static constexpr int PX0 = 226, PX1 = 626;      // the panel
-static constexpr int ZONE_L = 300, ZONE_R = 552;  // tap zones: back left of this, next right of that
-static constexpr int VALUE_Y = 58;
+static_assert(model::SettingsView::ROWS == app::settings_menu::ROWS, "settings list rows");
 
-static const char *const ARROW[] = { "...#", "..##", ".###", "####", ".###", "..##", "...#" };
-
-static int listTop() { return std::clamp(sel - ROWS / 2, 0, ITEM_COUNT - ROWS); }
-
-static void drawList()
+static void valueView(model::SettingsView &v)
 {
-  int top = listTop();
-  for (int r = 0; r < ROWS; r++) {
-    int i = top + r, y = ROW_Y + r * ROW_H;
-    const char *name = T(ITEMS[i].en);
-    if (i == sel) {
-      sprite(ARROW, 7, LIST_X, y, 2, HOT, true);
-      text(name, LIST_X + 18, y, 2, LIT_INK);
-    } else {
-      text(name, LIST_X + 18, y, 2, DIM_INK);
-    }
-  }
-  // where the window is in the list
-  rect(DIV_X, 12, 1, H - 24, GHOST);
-  int th = (H - 24) * ROWS / ITEM_COUNT, ty = 12 + (H - 24) * top / ITEM_COUNT;
-  rect(DIV_X - 1, ty, 3, th, DIM);
-}
-
-// A line of text centered in the panel at the biggest size that fits between the arrows.
-static void centered(const char *s, int y, int max_p, const Ink &ink)
-{
-  int room = ZONE_R - ZONE_L + 40;
-  int p = max_p;
-  while (p > 2 && textWidth(s, p) > room) p--;
-  int w = textWidth(s, p);
-  text(s, (PX0 + PX1 - w) / 2, y + (4 - p) * 4, p, ink);
-}
-
-// A title and up to four lines; the first line bright when it is the answer (network name, version).
-static void drawLines(const char *title, const char *const *lines, int n, bool first_lit, const char *corner = nullptr)
-{
-  text(title, PX0, 14, 2, HOT_INK);
-  if (corner) text(corner, PX1 - textWidth(corner, 2), 14, 2, DIM_INK);
-  for (int i = 0; i < n; i++) {
-    if (lines[i] && *lines[i]) text(lines[i], PX0, 46 + i * 28, 2, i == 0 && first_lit ? LIT_INK : DIM_INK);
-  }
-}
-
-static void drawValue()
-{
-  const ItemText &it = ITEMS[sel];
-  text(T(it.what_en), PX0, 14, 2, DIM_INK);
-  sprite(ARROW, 7, PX0, VALUE_Y + 3, 3, HOT);
-  sprite(ARROW, 7, PX1 - 12, VALUE_Y + 3, 3, HOT, true);
-
-  std::string value, note;
-  bool note_hot = false;
+  using NoteInk = model::SettingsView::NoteInk;
+  v.panel = model::SettingsView::Panel::Value;
+  v.what = T(ITEMS[sel].what_en);
   switch (sel) {
-    case THEME: value = theme::def().name; break;
-    case CLOCK: value = settings::h24() ? T("24 HOUR") : T("12 HOUR"); break;
+    case THEME: v.value = theme::def().name; break;
+    case CLOCK: v.value = settings::h24() ? T("24 HOUR") : T("12 HOUR"); break;
     case UNITS:
-      value = settings::fahrenheit() ? "°F" : "°C";
-      note = settings::fahrenheit() ? "FAHRENHEIT" : T("CELSIUS");
+      v.value = settings::fahrenheit() ? "°F" : "°C";
+      v.note = settings::fahrenheit() ? "FAHRENHEIT" : T("CELSIUS");
       break;
-    case LANG: value = Lang().name; break;
+    case LANG: v.value = Lang().name; break;
     case BRIGHT: {
       int b = board().brightness();
-      value = b < 0 ? std::string("-") : std::to_string(b) + "%";
+      v.value = b < 0 ? std::string("-") : std::to_string(b) + "%";
+      v.meter = b;
       break;
     }
     case CITY:
-      value = city_idx >= 0 ? CITIES[city_idx].name : settings::city().c_str();
-      if (look == Look::Running) note = T("LOOKING UP...");
-      else if (look == Look::Found && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS) note = T("FOUND BY YOUR IP");
-      else if (look == Look::Failed && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS) note = T("NOT FOUND, TRY THE LIST");
-      else note = T("TAP THE NAME: FIND ME BY IP");
+      v.value = city_idx >= 0 ? CITIES[city_idx].name : settings::city().c_str();
+      if (look == Look::Running) v.note = T("LOOKING UP..."), v.note_ink = NoteInk::Hot;
+      else if (look == Look::Found && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS) v.note = T("FOUND BY YOUR IP");
+      else if (look == Look::Failed && (esp_timer_get_time() / 1000) - look_done_ms < NOTE_MS) v.note = T("NOT FOUND, TRY THE LIST");
+      else v.note = T("TAP THE NAME: FIND ME BY IP");
       break;
     case CYCLE: {
       int m = SettingsUi_CycleMin();
-      value = m ? std::to_string(m) + T(" MIN") : std::string(T("OFF"));
+      v.value = m ? std::to_string(m) + T(" MIN") : std::string(T("OFF"));
       break;
     }
     case PAGES: {
       page_sel = std::clamp(page_sel, 0, Gadget_PageCount() - 1);
-      value = Gadget_PageName(page_sel);
+      v.value = Gadget_PageName(page_sel);
       bool shown = Gadget_PageShown(page_sel);
-      note_hot = !shown;
-      note = !Gadget_PageCanHide(page_sel) ? T("ALWAYS SHOWN") : shown ? T("SHOWN") : T("HIDDEN");
+      v.note = !Gadget_PageCanHide(page_sel) ? T("ALWAYS SHOWN") : shown ? T("SHOWN") : T("HIDDEN");
+      v.note_ink = shown ? NoteInk::Lit : NoteInk::Hot;
       break;
     }
     case HOLIDAYS: {
       static const char *const EN[] = { N_("BY DATE"), N_("ALWAYS"), N_("OFF") };
-      value = T(EN[xmasMode()]);
-      if (xmasMode() == 0) note = T("DEC 1 - JAN 6");
+      v.value = T(EN[xmasMode()]);
+      if (xmasMode() == 0) v.note = T("DEC 1 - JAN 6");
       break;
     }
     case NIGHT: {
       int a, b;
       if (!settings::nightWindow(settings::nightMode(), a, b)) {
-        value = T("OFF");
+        v.value = T("OFF");
       } else {
         char w[48];
         snprintf(w, sizeof(w), "%02d:%02d-%02d:%02d", a / 60, a % 60, b / 60, b % 60);
-        value = w;
+        v.value = w;
         char n[32];
         snprintf(n, sizeof(n), T("SCREEN TO %d%%"), settings::nightDimPct());
-        note = n;
+        v.note = n;
       }
       break;
     }
     default: break;
   }
-  centered(value.c_str(), VALUE_Y, 4, LIT_INK);
-
-  if (sel == BRIGHT && board().brightness() >= 0) {
-    int b = board().brightness(), x0 = (PX0 + PX1) / 2 - 119;
-    for (int i = 0; i < 20; i++) {
-      bool on = b >= (i + 1) * 5;
-      rect(x0 + i * 12, 120, 8, 14, on ? LIT : GHOST);
-    }
-  } else if (note.length()) {
-    int w = textWidth(note.c_str(), 2);
-    text(note.c_str(), (PX0 + PX1 - w) / 2, 124, 2, look == Look::Running || note_hot ? HOT_INK : sel == PAGES ? LIT_INK : DIM_INK);
-  }
 }
 
-// A QR code of the text at the right end of the panel: dark modules on a light square even in the dark themes, 5 px per
-// module (a phone camera reads that off this panel from arm's length), with a quiet zone of the rest of the 172 px.
-static void drawQr(const std::string &url)
+void SettingsUi_View(model::SettingsView &v)
 {
-  QRCode qr;
-  static uint8_t modules[160];
-  if (qrcode_getBufferSize(3) > sizeof(modules) || qrcode_initText(&qr, modules, 3, ECC_MEDIUM, url.c_str()) != 0) return;
-  const int M = 5, SIDE = 172, X0 = PX1 - SIDE, off = (SIDE - qr.size * M) / 2;
-  rect(X0, 0, SIDE, SIDE, 0xFFFF);
-  for (int y = 0; y < qr.size; y++) {
-    for (int x = 0; x < qr.size; x++) {
-      if (qrcode_getModule(&qr, x, y)) rect(X0 + off + x * M, off + y * M, M, M, 0x0000);
-    }
-  }
-}
-
-void SettingsUi_Draw()
-{
-  clear();
-  drawList();
-  clip(PX0 - 4, 0, W, H);
+  v.count = ITEM_COUNT;
+  v.sel = sel;
+  v.top = app::settings_menu::listTop(sel, ITEM_COUNT);
+  for (int r = 0; r < model::SettingsView::ROWS; r++) v.rows[r] = T(ITEMS[v.top + r].en);
   if (sel == HELP) {
     const HelpPage &h = HELP_PAGES[help_page];
-    char corner[24];
-    snprintf(corner, sizeof(corner), "%d/%d", help_page + 1, HELP_COUNT);
-    const char *lines[4] = { T(h.en[0]), T(h.en[1]), T(h.en[2]), T(h.en[3]) };
-    drawLines(T(h.title), lines, 4, false, corner);
+    v.panel = model::SettingsView::Panel::Lines;
+    v.title = T(h.title);
+    v.corner = std::to_string(help_page + 1) + "/" + std::to_string(HELP_COUNT);
+    for (int i = 0; i < 4; i++) v.lines[i] = T(h.en[i]);
   } else if (sel == WIFI) {
-    std::string l[4];
     bool up = Net_Connected();
-    l[0] = up ? Wifi_Ssid() : std::string(T("NOT CONNECTED"));
-    if (up && l[0].length() > 17) l[0] = str::sub(l[0], 0, 17);  // the QR code takes the right side
-    l[1] = up ? Net_Ip() : std::string();
-    l[2] = up ? T("SIGNAL ") + std::to_string(Net_Rssi()) + " DBM" : std::string();
-    l[3] = T("HOLD: NEW WI-FI");
-    const char *p[4] = { l[0].c_str(), l[1].c_str(), l[2].c_str(), l[3].c_str() };
-    drawLines(up ? T("SCAN FOR SETTINGS") : T("NETWORK"), p, 4, true);
-    if (up) drawQr("http://" + l[1] + "/settings");  // the IP: Android often cannot resolve .local
+    v.panel = model::SettingsView::Panel::Lines;
+    v.title = up ? T("SCAN FOR SETTINGS") : T("NETWORK");
+    v.lines[0] = up ? Wifi_Ssid() : std::string(T("NOT CONNECTED"));
+    v.lines[1] = up ? Net_Ip() : std::string();
+    v.lines[2] = up ? T("SIGNAL ") + std::to_string(Net_Rssi()) + " DBM" : std::string();
+    v.lines[3] = T("HOLD: NEW WI-FI");
+    v.first_lit = true;
+    if (up) v.qr = "http://" + v.lines[1] + "/settings";  // the IP: Android often cannot resolve .local
   } else if (sel == ABOUT) {
+    v.panel = model::SettingsView::Panel::Lines;
+    v.title = T("ABOUT");
+    v.first_lit = true;
     std::string host = state.name + ".local/settings";
-    std::string news = std::string(T("NEW: ")) + UpdateCheck_Newer();
-    const char *p[4] = { "PHOSPHOR " FW_VERSION, T("MORE ON YOUR PHONE:"), host.c_str(),
-                         "github.com/melihkoray/phosphor" };
+    v.lines[0] = "PHOSPHOR " FW_VERSION;
     if (!UpdateCheck_Newer().empty()) {  // a newer release is out: say so, with where to get it (the device never installs it)
-      p[1] = news.c_str();
-      p[2] = UpdateCheck_Site();
-      p[3] = host.c_str();
+      v.lines[1] = std::string(T("NEW: ")) + UpdateCheck_Newer();
+      v.lines[2] = UpdateCheck_Site();
+      v.lines[3] = host;
+    } else {
+      v.lines[1] = T("MORE ON YOUR PHONE:");
+      v.lines[2] = host;
+      v.lines[3] = "github.com/melihkoray/phosphor";
     }
-    drawLines(T("ABOUT"), p, 4, true);
   } else {
-    drawValue();
-  }
-  noClip();
-  if (sel == WIFI && wifiConfirming()) {
-    ClockFaces_Banner(T("HOLD AGAIN: FORGET WI-FI + SETUP"));
+    valueView(v);
   }
 }
+
+const char *SettingsUi_Alert() { return sel == WIFI && wifiConfirming() ? T("HOLD AGAIN: FORGET WI-FI + SETUP") : nullptr; }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Touch
@@ -602,21 +519,21 @@ void SettingsUi_Select(int item, int page)
 
 void SettingsUi_Tap(int x, int y)
 {
-  if (x < DIV_X + 8) {
-    int r = std::clamp((y - ROW_Y + ROW_H / 4) / ROW_H, 0, ROWS - 1);
-    sel = listTop() + r;
-    return;
+  using app::settings_menu::Tap;
+  ui::screens::SettingsGeometry g = ui::screens::settingsLayout();
+  const app::settings_menu::Layout l = { g.list_right, g.row_y, g.row_h, g.panel_mid, g.zone_l, g.zone_r };
+  app::settings_menu::TapResult r = app::settings_menu::tap(l, sel, ITEM_COUNT, x, y, sel == HELP, sel == WIFI || sel == ABOUT);
+  switch (r.what) {
+    case Tap::Row: sel = r.item; break;
+    case Tap::Back: change(-1); break;
+    case Tap::Next: change(1); break;
+    case Tap::Value:
+      if (sel == CITY) startLookup();
+      else if (sel == PAGES) Gadget_PageSetShown(page_sel, !Gadget_PageShown(page_sel));
+      else change(1);
+      break;
+    case Tap::None: break;
   }
-  if (sel == WIFI || sel == ABOUT) return;
-  if (sel == HELP) {
-    change(x < (PX0 + PX1) / 2 ? -1 : 1);
-    return;
-  }
-  if (x < ZONE_L) change(-1);
-  else if (x > ZONE_R) change(1);
-  else if (sel == CITY) startLookup();
-  else if (sel == PAGES) Gadget_PageSetShown(page_sel, !Gadget_PageShown(page_sel));
-  else change(1);
 }
 
 #endif
