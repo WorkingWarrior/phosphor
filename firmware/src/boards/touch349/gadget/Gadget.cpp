@@ -274,7 +274,8 @@ void Gadget_Overlays(int &volume, std::string &banner_line)
   volume = state.mode != Mode::Radio && volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS
                ? Radio_Volume()
                : -1;
-  banner_line = bannerOn() && !clock_alarm.ringing() ? T(banner.text()) : "";
+  bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
+  banner_line = bannerOn() && !clock_alarm.ringing() && !full ? T(banner.text()) : "";
 }
 
 static void drawVolumeBar(int x, int y)
@@ -906,11 +907,6 @@ void Gadget_Render(const DateTime &now)
   switch (state.mode) {
     case Mode::Weather: drawWeather(); break;
     case Mode::Settings: SettingsUi_Draw(); break;
-    case Mode::Tools:
-    case Mode::Play:
-      if (Apps_Count(state.mode) > 0) Apps_DrawMenu(state.mode);
-      else state.mode = Mode::Clock, state.dirty = true;  // /page play while no app is there
-      break;
     case Mode::App: Apps_Draw(now); break;
     default: break;
   }

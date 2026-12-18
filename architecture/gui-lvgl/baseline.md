@@ -429,3 +429,57 @@ atari theme only.
 | `px::present`/`px::overlay` kept | Deviation from the 3b table: they are the scenes' pixel writers and now write the frame buffer from the surface's draw; the canvas detour and the bridge path for scenes are gone. Removing them means rewriting each scene's drawing |
 | `RetroScene` split not finished; Amiga radio backdrop and Amiga/2600 clock sky still legacy `RetroWorld` pictures in the canvas | Open; next part of 3b |
 | `pixel_surface` image fallback allocates a full-size buffer from the LVGL heap | Not hit on the scene pages (compose stays under 6 ms); if hit and the allocation fails, the surface is not drawn |
+
+### 3c: tools and play menus, the five tools native [HW] V2
+
+The tools and play menus are one native screen (`ui/screens/menu_screen`, a `model::MenuView` of tiles); the level,
+coin, breathe, score and lamp are one native screen (`ui/screens/tool_screen`, a `model::ToolView`). Their rules
+(level angles and zero, coin flip and landing, box-breathing phases, score arming, lamp colors and brightness steps)
+moved to `app/tools.{h,cpp}` with no clock, NVS, sound or sensor access; `test/tools_host_test.cpp` covers them [HOST]
+(ASan/UBSan, in CI). `gadget/ToolApps.cpp` is now glue: it feeds time, motion, NVS and touch to `app/tools` and fills the
+view. `Apps_DrawMenu` and every drawing function of the five tools are gone. The lamp's presentation no longer calls the
+backlight: the glue sets brightness through the core `Board` contract and restores it on exit (V-05). The suggested
+`app/tools/` directory became the two files `app/tools.{h,cpp}`.
+
+Main task CPU %, fps, pushes/s, wake-ups/s, render/compose/push average/max ms; 10 s windows after 2 s settle,
+display on, no radio.
+
+| state | main CPU % | fps | pushes/s | wakes/s | render | compose | push |
+|---|---|---|---|---|---|---|---|
+| stage 0, tools menu, atari | 0.1 | 0.0 | — | 20.0 | — | — | — |
+| stage 0, play menu, atari | 0.1 | 0.0 | — | 20.0 | — | — | — |
+| tools menu, all four themes | 0.3 | 0.0 | 0.0 | 20.0 | — | — | — |
+| play menu, all four themes | 0.3 | 0.0 | 0.0 | 20.0 | — | — | — |
+| coin, score, breathe, lamp at rest, all themes | 0.3 | 0.0 | 0.0 | 20.0 | — | — | — |
+| breathe running, atari / vfd / c64 / amiga | 11.3 / 11.8 / 11.4 / 11.5 | 24.8 | 13.4 | 24.9 | 0.6/1.3 | 1.9-2.5/10-16 | 14.2/14.9 |
+| lamp rainbow, atari | 20.8 | 20.0 | 20.0 | 20.1 | 0.5/0.8 | 6.9/9.4 | 14.6/17.2 |
+| level (board at rest), atari / vfd / c64 / amiga | 1.5 / 1.4 / 1.5 / 1.1 | 16.6 | 0.1-0.6 | 33 | 0.6/1.0 | 1.0-3.0 | 14.0 |
+
+- Menus and resting tools draw nothing, as at stage 0 (the 0.2 points of CPU are within the 0.1-0.2 % spread of the
+  stage 0/1 idle pages). Stage 0 did not measure the tools themselves; their animated states have no stage 0 number.
+- The level renders at its 60 ms frame period but pushes only when the bubble moves (0.1-0.6 pushes/s on a still board):
+  LVGL invalidates nothing when the change-only setters see the same values.
+- The rainbow lamp changes every pixel every frame, so it is one full panel transfer per frame (compose 6.9 ms fill).
+- Leak check, 2 x 15 cycles of tools menu -> level -> coin -> breathe -> score -> lamp -> theme switch with the lamp open
+  -> play menu -> clock: LVGL used 11 104 -> 11 180 -> 11 148 B (244 -> 246 -> 246 blocks), PSRAM free
+  6 917 276 -> 6 917 192 -> 6 917 224 B, internal free 58 964 -> 58 964 -> 58 820 B. No growth on the second run.
+- Gestures [HW] via `/cmd touch`: score taps both sides, reset arming (`ZNOWU?`) and reset; level hold (zero cleared);
+  coin tap (flip lands, counts); breathe tap (runs); lamp taps (colors, rainbow) and up/down swipes (80 -> 70 -> 60 -> 70 %),
+  brightness back at 80 % after leaving. Theme switch with each tool open: screens rebuilt in the new theme.
+- Screens: menus and all five tools captured in four themes and compared with `reference/*/tools.png`, `play.png`,
+  `app-*.png`; differences are listed in `visual-changes.md`.
+- Shared kit: the change-only `setPos`/`setSize` moved to `kit.h` and compare style values, not coordinates (the
+  coordinates lag until the next layout pass; the coin letter was placed at x 0 because of it). Radio and weather use
+  the shared ones.
+- Not measured: coin flip and score arming CPU (sub-second states), the lamp rainbow in the other themes, the BOOT
+  button in the tools, the Degraded fallback of these pages on hardware.
+
+### Regressions and risks after 3c
+
+| Item | State |
+|---|---|
+| Machine themes' tool pictures (coin bands, star skies, court bands, wood beam) replaced by palette roles | Deliberate (`visual-changes.md`) |
+| C64 texts in the light purple ink on the dark purple surface | Lower contrast than the legacy white; the stage 2 C64 roles. Open for the closure gate's visual review |
+| Lamp rainbow 20.8 % CPU, one full transfer per frame | Inherent: every pixel changes; no stage 0 number |
+| Tools' animated states not compared with stage 0 | Open validation item (stage 0 measured the menus only) |
+| Games still draw through the legacy renderer (Apps_Draw, `App::draw`) | 3d |

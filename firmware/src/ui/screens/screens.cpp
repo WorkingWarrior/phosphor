@@ -4,9 +4,11 @@
 
 #include "clock_screen.h"
 #include "gallery.h"
+#include "menu_screen.h"
 #include "radio_screen.h"
 #include "scene_screen.h"
 #include "timer_screen.h"
+#include "tool_screen.h"
 #include "weather_screen.h"
 #include "../components/banner.h"
 #include "../components/brightness_overlay.h"
@@ -23,6 +25,8 @@ TimerScreen *timer_ = nullptr;
 WeatherScreen *weather_ = nullptr;
 RadioScreen *radio_ = nullptr;
 SceneScreen *scene_ = nullptr;
+MenuScreen *menu_ = nullptr;
+ToolScreen *tool_ = nullptr;
 lv_obj_t *gallery_ = nullptr;
 }  // namespace
 
@@ -47,6 +51,14 @@ void leave()
   if (scene_) {
     sceneDelete(scene_);
     scene_ = nullptr;
+  }
+  if (menu_) {
+    menuDelete(menu_);
+    menu_ = nullptr;
+  }
+  if (tool_) {
+    toolDelete(tool_);
+    tool_ = nullptr;
   }
   if (gallery_) {
     lv_obj_delete(gallery_);
@@ -127,6 +139,31 @@ bool scene(const model::SceneView &v, const SceneArt &art)
     kind_ = Kind::Scene;
   }
   sceneUpdate(scene_, v);
+  return true;
+}
+
+bool menu(const model::MenuView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Menu || !menuFits(menu_, v)) {
+    leave();
+    menu_ = menuCreate(layer, v);
+    kind_ = Kind::Menu;
+  }
+  return true;
+}
+
+bool tool(const model::ToolView &v)
+{
+  lv_obj_t *layer = nativeLayer();
+  if (!layer) return false;
+  if (kind_ != Kind::Tool || toolKind(tool_) != v.kind) {
+    leave();
+    tool_ = toolCreate(layer, v.kind);
+    kind_ = Kind::Tool;
+  }
+  toolUpdate(tool_, v);
   return true;
 }
 

@@ -62,3 +62,17 @@ why, and which captures show it. The owner reviews this list against `reference/
 | All scenes | the corner time (and the aquarium's temperature) drawn into the picture with the VFD font in the scene's ink; on the machines' wave an 8-copy black outline | a dot label right-aligned 12 px from the right edge, same font size, the scene's ink; on the machines a black glow rim instead of the outline | the text is a component over the picture, so it no longer has to be redrawn into each frame |
 | All scenes except hourglass | `theme::decorate()` border rectangles drawn into the canvas | the theme's `styles().frame` box | the frame is the theme's style, shared with the other native pages |
 
+
+## Stage 3c: tools and play menus, the five tools
+
+| Where | Legacy | Native | Why |
+|---|---|---|---|
+| Menus, C64 | tiles in the light purple, icons and names white | tiles in the light purple, icons and names in the theme accent (BASIC yellow-green) | the theme has no white role; the ink equals the tile fill, the accent is the readable role on it |
+| Menus, Amiga | names wider than the tile overflowed it (LATARNIK) | a name wider than the tile closes up its letters (`kit.h` `fitText`) | readable in the tile; same rule for the tools' long lines |
+| Coin, machines | gold/silver coin with bands and a star-sky backdrop | the coin as two ellipses (face in ink or accent, rim in dim) on the theme surface, letter in surface color | palette roles instead of per-theme pictures; the backdrop belongs to the legacy `RetroWorld` art |
+| Breathe, machines | nested colored square frames on a star sky | the VFD layout: one ghost outline, the square in ink with the glow halo where the theme has one | one layout for all themes |
+| Score, machines | per-side colored court bands, dotted net | the theme surface, a dim net line, the digits in the theme's reading digit style (`readingDigits`) | palette roles; the digit style is the theme's, as on the clock and timer |
+| Score, VFD | two digit cells with an unlit `8` ghost | the score's digits only, centered | `fx::digits` draws the number; ghost cells are a clock-face detail |
+| Level, machines | wood beam with outlined `mtext` labels | vial and round vial outlines in the frame color, bubble/dot in ink or accent when level, texts in the theme's text face | palette roles and the theme text face |
+| Lamp | unchanged: the whole screen in the lamp color, the name on a plate for 1.5 s | same; the banner is hidden while the lamp is open | — |
+| Texts on the C64 | white with a dark shadow | the theme ink (light purple) on the surface | the stage 2 C64 palette roles, as on the other native pages |

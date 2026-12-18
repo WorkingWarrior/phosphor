@@ -13,6 +13,7 @@
 #include "GameFener.h"
 #include "ToolApps.h"
 #include "Vfd.h"
+#include "../../../ui/screens/menu_screen.h"
 
 using namespace vfd;
 
@@ -48,13 +49,9 @@ int Apps_Count(Mode menu)
 // Menu
 // ---------------------------------------------------------------------------------------------------------------------
 
-static constexpr int TILE_Y = 14, TILE_H = 144, TILE_GAP = 8, EDGE = 18, TILE_MAX_W = 116;
-
-static void tileSpan(int i, int n, int &x, int &w)
-{
-  w = std::min(TILE_MAX_W, (W - 2 * EDGE - TILE_GAP * (n - 1)) / n);
-  x = (W - (n * w + (n - 1) * TILE_GAP)) / 2 + i * (w + TILE_GAP);
-}
+using ui::screens::TILE_GAP;
+using ui::screens::tileSpan;
+static constexpr int EDGE = ui::screens::TILE_EDGE;
 
 void Apps_Disc(int cx, int cy, int r, uint16_t color)
 {
@@ -64,33 +61,12 @@ void Apps_Disc(int cx, int cy, int r, uint16_t color)
   }
 }
 
-void Apps_DrawMenu(Mode menu)
+void Apps_MenuView(Mode menu, model::MenuView &v)
 {
   int n;
   const App *const *list = menuList(menu, n);
-  n = std::min(n, MAX_TILES);
-  clear();
-  bool c64 = theme::current() == theme::C64;
-  uint16_t fill = c64 ? HALO : GHOST;
-  for (int i = 0; i < n; i++) {
-    const App &a = *list[i];
-    int x, w;
-    tileSpan(i, n, x, w);
-    rect(x, TILE_Y, w, TILE_H, fill);
-    frame(x, TILE_Y, w, TILE_H, DIM);
-    int ix = x + (w - 48) / 2, iy = TILE_Y + 26;
-    if (style().glow) {
-      a.icon(ix - 1, iy, HALO);
-      a.icon(ix + 1, iy, HALO);
-      a.icon(ix, iy - 1, HALO);
-      a.icon(ix, iy + 1, HALO);
-    }
-    a.icon(ix, iy, LIT);
-    const char *name = T(a.en);
-    int p = 2;
-    int tw = textWidth(name, p);
-    text(name, x + (w - tw) / 2, TILE_Y + TILE_H - 36, p, LIT_INK);
-  }
+  v.n = std::min(n, model::MenuView::MAX);
+  for (int i = 0; i < v.n; i++) v.tiles[i] = { T(list[i]->en), list[i]->icon, list[i]->icon_rows };
 }
 
 void Apps_TapMenu(Mode menu, int x, int y)
@@ -178,12 +154,16 @@ void Apps_Close()
 
 void Apps_Draw(const DateTime &now)
 {
-  if (!cur) {  // /page app without an app: show the menu
-    state.mode = Mode::Tools;
-    Apps_DrawMenu(Mode::Tools);
-    return;
-  }
-  cur->draw(now);
+  if (cur && cur->draw) cur->draw(now);
+}
+
+bool Apps_Native() { return cur && cur->view; }
+
+bool Apps_ToolView(model::ToolView &v)
+{
+  if (!cur || !cur->view) return false;
+  cur->view(v);
+  return true;
 }
 
 bool Apps_Gesture(Gesture g, int x, int y)
@@ -201,7 +181,13 @@ bool Apps_TouchDown(int x, int y) { return cur && cur->touch_down && cur->touch_
 
 void Apps_Tick()
 {
-  if (!cur) return;
+  if (!cur) {
+    if (state.mode == Mode::App) {  // /page app without an app: the menu
+      state.mode = Mode::Tools;
+      state.dirty = true;
+    }
+    return;
+  }
   if (state.mode != Mode::App) {  // the page was changed from outside (alarm, /page): the app is over
     finish();
     return;

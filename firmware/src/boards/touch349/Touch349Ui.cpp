@@ -21,6 +21,7 @@
 #include "../../ui/theme/styles.h"
 #include "../../core/net.h"
 
+#include "gadget/Apps.h"
 #include "gadget/Settings.h"
 #include "gadget/Theme.h"
 #include "../../core/Weekday.h"
@@ -263,7 +264,8 @@ static void drawMessagePage()
 void Touch349Board::render(const DateTime &now)
 {
   if (state.mode == Mode::Clock || state.mode == Mode::Timer || state.mode == Mode::Radio ||
-      Gadget_IsScene(state.mode) || (state.mode == Mode::Weather && Gadget_WeatherNative())) {
+      Gadget_IsScene(state.mode) || (state.mode == Mode::Weather && Gadget_WeatherNative()) ||
+      state.mode == Mode::Tools || state.mode == Mode::Play || (state.mode == Mode::App && Apps_Native())) {
     if (!ui::isOwner()) {  // an HTTP handler: LVGL is the main loop's, which redraws on its next pass
       state.dirty = true;
       return;
@@ -288,7 +290,8 @@ void Touch349Board::render(const DateTime &now)
     default:
       // Degraded: the native pages fall back to the system clock
       if (state.mode == Mode::Clock || state.mode == Mode::Timer || state.mode == Mode::Weather ||
-          state.mode == Mode::Radio || Gadget_IsScene(state.mode))
+          state.mode == Mode::Radio || Gadget_IsScene(state.mode) || state.mode == Mode::Tools ||
+          state.mode == Mode::Play || state.mode == Mode::App)
         drawClockPage(now);
       break;
   }
@@ -296,7 +299,8 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// The native pages (ui/screens): clock, timer, weather, radio (batch 3a) and the scenes (3b). False in Degraded.
+// The native pages (ui/screens): clock, timer, weather, radio (batch 3a), the scenes (3b), the Tools and Play menus and
+// the tools (3c). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme((ui::theme::Id)theme::current());
@@ -319,6 +323,18 @@ bool Touch349Board::renderNative(const DateTime &now)
     ui::screens::WeatherArt art;
     Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
     ui::screens::weather(v, art);
+  } else if (state.mode == Mode::Tools || state.mode == Mode::Play) {
+    if (Apps_Count(state.mode) == 0) {  // /page play while no game is listed
+      state.mode = Mode::Clock;
+      state.dirty = true;
+      return true;
+    }
+    model::MenuView v;
+    Apps_MenuView(state.mode, v);
+    ui::screens::menu(v);
+  } else if (state.mode == Mode::App) {
+    model::ToolView v;
+    if (Apps_ToolView(v)) ui::screens::tool(v);
   } else if (Gadget_IsScene(state.mode)) {
     model::SceneView v;
     Gadget_SceneView(now, v);

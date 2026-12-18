@@ -43,11 +43,6 @@ std::string fit(const std::string &s, int n, bool pad)
   return r;
 }
 
-void setPos(lv_obj_t *o, int x, int y)
-{
-  if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y) lv_obj_set_pos(o, x, y);
-}
-
 void borderColor(lv_obj_t *o, lv_color_t c)
 {
   if (!lv_color_eq(lv_obj_get_style_border_color(o, LV_PART_MAIN), c)) lv_obj_set_style_border_color(o, c, 0);

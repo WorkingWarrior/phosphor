@@ -744,17 +744,12 @@ void runnerTick()
 
 uint32_t runnerFrameMs() { return rs == Rs::Run ? 1 : 80; }
 
-void iconRunner(int x, int yy, uint16_t c)
-{
-  for (int j = 0; j < 12; j++) {
-    for (int i = 0; i < 9; i++) {
-      if (RUN_A[j][i] != '.') rect(x + 6 + i * 4, yy + j * 4, 4, 4, c);
-    }
-  }
-}
+// The menu icon: the runner's first frame, every part in one color.
+const char *const ICON_RUN[] = { "...####..", "..######.", "..######.", "..######.", "...####..", "##.####..",
+                                 ".######.#", "..#####.#", "..#####..", "..##.##..", ".##...##.", "##.....##" };
 
 }  // namespace
 
-const App APP_RUNNER = { "runner", N_("RUNNER"), iconRunner, true, true, runnerEnter, nullptr, runnerDraw, runnerGesture, runnerTick, runnerFrameMs, runnerTouchDown, runnerSwipesLocked, runnerTouch };
+const App APP_RUNNER = { "runner", N_("RUNNER"), ICON_RUN, 12, true, true, runnerEnter, nullptr, runnerDraw, runnerGesture, runnerTick, runnerFrameMs, runnerTouchDown, runnerSwipesLocked, runnerTouch };
 
 #endif

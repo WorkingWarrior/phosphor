@@ -25,18 +25,6 @@ constexpr int COL = 470, COL_W = W - COL;  // the information column, right of t
 constexpr int BAR_X = 20, BAR_Y = 122, BAR_W = 604, BAR_H = 4;
 constexpr int BTN_X = 16, BTN_PITCH = 122, BTN_Y = 136, BTN_W = 116, BTN_H = 28;
 
-// The legacy faces' timer digits: cells of 70x100 with 12 px between them, per digit face.
-fx::DigitGeom geom(theme::DigitFace f)
-{
-  switch (f) {
-    case theme::DigitFace::Seg7: return { f, 70, 100, 12, 12 };
-    case theme::DigitFace::ChromeBlock: return { f, 9, 98, 0, 10 };
-    case theme::DigitFace::FlatBlock: return { f, 23, 100, 0, 13 };
-    case theme::DigitFace::BasicBlock: return { f, 9, 98, 0, 10 };
-  }
-  return { f, 70, 100, 12, 12 };
-}
-
 // The text the machines show bright: the C64's is its accent (the legacy BASIC green), the others' their ink.
 Ink bright(const TimerScreen *s) { return s->c64 ? Ink::Accent : Ink::Ink; }
 
@@ -70,7 +58,7 @@ TimerScreen *timerCreate(lv_obj_t *parent)
   lv_obj_add_style(s->root, &theme::styles().surface, 0);
   pictureInit(s->art, s->root);
 
-  fx::DigitsLook dl = { geom(t.digits.face), &readingDigits(t), false, true };
+  fx::DigitsLook dl = { readingGeom(t.digits.face), &readingDigits(t), false, true };
   s->digits = fx::digits(s->root, dl);
   lv_obj_set_pos(s->digits, 20, 12);
   lv_obj_set_size(s->digits, 420 - 20, 100);

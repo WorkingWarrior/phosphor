@@ -415,7 +415,6 @@ const char *const RANKS[13] = { "2", "3", "4", "5", "6", "7", "8", "9", "10", "J
 const char *const ICON_21[] = { "..########..", ".#........#.", ".#.##..#..#.", ".##..###..#.", ".#...#.#..#.", ".#..#..#..#.",
                                 ".#.#...#..#.", ".##....#..#.", ".########.#.", ".#........#.", ".#........#.", "..########.." };
 
-void iconBlackjack(int x, int y, uint16_t c) { sprite(ICON_21, 12, x, y, 4, c); }
 
 struct Pal {
   uint16_t face, edge, inkb, inkr, felt, felt2, back1, back2, wall, wall2, skin, chip, chip2;
@@ -1061,6 +1060,6 @@ uint32_t blackjackFrameMs()
 
 }  // namespace
 
-const App APP_BLACKJACK = { "blackjack", N_("21"), iconBlackjack, true, true, blackjackEnter, blackjackExit, blackjackDraw, blackjackGesture, blackjackTick, blackjackFrameMs, nullptr, nullptr, blackjackTouch };
+const App APP_BLACKJACK = { "blackjack", N_("21"), ICON_21, 12, true, true, blackjackEnter, blackjackExit, blackjackDraw, blackjackGesture, blackjackTick, blackjackFrameMs, nullptr, nullptr, blackjackTouch };
 
 #endif

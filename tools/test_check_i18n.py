@@ -56,7 +56,7 @@ class CheckI18n(unittest.TestCase):
     # ---- calls in the code
 
     def test_macro_typo(self):  # the bug the first version of the migration had: TC("readout", "LEVEL")
-        self.edit(G + 'ToolApps.cpp', 'TCTX("breathe", "PAUSED")', 'TC("breathe", "PAUSED")', count=2)
+        self.edit(G + 'ToolApps.cpp', 'TCTX("breathe", "PAUSED")', 'TC("breathe", "PAUSED")', count=1)
         self.fails('ToolApps.cpp', 'TC("...") is not T, TCTX or N_')
 
     def test_old_api(self):
@@ -72,7 +72,7 @@ class CheckI18n(unittest.TestCase):
         self.fails('GameBlackjack.cpp', 'one string literal')
 
     def test_context_not_lower_case(self):
-        self.edit(G + 'ToolApps.cpp', 'TCTX("breathe", "PAUSED")', 'TCTX("Breathe", "PAUSED")', count=2)
+        self.edit(G + 'ToolApps.cpp', 'TCTX("breathe", "PAUSED")', 'TCTX("Breathe", "PAUSED")', count=1)
         self.fails('lower case letters only')
 
     def test_context_inside_t(self):  # works in Turkish, shows "count\004RESET" in English

@@ -86,4 +86,63 @@ struct SceneView {
   bool frame = true;       // the theme's border (the hourglass stands alone on black)
 };
 
+// The Tools and Play menus (batch 3c): one tile per app, in the list's order.
+struct MenuView {
+  static constexpr int MAX = 6;
+  struct Tile {
+    const char *name = "";            // translated
+    const char *const *icon = nullptr;  // rows of '#' and '.', one 4 px block each (static tables)
+    int icon_rows = 0;
+  };
+  Tile tiles[MAX];
+  int n = 0;
+};
+
+// One tool of the Tools page (batch 3c): its kind and what its screen shows. Texts translated.
+struct ToolView {
+  enum class Kind : uint8_t { Level, Coin, Breathe, Score, Lamp };
+  Kind kind = Kind::Level;
+  struct Level {
+    float ax = 0, ay = 0;      // degrees, relative to the zero
+    bool level = false;        // within half a degree on both
+    std::string title;         // "SPIRIT LEVEL"
+    std::string note;          // "ZERO SET", "ZERO CLEARED", "LEVEL" or ""
+    bool note_hot = false;     // the note in the accent (zero notes), else the level word
+    std::string axes;          // "X / Y" lying flat, "X / Z" on its edge
+  } level;
+  struct Coin {
+    float c = 1;               // cosine of the turn: the coin's height is |c| of its width
+    float hop = 0;             // px up
+    int face = 0;              // 0 heads, 1 tails (up now)
+    bool flipping = false;
+    int last = -1;             // the last result, -1 none
+    std::string letter;        // "H" / "T" on the face
+    std::string word;          // "HEADS" / "TAILS" (the last result), or "TAP TO FLIP"
+    std::string hint;          // "OR SHAKE IT" before the first flip
+    std::string heads, tails;  // "HEADS 3", "TAILS 2"
+  } coin;
+  struct Breathe {
+    int size = 36;             // the box's side, px
+    int phase = 0;             // 0 in, 1 hold, 2 out, 3 hold
+    bool fresh = true, running = false, beep = true;
+    std::string head;          // the phase ("BREATHE IN"...) or "TAP TO START"
+    std::string sub;           // "BOX BREATHING 4-4-4-4" while fresh
+    std::string seconds;       // "4" .. "1"
+    std::string paused;        // "PAUSED" or ""
+    std::string cycles;        // "CYCLES 2"
+    std::string beep_line;     // "BEEP ON" / "BEEP OFF"
+  } breathe;
+  struct Score {
+    int left = 0, right = 0;   // 0..99
+    bool armed = false;        // the reset key waits for its second tap
+    std::string key;           // "RESET" / "AGAIN?"
+  } score;
+  struct Lamp {
+    uint32_t rgb = 0;          // 0xRRGGBB, the whole screen
+    bool name_shown = false;
+    bool dark_ink = false;     // the name in black (light colors), else white
+    std::string name;
+  } lamp;
+};
+
 }  // namespace model

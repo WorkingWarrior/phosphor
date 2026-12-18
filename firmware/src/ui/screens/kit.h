@@ -2,6 +2,7 @@
 // Small helpers the screens share (internal to ui/screens): plain styled objects, legacy-positioned dot text, change-only
 // setters, and the full-screen RGB565 picture that carries a legacy scene under a native screen until it migrates.
 #include "lvgl.h"
+#include "../fx/digits.h"
 #include "../fx/dot_label.h"
 #include "../runtime/runtime.h"
 #include "../theme/styles.h"
@@ -21,6 +22,42 @@ inline lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c,
   lv_obj_set_size(o, w, h);
   lv_obj_set_style_bg_color(o, c, 0);
   lv_obj_set_style_bg_opa(o, opa, 0);
+  return o;
+}
+
+// Position and size only on a change. Compared with the style values, not the coordinates: those lag until the
+// next layout pass, so two moves in one frame would compare against the old place.
+inline void setPos(lv_obj_t *o, int x, int y)
+{
+  if (lv_obj_get_style_x(o, LV_PART_MAIN) != x || lv_obj_get_style_y(o, LV_PART_MAIN) != y) lv_obj_set_pos(o, x, y);
+}
+
+inline void setSize(lv_obj_t *o, int w, int h)
+{
+  if (lv_obj_get_style_width(o, LV_PART_MAIN) != w || lv_obj_get_style_height(o, LV_PART_MAIN) != h)
+    lv_obj_set_size(o, w, h);
+}
+
+// Closes up the letters of a dot label whose text would be wider than room px (the Amiga's and C64's wide faces);
+// returns the width it takes.
+inline int fitText(lv_obj_t *dl, const fx::DotLook &look, const char *text, int room)
+{
+  int w = fx::dotTextWidth(look, text), n = 0, space = 0;
+  for (const char *c = text; *c; c++) n += ((uint8_t)*c & 0xC0) != 0x80;
+  if (w > room && n > 1) space = -((w - room + n - 2) / (n - 1));
+  fx::dotLabelSpace(dl, space);
+  return w + space * (n > 1 ? n - 1 : 0);
+}
+
+// A screen's root: the whole strip on the theme's surface (a local bg style would hide the surface style's).
+inline lv_obj_t *screenRoot(lv_obj_t *parent)
+{
+  lv_obj_t *o = lv_obj_create(parent);
+  lv_obj_remove_style_all(o);
+  lv_obj_set_clickable(o, false);
+  lv_obj_set_scrollable(o, false);
+  lv_obj_set_size(o, W, H);
+  lv_obj_add_style(o, &theme::styles().surface, 0);
   return o;
 }
 
@@ -82,6 +119,18 @@ inline const theme::ThemeDef &readingDigits(const theme::ThemeDef &t)
   c64 = t;
   c64.digits = { theme::DigitFace::BasicBlock, WASH, 4, HOT, 1, 4, 0x000000, 2 };
   return c64;
+}
+
+// The big readings' digit cells (timer, scoreboard): 70x100 with 12 px between them, per digit face.
+inline fx::DigitGeom readingGeom(theme::DigitFace f)
+{
+  switch (f) {
+    case theme::DigitFace::Seg7: return { f, 70, 100, 12, 12 };
+    case theme::DigitFace::ChromeBlock: return { f, 9, 98, 0, 10 };
+    case theme::DigitFace::FlatBlock: return { f, 23, 100, 0, 13 };
+    case theme::DigitFace::BasicBlock: return { f, 9, 98, 0, 10 };
+  }
+  return { f, 70, 100, 12, 12 };
 }
 
 // A 640x172 RGB565 picture from the legacy renderer (a scene, a pushed picture) behind the native objects.

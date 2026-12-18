@@ -83,11 +83,6 @@ lv_obj_t *ring(lv_obj_t *parent, int size, int b, lv_color_t ink, bool rim, bool
   return o;
 }
 
-void setPos(lv_obj_t *o, int x, int y)
-{
-  if (lv_obj_get_x(o) != x || lv_obj_get_y(o) != y) lv_obj_set_pos(o, x, y);
-}
-
 }  // namespace
 
 WeatherScreen *weatherCreate(lv_obj_t *parent)
