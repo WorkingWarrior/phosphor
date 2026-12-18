@@ -87,3 +87,16 @@ why, and which captures show it. The owner reviews this list against `reference/
 | Runner, score and best score | could reach under the panel on the machines' fonts | closed up to end before the panel | the panel no longer covers them |
 | Runner, C64 frame | border rectangles drawn into the picture on C64 only | the theme's `styles().frame` box (only the C64 has one) | the frame is the theme's style, as on the other native pages |
 | Runner, debug frame times | `show_fps` drew gap/draw times at the top right | removed | the frame split is in `/diag` |
+
+## Stage 3e: system pages and settings
+
+| Where | Legacy | Native | Why |
+|---|---|---|---|
+| Info, message, setup, notices | U8g2 fonts (Helvetica-like), one look for every theme | the theme's own dot face (01 D-1 option A) with a title, rule and status (Wi-Fi bars, charge) | one font family per theme; U8g2 is no longer called |
+| Info title | the Turkish literal `Sistem` in every language | `T("SYSTEM")` | translated like every other text |
+| Message | the largest U8g2 font that fits | the largest dot pitch (up to 4) whose word-wrapped lines fit (`ui/fx/text_fit`); short texts centered | same rule, in the theme's face; Polish letters wrap correctly (UTF-8 aware) |
+| Setup QR code | light modules on dark in the dark themes | dark on light in every theme (lv_qrcode), quiet zone included | the usual contrast phone cameras expect; decoded from the panel capture in all four themes (zbar) [HW] |
+| Settings, all themes | the VFD kit's 6 px font in every theme | the theme's dot face; on the 8 px faces (C64, Amiga) a line too wide closes its letters by up to two pitches, then wraps, then drops to the smaller pitch | the page looks like its theme; no text runs under the QR code |
+| Settings, Wi-Fi network name | cut at 17 characters | wrapped | nothing hidden |
+| Settings, "hold again" question | the legacy banner drawn into the page | the native banner component | same banner as the other native pages |
+| C64 settings | selected row and value in the light ink | the stage 2 C64 roles: the selected row and value in `Ink`, darker than `Dim` on this theme | theme roles as on the other C64 native pages; same open contrast item as 3c |

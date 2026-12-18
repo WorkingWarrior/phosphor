@@ -558,3 +558,56 @@ the legacy runner of e6a47cd (the commit before the migration; stage 0 has no nu
 | Keeper game A wake-ups 52/s vs 29/s at stage 0 | Open observation, as for 21 |
 | Runner in a run: 45 % CPU | Inherent to the 1 ms frame period (as the legacy page); a frame cap is a product decision, not taken here |
 | Games' Degraded fallback not checked on hardware | Open validation item |
+
+### 3e: system pages and settings native [HW] V2
+
+Information, message, pushed image, Wi-Fi setup and the notices are native screens (`ui/screens/system_screen`, from
+`model::InfoView`, `MessageView`, `NoticeView`, `SetupView`); the settings page is `ui/screens/settings_screen` from
+`model::SettingsView`, filled by `gadget/SettingsUi` (which no longer draws). Its tap zones, list window and stepped
+values moved to `app/settings_menu` (`test/settings_menu_host_test.cpp`, in CI) [HOST]. Word wrap and auto-fit for the
+dot faces are `ui/fx/text_fit` (tested in `ui_fx_host_test`) [HOST]. Both QR codes are `lv_qrcode`
+(`CONFIG_LV_USE_QRCODE`); U8g2, `espressif/qrcode` and ricmoo QRCode are no longer called (the components are removed in
+stage 5). Setup and notices are committed at once (`presentNative`), since the code that shows them then blocks the
+loop. Degraded draws plain text pages with the legacy kit (transitional). App image 0x1fcb80 -> 0x1ea200 B (-75 KB, the
+U8g2 fonts no longer linked); 57 % of the app partition free.
+
+Theme atari, display on, no radio; 2 s settle, 10 s `/diag` window (`sysbench.py`, the stage 0 method):
+
+| page | stage 0 CPU % / fps / wakes/s / render max | 3e CPU % / fps / pushes/s / wakes/s | 3e render avg/max | 3e compose avg/max | 3e push |
+|---|---|---|---|---|---|
+| info | 1.9 / 0.9 / 19.3 / 40.7 | 1.2 / 1.0 / 1.0 / 19.6 | 2.2/2.5 | 1.7/4.7 | 14.1 |
+| message | not measured | 0.3 / 0 / 0 / 20.0 | — | — | — |
+| settings, value item | 1.2 / 1.0 / 20.3 / 22.9 | 0.3 / 1.0 / 0 / 20.1 | 0.4/0.4 | — | — |
+| settings, help page | — | 0.3 / 1.0 / 0 / 20.1 | 0.5/0.5 | — | — |
+| settings, Wi-Fi with QR | — | 0.8 / 1.0 / 0.2 / 19.9 | 2.8/8.2 | 30.3/30.7 | 14.0 |
+
+- Settings renders once a second (its frame period) but pushes nothing while nothing changes: the list's setters are
+  change-only and the right panel is rebuilt only when its content differs. On the Wi-Fi item the signal line changes
+  every few seconds; the panel's lines are rebuilt then (compose ~30 ms, 0.2 pushes/s). The QR code is a separate
+  object, regenerated only when its URL changes (it was regenerated with the panel in a first version: 1.4 % CPU).
+- The information page pushes once a second (its clock and uptime); render 2.2 ms against the legacy 40.7 ms max.
+- Leak checks:
+  System pages, 2 x 40 cycles (info -> message -> notice -> setup -> /image, in each of the four themes): LVGL used
+  11 272 -> 10 988 -> 11 024 B (261 -> 243 -> 243 blocks), PSRAM free 6 931 120 -> 6 710 288 -> 6 710 252, internal
+  58 228 -> 58 260 -> 58 392. The one-time 220 832 B PSRAM step is the `/image` upload buffer (`core/net.cpp`,
+  frame + 512 B, allocated on the first upload and kept); no growth on the second run.
+  Settings, 2 x 20 cycles (seven items, a tap, in each of the four themes): LVGL used 11 044 -> 10 756 -> 10 760 B
+  (236 -> 237 -> 237), PSRAM free 6 931 448 -> 6 931 732 -> 6 931 728, internal 58 428 -> 58 760 -> 58 632.
+- Gestures [HW] via `/cmd touch`: a tap on info and on a message goes back to the clock; settings help page next and
+  back (wraps 1/11 -> 11/11), a list row tap selects it, a swipe steps the list.
+- Screens: every system page and seven settings items captured in four themes; the setup and settings QR codes decode
+  from the captures (zbar) in all four themes.
+- Not tested: the setup portal and its QR read by a phone (closure gate), the OTA and Wi-Fi reset notices on the
+  owner's board (not triggered on purpose), the settings Wi-Fi hold and its banner (a second hold resets Wi-Fi; not
+  done on the owner's board), the Degraded fallbacks on hardware.
+
+### Regressions and risks after 3e
+
+| Item | State |
+|---|---|
+| Weather forecast view still drawn by `Gadget_Render` through the bridge | Open: the last legacy page; to migrate before stage 5 removes the bridge |
+| Settings Wi-Fi item: compose ~30 ms on each signal change | Accepted: 0.8 % CPU, below the stage 0 settings page (1.2 %) |
+| Settings on the 8 px faces: long lines close their letters by up to two pitches | Deliberate (`visual-changes.md`); open for the closure gate's visual review |
+| Setup QR and OTA/Wi-Fi notices not checked on a real portal or update | Open closure items |
+| Degraded fallbacks of the system and settings pages not checked on hardware | Open validation item |
+| U8g2, espressif/qrcode, ricmoo QRCode still in the build files | Removed in stage 5 (nothing calls them) |
