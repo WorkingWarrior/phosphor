@@ -12,7 +12,7 @@ idf_component_register(
   PRIV_REQUIRES
     app_update esp_adc esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_ledc esp_driver_spi
     esp_driver_usb_serial_jtag esp_event esp_http_client esp_http_server esp_lcd esp_netif esp_partition esp_timer
-    esp_wifi lwip mbedtls nvs_flash ricmoo_qrcode u8g2)
+    esp_wifi lwip mbedtls nvs_flash)
 
 idf_build_get_property(project_ver PROJECT_VER)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE BOARD_TOUCH349 "FW_VERSION=\"${project_ver}\"")

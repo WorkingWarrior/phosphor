@@ -11,9 +11,8 @@
 # Needs ESP-IDF v6.1 in the environment (`. $IDF_PATH/export.sh`, or the activate script of an EIM install), so that
 # idf.py runs. firmware/ is the ESP-IDF project; settings are in firmware/sdkconfig.defaults.
 # Downloaded on the first build: the components in firmware/main/idf_component.yml from the Espressif registry
-# (mdns, littlefs, qrcode, and esp_audio_codec, the radio's MP3/AAC decoders: a prebuilt library under Espressif's
-# licence, for Espressif chips only, not part of this repository) into firmware/managed_components/, and U8g2's C
-# library into .cache/ (firmware/components/u8g2, checked against its SHA-256).
+# (mdns, littlefs, LVGL, and esp_audio_codec, the radio's MP3/AAC decoders: a prebuilt library under Espressif's
+# licence, for Espressif chips only, not part of this repository) into firmware/managed_components/.
 # Besides the app image, build/phosphor-full.bin is written: bootloader + partitions + OTA data + app merged into one
 # file that is flashed at offset 0x0 (for web installers or `esptool write-flash 0x0 build/phosphor-full.bin`).
 # The flash layout is firmware/partitions.csv: 4.5 MB app slots and an "assets" partition at 0x910000 for
@@ -34,8 +33,9 @@ VERSION="${PHOSPHOR_VERSION:-$(git describe --tags --always 2>/dev/null || echo 
 python3 tools/check_i18n.py
 # The NVS namespaces, keys and value types (tools/check_nvs_keys.py): a change would lose the owner's settings on update.
 python3 tools/check_nvs_keys.py
-# Include directions of the layered code (report only until the GUI refactor's stage 4).
-python3 tools/check_layers.py
+# Include directions of the layered code (architecture/gui-lvgl/02-target-architecture.md section 2): a violation
+# stops the build.
+python3 tools/check_layers.py --strict
 
 command -v idf.py >/dev/null || { echo "idf.py not found: set up ESP-IDF v6.1 first (. \$IDF_PATH/export.sh)"; exit 1; }
 

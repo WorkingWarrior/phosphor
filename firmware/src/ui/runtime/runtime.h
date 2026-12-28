@@ -8,7 +8,7 @@
 // one (present), synchronously, so nothing wakes the loop while nothing changed. One pointer input in event mode:
 // the loop hands it a touch sample when there is one; no input timer either.
 //
-// Stage 1 has one screen, the legacy bridge: an image of the picture the board drew (its U8g2 / RGB565 canvas, the
+// Stage 1 has one screen, the legacy bridge: an image of the picture the board drew (its RGB565 canvas, the
 // brightness overlay over it, or a pushed image). Its press, move and release events go back to the board's touch
 // handling (gesture classification and the legacy touch sinks).
 #include <cstdint>

@@ -109,10 +109,10 @@ jobs:
           python3 tools/test_check_nvs_keys.py
           python3 tools/check_nvs_keys.py
           python3 tools/test_check_layers.py
-          python3 tools/check_layers.py
+          python3 tools/check_layers.py --strict
           python3 tools/check_layout.py
 
-      # Espressif's ESP-IDF v6.1 image; the components and U8g2 are downloaded by the build.
+      # Espressif's ESP-IDF v6.1 image; the components are downloaded by the build.
       - name: Build
         uses: espressif/esp-idf-ci-action@v1
         with:

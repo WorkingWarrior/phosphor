@@ -6,8 +6,8 @@ Each file under firmware/src/{hal,core,app,model,ui} and firmware/main belongs t
 02 section 2 allows. Files outside these layers (the legacy board code in firmware/src/boards, firmware/src/drivers,
 ExternLib) are not checked: they are counted as unlayered until stages 2 to 5 move them.
 
-Report-only for now (stage 0): prints every violation and exits 0. --strict exits 1 on a violation; the roadmap
-makes it blocking in build.sh and CI at stage 4.
+Prints every violation. --strict exits 1 on a violation: build.sh and CI run it so (GUI refactor stage 5); without
+it, it exits 0 (report only).
 
   python3 tools/check_layers.py [--strict] [--root DIR]
 """
