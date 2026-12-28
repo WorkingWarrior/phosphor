@@ -11,7 +11,7 @@
 #include "Motion.h"
 #include "Radio.h"
 #include "RetroScene.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "Theme.h"
 
 // Blackjack ("21") against a cartoon dealer: the rules are app/games/blackjack (host-tested), the screen is

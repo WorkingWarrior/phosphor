@@ -9,7 +9,7 @@
 #include <esp_timer.h>
 #include "Motion.h"
 #include "Px.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "Radio.h"
 #include "Theme.h"
 

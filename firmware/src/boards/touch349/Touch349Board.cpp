@@ -23,7 +23,7 @@
 #include <esp_timer.h>
 #include "gadget/Apps.h"
 #include "gadget/Gadget.h"
-#include "gadget/Settings.h"
+#include "../../app/settings/Settings.h"
 #include "gadget/Radio.h"
 #include "gadget/Motion.h"
 #include "../../core/Prefs.h"

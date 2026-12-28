@@ -11,7 +11,7 @@
 #include "../../../ui/screens/runner_screen.h"
 #include "../../../ui/screens/screens.h"
 #include "Radio.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "Theme.h"
 #include "Vfd.h"
 

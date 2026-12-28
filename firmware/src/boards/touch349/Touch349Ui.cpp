@@ -23,7 +23,7 @@
 #include "../../core/net.h"
 
 #include "gadget/Apps.h"
-#include "gadget/Settings.h"
+#include "../../app/settings/Settings.h"
 #include "gadget/SettingsUi.h"
 #include "gadget/Theme.h"
 #include "gadget/Vfd.h"

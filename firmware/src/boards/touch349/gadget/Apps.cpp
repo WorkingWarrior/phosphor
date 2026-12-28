@@ -8,7 +8,7 @@
 #include "Radio.h"
 #include "GameBlackjack.h"
 #include "GameRunner.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "Theme.h"
 #include "GameFener.h"
 #include "ToolApps.h"

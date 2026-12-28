@@ -28,7 +28,7 @@
 #include "gadget/Gadget.h"
 #include "../../app/lang/Lang.h"
 #include "gadget/Motion.h"
-#include "gadget/Settings.h"
+#include "../../app/settings/Settings.h"
 #include "../../ui/runtime/runtime.h"
 
 static int64_t msNow() { return esp_timer_get_time() / 1000; }

@@ -13,7 +13,7 @@
 #include "../../../core/net.h"
 #include "../../../core/Str.h"
 
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "../../../core/Weekday.h"
 
 // For the city chosen on the settings page; timezone=auto also tells the clock its UTC offset (summer time included).

@@ -17,7 +17,7 @@
 
 using namespace px;
 
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 
 // pomodoro lengths come from the settings page
 #define FOCUS_MS (settings::focusMin() * 60000UL)

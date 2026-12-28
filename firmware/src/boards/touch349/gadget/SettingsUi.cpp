@@ -23,7 +23,7 @@
 #include "../../../core/state.h"
 #include "../../../core/UpdateCheck.h"
 #include "Gadget.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "Theme.h"
 #include "../../../app/settings_menu.h"
 #include "../../../model/views.h"

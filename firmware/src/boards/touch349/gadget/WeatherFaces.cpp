@@ -6,7 +6,7 @@
 #include <esp_timer.h>
 #include "Theme.h"
 #include "ThemeFonts.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "RetroScene.h"
 
 using namespace vfd;

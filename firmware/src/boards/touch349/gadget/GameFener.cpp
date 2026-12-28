@@ -12,7 +12,7 @@
 #include "../../../ui/screens/screens.h"
 #include "GameFenerArt.h"
 #include "Radio.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 
 // Fener Bekcisi. A Game & Watch style LCD game: fixed segments, ships walk one position left per tick, the keeper lights
 // the lane a ship is about to hit. Original art and names; from Nintendo's games only the genre rules are used. The

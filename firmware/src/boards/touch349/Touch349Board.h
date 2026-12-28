@@ -13,7 +13,7 @@
 #include "../../app/buttons.h"
 #include "../../app/display_policy.h"
 #include "../../app/power.h"
-#include "gadget/Settings.h"
+#include "../../app/settings/Settings.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "../../core/Board.h"

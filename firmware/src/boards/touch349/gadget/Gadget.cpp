@@ -32,7 +32,7 @@
 #include "Snowglobe.h"
 #include "Radio.h"
 #include "RadioFace.h"
-#include "Settings.h"
+#include "../../../app/settings/Settings.h"
 #include "SettingsUi.h"
 #include "Seaside.h"
 #include "Study.h"
