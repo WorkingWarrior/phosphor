@@ -40,6 +40,7 @@ struct Line {
 }  // namespace
 
 struct RunnerScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *surface = nullptr;
   Line score, hi, zone;
   lv_obj_t *ready = nullptr, *dead = nullptr;
@@ -99,11 +100,11 @@ lv_obj_t *panel(lv_obj_t *parent, int y0, int y1, const Pal &c)
 
 }  // namespace
 
-RunnerScreen *runnerCreate(lv_obj_t *parent, const RunnerArt &art)
+RunnerScreen *runnerCreate(lv_obj_t *parent, const theme::ThemeDef &t, const RunnerArt &art)
 {
-  const theme::ThemeDef &t = theme::current();
   const Pal c = pal(t);
   auto *s = new RunnerScreen;
+  s->t = &t;
   s->root = box(parent, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
   s->surface = fx::pixelSurface(s->root, 0, 0, W, H, art.raster, art.ctx);
   // top left: nothing that comes at the runner ever flies there

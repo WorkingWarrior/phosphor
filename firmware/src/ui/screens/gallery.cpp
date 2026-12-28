@@ -14,9 +14,8 @@ using theme::DigitFace;
 using theme::Ink;
 
 // A static screen: built once for the theme, rebuilt by the theme switch like any other screen.
-lv_obj_t *galleryCreate(lv_obj_t *parent)
+lv_obj_t *galleryCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   lv_obj_t *root = lv_obj_create(parent);
   lv_obj_remove_style_all(root);
   lv_obj_add_style(root, &theme::styles().surface, 0);

@@ -5,6 +5,7 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
@@ -18,13 +19,13 @@ struct WeatherArt {
 };
 
 struct WeatherScreen;
-WeatherScreen *weatherCreate(lv_obj_t *parent);
+WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t);
 void weatherUpdate(WeatherScreen *s, const model::WeatherView &v, const WeatherArt &art);
 void weatherDelete(WeatherScreen *s);
 
 // The forecast view (a tap on the weather page): the next three days side by side, big, on the theme's surface.
 struct ForecastScreen;
-ForecastScreen *forecastCreate(lv_obj_t *parent);
+ForecastScreen *forecastCreate(lv_obj_t *parent, const theme::ThemeDef &t);
 void forecastUpdate(ForecastScreen *s, const model::WeatherView &v);
 void forecastDelete(ForecastScreen *s);
 

@@ -95,6 +95,7 @@ void pulseDraw(lv_event_t *e)
 }  // namespace
 
 struct RadioScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr;
   Picture art;
   bool vfd = false, amiga = false, atari = false, c64 = false, companion = true;
@@ -174,10 +175,10 @@ static void buildPresets(RadioScreen *s, const theme::ThemeDef &t)
   }
 }
 
-RadioScreen *radioCreate(lv_obj_t *parent, const RadioView &v)
+RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const RadioView &v)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new RadioScreen;
+  s->t = &t;
   const theme::Id id = theme::currentId();
   s->vfd = id == theme::Id::Vfd;
   s->amiga = id == theme::Id::Amiga;
@@ -332,7 +333,7 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
   show(s->matrix, art.companion != nullptr);
   if (art.companion) {
     if (s->amiga && art.picture) fx::dotMatrixBackdrop(s->matrix, art.picture + SLOT_Y * W + SLOT_X, W, art.picture_changed);
-    fx::dotMatrixLook(s->matrix, s->vfd ? art.unlit : rgb565(theme::current().pal.surface), art.glow_key, art.glow);
+    fx::dotMatrixLook(s->matrix, s->vfd ? art.unlit : rgb565((*s->t).pal.surface), art.glow_key, art.glow);
     fx::dotMatrixSet(s->matrix, art.companion);
   }
 
@@ -341,7 +342,7 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
   if (!s->vfd) setPos(s->genre, std::max(96, 16 + fx::dotTextWidth(s->small, v.channel.c_str()) + 14), 10 - 2 * s->small.p);
   fx::dotLabelText(s->time, v.time.c_str());
   if (s->playing != v.playing || s->station < 0) {
-    if (s->vfd) setLook(s->stereo, theme::current(), v.playing ? Ink::Accent : Ink::Ghost);
+    if (s->vfd) setLook(s->stereo, (*s->t), v.playing ? Ink::Accent : Ink::Ghost);
     else fx::dotLabelInk(s->stereo, v.playing ? (s->amiga ? lv_color_white() : s->green) : s->dim, false, lv_color_black());
   }
   int cells = s->companion ? 13 : 16;
@@ -357,14 +358,14 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
   if (vol && v.volume != s->volume) {
     for (int i = 0; i < VOL_BARS; i++) {
       bool on = v.volume >= (i + 1) * 5;
-      bgColor(s->vol[i], s->vfd ? C(on ? theme::current().pal.ink : theme::current().pal.ghost) : on ? s->accent : s->dim);
+      bgColor(s->vol[i], s->vfd ? C(on ? (*s->t).pal.ink : (*s->t).pal.ghost) : on ? s->accent : s->dim);
     }
   }
   s->volume = v.volume;
   if (!vol) {
     fx::dotLabelText(s->line, (s->vfd ? v.line : v.line_narrow).c_str());
     if (s->failed != v.failed || s->station < 0)
-      fx::dotLabelInk(s->line, v.failed ? s->failed_ink : s->line_ink, s->vfd && v.failed, C(theme::current().pal.accent_glow));
+      fx::dotLabelInk(s->line, v.failed ? s->failed_ink : s->line_ink, s->vfd && v.failed, C((*s->t).pal.accent_glow));
   }
 
   if (s->amiga) {
@@ -401,7 +402,7 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
       setPos(s->preset_lbl[i], PRESET_X + i * PRESET_PITCH + (PRESET_W - w) / 2, 143 - 2 * s->small.p);
     }
     if (v.group == s->group && s->station >= 0) continue;
-    const theme::ThemeDef &t = theme::current();
+    const theme::ThemeDef &t = *s->t;
     if (s->vfd) {
       borderColor(s->preset[i], C(cur ? t.pal.ink_dim : t.pal.ghost));
       setLook(s->preset_lbl[i], t, cur ? Ink::Ink : Ink::Ghost);

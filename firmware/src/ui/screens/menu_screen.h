@@ -3,11 +3,12 @@
 // stays with the app registry (gadget/Apps: the same tile geometry). Internal to ui/screens.
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
 struct MenuScreen;
-MenuScreen *menuCreate(lv_obj_t *parent, const model::MenuView &v);
+MenuScreen *menuCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::MenuView &v);
 // The same tiles (a rebuild otherwise: another menu, or the list changed).
 bool menuFits(const MenuScreen *s, const model::MenuView &v);
 void menuDelete(MenuScreen *s);

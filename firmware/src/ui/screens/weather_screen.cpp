@@ -14,6 +14,7 @@ using theme::Ink;
 using model::Sky;
 
 struct WeatherScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *matrix = nullptr, *digits = nullptr, *degree = nullptr;
   lv_obj_t *cond_big = nullptr, *cond_small = nullptr, *hum = nullptr, *wind = nullptr, *compact = nullptr;
   struct Day {
@@ -85,10 +86,10 @@ lv_obj_t *ring(lv_obj_t *parent, int size, int b, lv_color_t ink, bool rim, bool
 
 }  // namespace
 
-WeatherScreen *weatherCreate(lv_obj_t *parent)
+WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new WeatherScreen;
+  s->t = &t;
   s->vfd = theme::currentId() == theme::Id::Vfd;
   bool atari = theme::currentId() == theme::Id::Atari;
 
@@ -168,7 +169,7 @@ void weatherUpdate(WeatherScreen *s, const model::WeatherView &v, const WeatherA
 
   fx::digitsSet(s->digits, v.temp.c_str());
   fx::digitsOff(s->digits, !v.valid);
-  int dw = fx::digitsWidth(geom(theme::current().digits.face), v.temp.c_str());
+  int dw = fx::digitsWidth(geom((*s->t).digits.face), v.temp.c_str());
   setPos(s->degree, 20 + dw + 8, 20);
 
   // A short condition in big letters with the readings beside it; a long one takes the line, the readings under it.
@@ -221,6 +222,7 @@ void weatherDelete(WeatherScreen *s)
 // ---------------------------------------------------------------------------------------------------------------------
 
 struct ForecastScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   struct Col {
     lv_obj_t *icon = nullptr;
     Text name, hi, lo, rain, none;
@@ -228,10 +230,10 @@ struct ForecastScreen {
   lv_obj_t *root = nullptr;
 };
 
-ForecastScreen *forecastCreate(lv_obj_t *parent)
+ForecastScreen *forecastCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new ForecastScreen;
+  s->t = &t;
   s->root = screenRoot(parent);
   for (int i = 0; i < 3; i++) {
     ForecastScreen::Col &c = s->cols[i];
@@ -257,7 +259,7 @@ ForecastScreen *forecastCreate(lv_obj_t *parent)
 
 void forecastUpdate(ForecastScreen *s, const model::WeatherView &v)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   for (int i = 0; i < 3; i++) {
     ForecastScreen::Col &c = s->cols[i];
     const model::WeatherView::Day &d = v.days[i];

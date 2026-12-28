@@ -18,8 +18,11 @@ namespace ui::screens {
 
 enum class Kind : uint8_t { None, Clock, Timer, Weather, Radio, Scene, Menu, Tool, Blackjack, Fener, Runner, System, Settings, Forecast, Gallery };
 
-// The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew.
-void setTheme(theme::Id id);
+// The theme switch (02 5.5): the screen and the overlays go, the styles are rebuilt, the next show builds anew. Every
+// screen is built for the theme given here; until the first call there is none and every show returns false.
+void setTheme(const theme::ThemeDef &t);
+// The theme the screens are built for, nullptr before the first setTheme (the overlays take it from here).
+const theme::ThemeDef *themeDef();
 // Shows the clock (building it when another or no screen is up) and updates it; art: a 640x172 RGB565 picture to
 // show behind it (the machine themes' scenes), nullptr for the theme's surface. False in Degraded.
 bool clock(const model::ClockView &v, const uint16_t *art);

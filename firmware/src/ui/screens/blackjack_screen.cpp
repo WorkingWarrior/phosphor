@@ -142,6 +142,7 @@ struct Button {
 }  // namespace
 
 struct BlackjackScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   theme::Id id = theme::Id::Vfd;
   Pal p = {};
   lv_obj_t *root = nullptr, *dealer = nullptr, *table = nullptr, *start = nullptr, *over = nullptr;
@@ -515,11 +516,11 @@ void dealerSet(BlackjackScreen *s, const BlackjackArt &a)
 
 }  // namespace
 
-BlackjackScreen *blackjackCreate(lv_obj_t *parent)
+BlackjackScreen *blackjackCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
   tables();
-  const theme::ThemeDef &t = theme::current();
   auto *s = new BlackjackScreen;
+  s->t = &t;
   s->id = theme::currentId();
   s->p = pal(t);
   for (int &p : s->pip_state) p = -1;
@@ -577,7 +578,7 @@ BlackjackScreen *blackjackCreate(lv_obj_t *parent)
 
 void blackjackUpdate(BlackjackScreen *s, const model::BlackjackView &v, const BlackjackArt &art)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   dealerSet(s, art);
   show(s->table, v.stage == V::Stage::Table);
   show(s->start, v.stage == V::Stage::Start);

@@ -38,7 +38,7 @@ void perimeter(int i, int &x, int &y)
 // The VFD's faint marks at the empty stops: one object for all 60, drawn only where something under them changed.
 void marksDraw(lv_event_t *e)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *(const theme::ThemeDef *)lv_event_get_user_data(e);
   lv_layer_t *layer = lv_event_get_layer(e);
   lv_draw_fill_dsc_t d;
   lv_draw_fill_dsc_init(&d);
@@ -54,6 +54,7 @@ void marksDraw(lv_event_t *e)
 }  // namespace
 
 struct ClockScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   Id id;
   bool machine, amiga, atari, c64;
   lv_obj_t *root = nullptr, *digits = nullptr;
@@ -143,10 +144,10 @@ static void buildBasic(ClockScreen *c, const theme::ThemeDef &t)
   lv_obj_set_style_margin_left(c->line_bolt, 6 - 48, 0);
 }
 
-ClockScreen *clockCreate(lv_obj_t *parent)
+ClockScreen *clockCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   ClockScreen *c = new ClockScreen();
+  c->t = &t;
   c->id = theme::currentId();
   c->amiga = c->id == Id::Amiga;
   c->atari = c->id == Id::Atari;
@@ -169,7 +170,7 @@ ClockScreen *clockCreate(lv_obj_t *parent)
       lv_obj_set_clickable(marks, false);
       lv_obj_set_scrollable(marks, false);
       lv_obj_set_size(marks, W, H);
-      lv_obj_add_event_cb(marks, marksDraw, LV_EVENT_DRAW_MAIN, nullptr);
+      lv_obj_add_event_cb(marks, marksDraw, LV_EVENT_DRAW_MAIN, (void *)c->t);
     }
     buildColumn(c, t);
   } else {
@@ -309,7 +310,7 @@ static void updateBasic(ClockScreen *c, const model::ClockView &v, const theme::
 
 void clockUpdate(ClockScreen *c, const model::ClockView &v, const uint16_t *art)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *c->t;
   pictureSet(c->art, art, true);  // the scene moves: redrawn every frame, as the legacy page was
   fx::digitsSet(c->digits, v.time.c_str());
   if (c->c64) {

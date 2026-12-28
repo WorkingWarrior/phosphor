@@ -7,11 +7,12 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
 struct SettingsScreen;
-SettingsScreen *settingsCreate(lv_obj_t *parent);
+SettingsScreen *settingsCreate(lv_obj_t *parent, const theme::ThemeDef &t);
 void settingsUpdate(SettingsScreen *s, const model::SettingsView &v);
 void settingsDelete(SettingsScreen *s);
 

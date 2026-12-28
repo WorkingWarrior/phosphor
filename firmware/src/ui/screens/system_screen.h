@@ -9,18 +9,19 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
 enum class SystemKind : uint8_t { Info, Message, Notice, Setup, Image };
 
 struct SystemScreen;
-SystemScreen *infoCreate(lv_obj_t *parent);
+SystemScreen *infoCreate(lv_obj_t *parent, const theme::ThemeDef &t);
 void infoUpdate(SystemScreen *s, const model::InfoView &v);
-SystemScreen *messageCreate(lv_obj_t *parent, const model::MessageView &v);
+SystemScreen *messageCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::MessageView &v);
 void messageUpdate(SystemScreen *s, const model::MessageView &v);  // the header's status only
-SystemScreen *noticeCreate(lv_obj_t *parent, const model::NoticeView &v);
-SystemScreen *setupCreate(lv_obj_t *parent, const model::SetupView &v);
+SystemScreen *noticeCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::NoticeView &v);
+SystemScreen *setupCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::SetupView &v);
 // A 640x172 RGB565 picture (POST /image): redrawn on every update (its pixels change only before a render).
 SystemScreen *imageCreate(lv_obj_t *parent);
 void imageUpdate(SystemScreen *s, const uint16_t *px);

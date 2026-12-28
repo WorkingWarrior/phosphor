@@ -6,6 +6,7 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
@@ -19,7 +20,7 @@ struct RadioArt {
 };
 
 struct RadioScreen;
-RadioScreen *radioCreate(lv_obj_t *parent, const model::RadioView &v);
+RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::RadioView &v);
 // False when the screen was built for another layout (the companion came or went): build it again.
 bool radioFits(const RadioScreen *s, const model::RadioView &v);
 void radioUpdate(RadioScreen *s, const model::RadioView &v, const RadioArt &art);

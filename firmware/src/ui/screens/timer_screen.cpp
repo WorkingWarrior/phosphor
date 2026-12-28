@@ -13,6 +13,7 @@ using theme::Ink;
 using State = model::TimerView::State;
 
 struct TimerScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *digits = nullptr, *title = nullptr, *setting = nullptr, *state = nullptr, *bar = nullptr;
   lv_obj_t *buttons[5] = {}, *labels[5] = {};
   Picture art;
@@ -42,10 +43,10 @@ lv_obj_t *cell(lv_obj_t *parent, int y, int h)
 
 }  // namespace
 
-TimerScreen *timerCreate(lv_obj_t *parent)
+TimerScreen *timerCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new TimerScreen;
+  s->t = &t;
   s->vfd = theme::currentId() == theme::Id::Vfd;
   s->c64 = theme::currentId() == theme::Id::C64;
   bool atari = theme::currentId() == theme::Id::Atari, amiga = theme::currentId() == theme::Id::Amiga;
@@ -112,7 +113,7 @@ TimerScreen *timerCreate(lv_obj_t *parent)
 
 void timerUpdate(TimerScreen *s, const model::TimerView &v, const uint16_t *art, bool art_changed)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   pictureSet(s->art, art, art_changed);
 
   bool done = v.state == State::Done;

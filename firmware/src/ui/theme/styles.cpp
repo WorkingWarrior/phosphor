@@ -88,6 +88,12 @@ void apply(Id id)
   id_ = id;
 }
 
+void apply(const ThemeDef &t)
+{
+  for (int i = 0; i < COUNT; i++)
+    if (&def((Id)i) == &t) return apply((Id)i);
+}
+
 lv_color_t inkColor(const ThemeDef &t, Ink ink)
 {
   switch (ink) {

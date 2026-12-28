@@ -60,6 +60,7 @@ lv_obj_t *line(lv_obj_t *parent, const theme::ThemeDef &t, Ink ink, int max_p, i
 }  // namespace
 
 struct SettingsScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *arrow = nullptr, *thumb = nullptr, *panel = nullptr, *qr_box = nullptr, *qr = nullptr;
   Text rows[ROWS];
   std::string panel_key;  // what the panel was built from
@@ -147,10 +148,10 @@ void linesPanel(lv_obj_t *p, const theme::ThemeDef &t, const model::SettingsView
 
 }  // namespace
 
-SettingsScreen *settingsCreate(lv_obj_t *parent)
+SettingsScreen *settingsCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new SettingsScreen;
+  s->t = &t;
   s->root = screenRoot(parent);
   for (int r = 0; r < ROWS; r++) {
     s->rows[r] = label(s->root, t, Ink::Dim, 2, LIST_X + 18, ROW_Y + r * ROW_H);
@@ -177,7 +178,7 @@ SettingsScreen *settingsCreate(lv_obj_t *parent)
 
 void settingsUpdate(SettingsScreen *s, const model::SettingsView &v)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   for (int r = 0; r < ROWS; r++) setText(s->rows[r], t, v.rows[r], v.top + r == v.sel ? Ink::Ink : Ink::Dim);
   setPos(s->arrow, LIST_X, ROW_Y + (v.sel - v.top) * ROW_H);
   if (v.count > 0) {

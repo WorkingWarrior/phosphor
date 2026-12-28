@@ -6,6 +6,7 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
@@ -24,7 +25,7 @@ enum class BlackjackSpot : uint8_t { None, Dealer, Main, Hit, Stand };
 BlackjackSpot blackjackSpot(int x, int y, bool one_button);
 
 struct BlackjackScreen;
-BlackjackScreen *blackjackCreate(lv_obj_t *parent);
+BlackjackScreen *blackjackCreate(lv_obj_t *parent, const theme::ThemeDef &t);
 void blackjackUpdate(BlackjackScreen *s, const model::BlackjackView &v, const BlackjackArt &art);
 void blackjackDelete(BlackjackScreen *s);
 

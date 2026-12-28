@@ -213,7 +213,7 @@ bool Touch349Board::nativeMode(Mode m)
 // the tools (3c), the games (3d), information, message, pushed image, settings and the forecast (3e). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
-  ui::screens::setTheme((ui::theme::Id)theme::current());
+  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
   if (int g = Gadget_Gallery()) {
     if (!ui::screens::gallery(g == 2)) return false;
     ui::showNative(true);
@@ -301,7 +301,7 @@ void Touch349Board::presentNative(bool overlays)
 // are the native pages' (the legacy pages draw their own).
 void Touch349Board::syncOverlays(bool native)
 {
-  ui::screens::setTheme((ui::theme::Id)theme::current());
+  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
   if (level_until_ms_ && display_on_) {
     ui::components::brightnessShow(light_.brightness(), LEVELS, LEVEL_COUNT, T("BRIGHTNESS"));
   } else {
@@ -310,9 +310,9 @@ void Touch349Board::syncOverlays(bool native)
   int volume = -1;
   std::string banner;
   if (native) Gadget_Overlays(volume, banner);
-  if (volume >= 0) ui::components::volumeShow(volume, T("VOL"));
+  if (volume >= 0) ui::components::volumeShow(*ui::screens::themeDef(), volume, T("VOL"));
   else ui::components::volumeHide();
-  if (!banner.empty()) ui::components::bannerShow(banner.c_str());
+  if (!banner.empty()) ui::components::bannerShow(*ui::screens::themeDef(), banner.c_str());
   else ui::components::bannerHide();
 }
 
@@ -327,7 +327,7 @@ void Touch349Board::showSetup(const char *ap_name)
     state.dirty = true;
     return;
   }
-  ui::screens::setTheme((ui::theme::Id)theme::current());
+  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
   if (ui::screens::setup(v)) {
     presentNative(false);
     return;
@@ -346,7 +346,7 @@ void Touch349Board::showNotice(const char *title, const char *line)
   model::NoticeView v;
   v.title = title;
   v.line = line;
-  ui::screens::setTheme((ui::theme::Id)theme::current());
+  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
   if (ui::screens::notice(v)) {
     presentNative(false);
     return;
