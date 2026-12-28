@@ -1,4 +1,5 @@
 #include "Assets.h"
+#include <atomic>
 #include <string.h>
 #include <esp_log.h>
 #include <esp_partition.h>
@@ -24,7 +25,10 @@ struct Entry {
 const esp_partition_t *part = nullptr;
 const uint8_t *base = nullptr;
 esp_partition_mmap_handle_t map_handle;
+// mapped: the mapping exists (begin, unmap). readable: readers may use it (ok, find, version), cleared by release() in
+// the UI task before POST /assets unmaps it in the HTTP task; DeviceApi's queue orders the two (core/DeviceApi.h).
 bool mapped = false;
+std::atomic<bool> readable{ false };
 
 size_t w_done = 0, w_erased = 0;
 bool w_ok = false;
@@ -43,6 +47,7 @@ bool valid(const Header &h, size_t room)
 
 void unmap()
 {
+  readable.store(false, std::memory_order_release);
   if (mapped) esp_partition_munmap(map_handle);
   mapped = false;
   base = nullptr;
@@ -52,7 +57,10 @@ void unmap()
 
 bool begin()
 {
-  if (mapped) return true;
+  if (mapped) {
+    readable.store(true, std::memory_order_release);  // released, never unmapped: the same pack
+    return true;
+  }
   const esp_partition_t *p = partition();
   if (!p) {
     ESP_LOGW("assets", "no partition (old partition table)");
@@ -70,16 +78,19 @@ bool begin()
   }
   base = (const uint8_t *)ptr;
   mapped = true;
+  readable.store(true, std::memory_order_release);
   ESP_LOGI("assets", "%u items, %u bytes, version %.16s", h.count, (unsigned)h.total, h.version);
   return true;
 }
 
-bool ok() { return mapped; }
+bool ok() { return readable.load(std::memory_order_acquire); }
+
+void release() { readable.store(false, std::memory_order_release); }
 
 const char *version()
 {
   static char v[17];
-  if (!mapped) return "";
+  if (!ok()) return "";
   memcpy(v, ((const Header *)base)->version, 16);
   v[16] = 0;
   return v;
@@ -87,7 +98,7 @@ const char *version()
 
 const uint8_t *find(const char *name, uint32_t *size)
 {
-  if (!mapped) return nullptr;
+  if (!ok()) return nullptr;
   const Header *h = (const Header *)base;
   const Entry *e = (const Entry *)(base + sizeof(Header));
   for (int i = 0; i < h->count; i++) {

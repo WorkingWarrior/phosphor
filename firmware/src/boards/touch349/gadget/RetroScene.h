@@ -13,6 +13,8 @@ enum class RetroArt : uint8_t { Snow, Aquarium, Fire, Sea, World };
 
 // Picture and effects only. false = the current theme has no picture for this scene: draw the usual one.
 bool RetroScene_Draw(RetroArt scene, const char *corner_text);
+// Forgets everything read from the asset pack (POST /assets is about to unmap it); it is read again on next use.
+void RetroScene_ReleaseAssets();
 // With actors: true = the picture is down and the Px layer is cleared; draw the actors into it, then call End.
 bool RetroScene_Begin(RetroArt scene);
 void RetroScene_End(const char *corner_text);

@@ -715,7 +715,7 @@ bool Radio_Ready() { return ready.load(std::memory_order_acquire); }
 static void send(bool on, int idx, const char *url)
 {
   if (!cmd_q) return;
-  static RadioCmd c;  // UI task only (HTTP handlers run with the loop parked under http::lock)
+  static RadioCmd c;  // UI task only (HTTP's /cmd runs there through DeviceApi's queue)
   c.seq = cmd_sent.load(std::memory_order_relaxed) + 1;
   c.on = on;
   c.station = (int16_t)idx;

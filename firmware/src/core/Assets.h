@@ -14,6 +14,9 @@ namespace assets {
 
 bool begin();                     // maps the pack; false when there is none (old partition table, nothing written)
 bool ok();
+// UI task, before POST /assets replaces the pack: ok() is false and find() finds nothing from now on (the caller has
+// dropped every pointer into the pack); begin() makes it readable again when it was not replaced.
+void release();
 const char *version();            // the pack's version string, "" without a pack
 const uint8_t *find(const char *name, uint32_t *size = nullptr);  // nullptr when missing
 

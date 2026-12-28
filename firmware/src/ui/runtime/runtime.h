@@ -60,7 +60,7 @@ void setPanelActive(bool active);
 // The display stopped for good (hal::display PushResult::Faulted): the caller restarts the board.
 bool faulted();
 // The last completed frame (what the board composed, overlays included, transitions never), or nullptr before the
-// first. Any task; the pixels are stable only while the loop is held off (http::lock) or in the loop itself.
+// first. The pixels are stable only in the loop itself (GET /screen copies them there, through DeviceApi's queue).
 const uint16_t *frame();
 
 // Native screens (GUI refactor stage 2; 02-target-architecture.md 4.8): LVGL screens live in one layer above the

@@ -38,7 +38,7 @@ static Values cur;
 static bool fs_ok = false;
 static std::atomic<uint32_t> ver{ 1 };
 // What other tasks read (F-04): an immutable copy of cur, published after every change. cur itself is read and
-// written by the main loop and by HTTP handlers, which run with the loop parked under http::lock (transitional, 4.4).
+// written by the main loop only (HTTP's /api/settings and /cmd run there through DeviceApi's queue, 02 4.4).
 static SharedSnapshot<Data, RtosMutex> shared;
 
 static void publish() { shared.publish(std::make_shared<const Data>(cur)); }

@@ -39,6 +39,7 @@
 #include <atomic>
 #include "net.h"
 #include "Board.h"
+#include "DeviceApi.h"
 #include "HttpServer.h"
 #include "Assets.h"
 #include "Diag.h"
@@ -80,6 +81,8 @@ static int32_t rtc_off = RTC_OFF_UNKNOWN;  // the UTC offset the RTC's local tim
 static TickType_t last_retry = 0;  // when Net_Loop last tried the saved network
 
 static bool assets_ok = false;  // the asset pack upload of the current request so far
+static bool assets_busy = false;      // the UI task did not release the pack in time: nothing was unmapped
+static bool assets_released = false;  // the UI task holds nothing in the pack (until restoreAssets)
 static uint8_t *upload_buf = nullptr;
 static size_t upload_len = 0;
 static bool upload_overflow = false;
@@ -131,15 +134,16 @@ static bool authorized(http::Req &r)
   return strlen(OTA_TOKEN) > 0 && r.header("X-Token") == OTA_TOKEN;
 }
 
-// The "Updating" notice of /update and /assets. Drawing belongs to the main loop (LVGL is single-owner), and an upload
-// holds the HTTP lock, so the loop is stopped for its whole length: the notice is asked for before the lock is taken
-// (http::on's before hook), drawn by the loop on its next pass (Net_Loop), and kept there by not rendering pages for
-// NOTICE_HOLD_MS, so it stays up once the upload has the lock. The wait for the loop is bounded and holds no lock;
-// if it runs out, the upload goes ahead without the notice.
+// The "Updating" notice of /update and /assets. Drawing belongs to the main loop (LVGL is single-owner), which keeps
+// running while the upload streams in the HTTP task: the notice is asked for before the upload starts (http::on's
+// before hook), drawn by the loop on its next pass (Net_Loop), and kept there, with no page rendered over it, while
+// the upload moves and for NOTICE_HOLD_MS after its last piece. The wait for the loop is bounded; if it runs out, the
+// upload goes ahead without the notice.
 constexpr int NOTICE_WAIT_MS = 500;
 constexpr int64_t NOTICE_HOLD_MS = 3000;
 static std::atomic<const char *> notice_line{ nullptr };
 static std::atomic<uint32_t> notice_asked{ 0 }, notice_shown{ 0 };
+static std::atomic<uint32_t> upload_moves{ 0 };  // pieces of an upload received (HTTP task), for the hold
 static int64_t notice_hold_until_ms = 0;  // loop only
 
 static void askUpdateNotice(http::Req &r, const char *line)
@@ -161,10 +165,15 @@ bool Net_NoticeHeld()
 }
 
 // ttl in seconds, at most 30 days; 0 (or none, or negative) = until a tap.
-static void setTimeout(http::Req &r)
+static uint32_t ttlOf(http::Req &r)
 {
-  int64_t ttl = std::clamp(atol(r.arg("ttl").c_str()), 0L, 30L * 86400);
-  state.mode_until_ms = ttl ? (esp_timer_get_time() / 1000) + ttl * 1000 : 0;
+  return (uint32_t)std::clamp(atol(r.arg("ttl").c_str()), 0L, 30L * 86400);
+}
+
+// A request the UI task did not take in time (its queue full or its loop busy): nothing was done.
+static void busy(http::Req &r)
+{
+  r.send(503, "text/plain", "busy, try again\n");
 }
 
 static const char CONTROL_PAGE[] = R"HTML(<!doctype html>
@@ -203,21 +212,22 @@ static_assert(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]) == (size_t)Mode::App + 
 static void sendStatus(http::Req &r)
 {
   char json[960];
-  const char *mode = MODE_NAMES[(int)state.mode];
+  DeviceStatus st = deviceApi().status();  // published by the UI task
+  const char *mode = st.mode >= 0 && st.mode <= (int)Mode::App ? MODE_NAMES[st.mode] : "";
   uint32_t uh0, uh1;
   UpdateCheck_Heap(uh0, uh1);
-  std::string extra = board().statusExtra();
-  int volume = board().ownSpeakerVolume();  // -1: no speaker (yet: the radio is not up)
+  std::string extra = board().statusExtra();  // atomics only (motion)
+  int volume = st.volume;  // -1: no speaker (yet: the radio is not up)
   snprintf(json, sizeof(json),
            "{\"name\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"mode\":\"%s\","
            "\"temp_c\":%.2f,\"humidity\":%.1f,\"battery_v\":%.2f,\"uptime_s\":%lu,"
            "\"heap_free\":%u,\"psram_free\":%u,\"update\":\"%s\",\"update_heap\":[%u,%u],\"update_code\":%d,"
            "\"model\":\"%s\",\"width\":%d,\"height\":%d,\"format\":\"%s\",\"speaker\":%s,\"volume\":%d,\"inverted\":%s,\"display\":%d,\"brightness\":%d,\"dim\":%d,\"reset\":\"%s\",\"board_rev\":\"%s\"%s}",
-           state.name.c_str(), FW_VERSION, Net_Ip().c_str(), Net_Rssi(), mode,
-           isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
+           st.name, FW_VERSION, Net_Ip().c_str(), Net_Rssi(), mode,
+           isnan(st.temp_c) ? 0.0 : st.temp_c, isnan(st.humidity) ? 0.0 : st.humidity, st.battery_v,
            (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer().c_str(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
-           volume >= 0 ? "true" : "false", volume >= 0 ? volume : 70, "false", board().displayOn(), board().brightness(), board().dimLevel(),
+           volume >= 0 ? "true" : "false", volume >= 0 ? volume : 70, "false", st.display, st.brightness, st.dim,
            Watchdog_ResetReason(), board().boardRevision(), extra.c_str());
   r.send(200, "application/json", json);
 }
@@ -249,22 +259,21 @@ static void setupRoutes()
     r.send(200, "application/json", json.c_str(), json.length());
   });
 
+  // The pushed image, or the last frame the UI completed (02-target-architecture.md 4.6), copied by the UI task into
+  // this request's own buffer between two refreshes.
   http::on("/screen", HTTP_GET, [](http::Req &r) {
-    const uint8_t *buf = state.mode == Mode::Image ? state.image : nullptr;
     static uint8_t *shot = nullptr;
-    if (!buf) {
-      if (!shot) {
-        shot = (uint8_t *)heap_caps_malloc(board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-      }
-      if (shot && board().snapshot(shot)) {
-        buf = shot;
-      }
+    if (!shot) shot = (uint8_t *)heap_caps_malloc(board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    ApiResult res = shot ? deviceApi().snapshot(shot) : ApiResult::Invalid;
+    if (res == ApiResult::Busy) {
+      busy(r);
+      return;
     }
-    if (!buf) {
+    if (res != ApiResult::Ok) {
       r.send(404, "text/plain", "local page on screen, no frame\n");
       return;
     }
-    r.send(200, "application/octet-stream", (const char *)buf, board().frameBytes());
+    r.send(200, "application/octet-stream", (const char *)shot, board().frameBytes());
   });
 
   http::on("/text", HTTP_POST, [](http::Req &r) {
@@ -274,23 +283,28 @@ static void setupRoutes()
       r.send(400, "text/plain", "text missing\n");
       return;
     }
-    state.message = text;
-    state.message_title = r.arg("title");
-    setTimeout(r);
-    state.mode = Mode::Message;
-    state.dirty = true;
+    if (deviceApi().showMessage(text, r.arg("title"), ttlOf(r)) != ApiResult::Ok) {
+      busy(r);
+      return;
+    }
     r.send(200, "text/plain", "OK\n");
   });
 
   http::on("/image", HTTP_POST, [](http::Req &r) {
-      bool ok = !upload_overflow && upload_buf && state.image && board().acceptFrame(upload_buf, upload_len, state.image);
+      uint8_t *image = deviceApi().imageBuffer();  // this request's until handed over
+      if (!image) {
+        busy(r);
+        return;
+      }
+      bool ok = !upload_overflow && upload_buf && board().acceptFrame(upload_buf, upload_len, image);
       if (!ok) {
         r.send(400, "text/plain", "not a frame for this board\n");
         return;
       }
-      setTimeout(r);
-      state.mode = Mode::Image;
-      state.dirty = true;
+      if (deviceApi().showImage(image, ttlOf(r)) != ApiResult::Ok) {
+        busy(r);
+        return;
+      }
       r.send(200, "text/plain", "OK\n");
     },
     [](http::Req &r, http::Upload &up) {
@@ -313,42 +327,50 @@ static void setupRoutes()
 
   // Backlight: POST /brightness?pct=5..100; GET reads it. Boards without a backlight answer 501.
   static const http::Handler brightnessRoute = [](http::Req &r) {
-    if (board().brightness() < 0) {
+    int now = -1;
+    ApiResult res = deviceApi().brightness(r.hasArg("pct") ? std::max(0L, atol(r.arg("pct").c_str())) : -1, now);
+    if (res == ApiResult::Busy) {
+      busy(r);
+      return;
+    }
+    if (res != ApiResult::Ok) {
       r.send(501, "text/plain", "no backlight\n");
       return;
     }
-    if (r.hasArg("pct")) {
-      board().setBrightness(atol(r.arg("pct").c_str()));
-    }
-    r.send(200, "text/plain", std::to_string(board().brightness()) + "\n");
+    r.send(200, "text/plain", std::to_string(now) + "\n");
   };
   http::on("/brightness", HTTP_GET, brightnessRoute);
   http::on("/brightness", HTTP_POST, brightnessRoute);
 
   // Screen off/on (the board keeps running): POST /display?on=0|1; GET reads it. 501 where the board cannot.
   static const http::Handler displayRoute = [](http::Req &r) {
-    if (board().displayOn() < 0) {
+    int now = -1;
+    ApiResult res = deviceApi().display(r.hasArg("on") ? (atol(r.arg("on").c_str()) != 0) : -1, now);
+    if (res == ApiResult::Busy) {
+      busy(r);
+      return;
+    }
+    if (res != ApiResult::Ok) {
       r.send(501, "text/plain", "no display control\n");
       return;
     }
-    if (r.hasArg("on")) {
-      board().setDisplayOn(atol(r.arg("on").c_str()) != 0);
-    }
-    r.send(200, "text/plain", std::to_string(board().displayOn()) + "\n");
+    r.send(200, "text/plain", std::to_string(now) + "\n");
   };
   http::on("/display", HTTP_GET, displayRoute);
   http::on("/display", HTTP_POST, displayRoute);
 
   http::on("/beep", HTTP_POST, [](http::Req &r) {
-    if (board().ownSpeakerVolume() < 0) {
+    int vol = r.hasArg("vol") ? std::clamp((int)atol(r.arg("vol").c_str()), 0, 100) : -1;  // not saved
+    int ms = r.hasArg("ms") ? atol(r.arg("ms").c_str()) : 300;
+    ApiResult res = deviceApi().beep(vol, r.hasArg("f") ? atol(r.arg("f").c_str()) : 880, std::clamp(ms, 20, 5000));
+    if (res == ApiResult::Busy) {
+      busy(r);
+      return;
+    }
+    if (res != ApiResult::Ok) {
       r.send(501, "text/plain", "no speaker\n");
       return;
     }
-    if (r.hasArg("vol")) {
-      board().setOwnSpeakerVolume(std::clamp((int)atol(r.arg("vol").c_str()), 0, 100));  // not saved
-    }
-    int ms = r.hasArg("ms") ? atol(r.arg("ms").c_str()) : 300;
-    board().ownSpeakerBeep(r.hasArg("f") ? atol(r.arg("f").c_str()) : 880, std::clamp(ms, 20, 5000));
     r.send(200, "text/plain", "OK\n");
   });
 
@@ -357,9 +379,10 @@ static void setupRoutes()
     std::string name = r.arg("name");
     for (int i = 0; i < (int)(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0])); i++) {
       if (name == MODE_NAMES[i]) {
-        state.mode = (Mode)i;
-        state.mode_until_ms = 0;
-        state.dirty = true;
+        if (deviceApi().showPage(i) != ApiResult::Ok) {
+          busy(r);
+          return;
+        }
         r.send(200, "text/plain", "OK\n");
         return;
       }
@@ -378,7 +401,12 @@ static void setupRoutes()
   });
 
   http::on("/api/settings", HTTP_GET, [](http::Req &r) {
-    r.send(200, "text/plain; charset=utf-8", board().settingsText());
+    std::string text;
+    if (deviceApi().settingsText(text) != ApiResult::Ok) {
+      busy(r);
+      return;
+    }
+    r.send(200, "text/plain; charset=utf-8", text);
   });
 
   http::on("/api/settings", HTTP_POST, [](http::Req &r) {
@@ -389,8 +417,10 @@ static void setupRoutes()
       return;
     }
     std::string err;
-    if (board().applySettings(r.arg("plain"), err)) {
-      state.dirty = true;
+    ApiResult res = deviceApi().applySettings(r.arg("plain"), err);
+    if (res == ApiResult::Busy) {
+      busy(r);
+    } else if (res == ApiResult::Ok) {
       r.send(200, "text/plain; charset=utf-8", "OK\n");
     } else {
       r.send(400, "text/plain; charset=utf-8", (err.length() ? err : std::string("not supported")) + "\n");
@@ -403,7 +433,11 @@ static void setupRoutes()
       r.send(403, "text/plain", "missing X-Phosphor header\n");
       return;
     }
-    std::string reply = board().command(r.arg("name"), r.arg("arg"));
+    std::string reply;
+    if (deviceApi().command(r.arg("name"), r.arg("arg"), reply) == ApiResult::Busy) {
+      busy(r);
+      return;
+    }
     if (reply.length()) {
       r.send(200, "application/json", reply + "\n");
     } else {
@@ -412,9 +446,10 @@ static void setupRoutes()
   });
 
   http::on("/clock", HTTP_POST, [](http::Req &r) {
-    state.mode = state.home;
-    state.mode_until_ms = 0;
-    state.dirty = true;
+    if (deviceApi().showPage(-1) != ApiResult::Ok) {
+      busy(r);
+      return;
+    }
     r.send(200, "text/plain", "OK\n");
   });
 
@@ -431,7 +466,7 @@ static void setupRoutes()
         char msg[48];
         int len = snprintf(msg, sizeof(msg), "%s\n", esp_err_to_name(ota_err));
         r.send(500, "text/plain", msg, len);
-        state.dirty = true;
+        deviceApi().redraw();
         return;
       }
       restartSoon(r, "OK, restarting\n");
@@ -449,6 +484,7 @@ static void setupRoutes()
         ota_err = ota_part ? esp_ota_begin(ota_part, OTA_WITH_SEQUENTIAL_WRITES, &ota_h) : ESP_ERR_NOT_FOUND;
         if (ota_err != ESP_OK) ota_h = 0;
       } else if (up.status == http::UploadStatus::Write) {
+        upload_moves.fetch_add(1, std::memory_order_relaxed);
         if (ota_h && ota_err == ESP_OK) ota_err = esp_ota_write(ota_h, up.buf, up.currentSize);
       } else if (up.status == http::UploadStatus::End) {
         if (ota_h && ota_err == ESP_OK) {
@@ -475,8 +511,11 @@ static void setupRoutes()
         return;
       }
       if (!assets_ok) {
-        r.send(500, "text/plain", "asset pack not written (no assets partition, or the pack is invalid)\n");
-        state.dirty = true;
+        if (assets_released) deviceApi().restoreAssets();  // the old pack, when it is still there, comes back
+        assets_released = false;
+        r.send(assets_busy ? 503 : 500, "text/plain",
+               assets_busy ? "busy, try again\n" : "asset pack not written (no assets partition, or the pack is invalid)\n");
+        deviceApi().redraw();
         return;
       }
       restartSoon(r, "OK, restarting\n");
@@ -486,8 +525,13 @@ static void setupRoutes()
         return;  // nothing of an unauthorized request touches the flash
       }
       if (up.status == http::UploadStatus::Start) {
-        assets_ok = assets::writeBegin();
+        // Nothing may still point into the pack when it is unmapped (02 4.4): the UI task drops it first, or nothing
+        // is unmapped and the request answers 503.
+        assets_busy = !assets_released && deviceApi().releaseAssets() != ApiResult::Ok;
+        assets_released = assets_released || !assets_busy;
+        assets_ok = !assets_busy && assets::writeBegin();
       } else if (up.status == http::UploadStatus::Write) {
+        upload_moves.fetch_add(1, std::memory_order_relaxed);
         if (assets_ok) assets_ok = assets::write(up.buf, up.currentSize);
       } else if (up.status == http::UploadStatus::End) {
         assets_ok = assets_ok && assets::writeEnd();
@@ -628,11 +672,15 @@ void Net_Begin(bool force_portal)
 
 void Net_Loop()
 {
+  static uint32_t moves = 0;
   uint32_t asked = notice_asked.load(std::memory_order_acquire);
   if (asked != notice_shown.load(std::memory_order_relaxed)) {
     board().showNotice("Updating", notice_line.load(std::memory_order_relaxed));
     notice_hold_until_ms = (esp_timer_get_time() / 1000) + NOTICE_HOLD_MS;
     notice_shown.store(asked, std::memory_order_release);
+  } else if (notice_hold_until_ms && upload_moves.load(std::memory_order_relaxed) != moves) {
+    moves = upload_moves.load(std::memory_order_relaxed);
+    notice_hold_until_ms = (esp_timer_get_time() / 1000) + NOTICE_HOLD_MS;  // the upload still moves
   } else if (notice_hold_until_ms && !Net_NoticeHeld()) {
     notice_hold_until_ms = 0;
     state.dirty = true;  // the upload is over (or never came): the page comes back

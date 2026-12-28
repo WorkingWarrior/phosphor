@@ -3,6 +3,8 @@
 #include <nvs.h>
 #include <esp_log.h>
 #include <cstdio>
+#include <mutex>
+#include "PortLocks.h"
 
 // Slots are NVS blobs "r00".."r39" in namespace "plog". The handle stays open: opening NVS on every event would cost
 // more than the write.
@@ -26,6 +28,9 @@ struct NvsStore {
 };
 NvsStore store;
 PowerRing<NvsStore> ring(store);
+// The main loop writes, GET /power reads from the HTTP task beside it: the ring's sequence state and the record buffer
+// below are used under this lock.
+RtosMutex ring_lock;
 }  // namespace
 
 void PowerLog_Begin()
@@ -52,12 +57,14 @@ void PowerLog_Add(PowerEvent ev, const DateTime &now, uint16_t mv, uint8_t pct, 
   r.a = a;
   r.c = c;
   r.d = d;
+  std::lock_guard<RtosMutex> hold(ring_lock);
   if (!ring.add(r)) ESP_LOGW("plog", "event %d not stored", (int)ev);
 }
 
 // [[seq, "YYYY-MM-DD hh:mm:ss", ev, arg, b, pct, mv, a, c, d], ...]: numbers as stored, decoded by PowerLog.h.
 std::string PowerLog_Json(int max)
 {
+  std::lock_guard<RtosMutex> hold(ring_lock);
   static PowerRecord recs[POWERLOG_SLOTS];
   int n = ring.newest(recs, max < POWERLOG_SLOTS ? max : POWERLOG_SLOTS);
   std::string out = "[";

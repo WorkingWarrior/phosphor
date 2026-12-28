@@ -55,6 +55,16 @@ inline const art::Image *imgOf(const Entry &e) { return &images[&e - ENTRIES]; }
 
 uint16_t *bg = nullptr;  // the decoded picture, 640 x 172 RGB565 (PSRAM)
 const art::Image *decoded = nullptr;
+// RetroPicture_Draw's picture and RetroSprite_Get's decoded sprites (their descriptors point into the pack).
+art::Image picture;
+char picture_name[24] = {};
+struct SpriteSlot {
+  char name[24];
+  RetroSprite s;
+  uint8_t *buf;
+  uint32_t cap;
+};
+SpriteSlot slots[8];  // a game character has six poses
 const Entry *cur = nullptr;
 uint32_t frame_no = 0;
 float burst = 0;  // stir energy, decays
@@ -411,10 +421,8 @@ bool RetroScene_Draw(RetroArt scene, const char *corner_text)
 
 bool RetroPicture_Draw(const char *name)
 {
-  static art::Image picture;
-  static char cached[24] = {};
-  if (!name || !*name || strlen(name) >= sizeof(cached) || !assets::ok()) return false;
-  if (strcmp(cached, name)) {
+  if (!name || !*name || strlen(name) >= sizeof(picture_name) || !assets::ok()) return false;
+  if (strcmp(picture_name, name)) {
     uint32_t size = 0;
     const uint8_t *b = assets::find(name, &size);
     art::Image next = {};
@@ -428,7 +436,7 @@ bool RetroPicture_Draw(const char *name)
     // The descriptor address stays the same when its name changes: force a fresh decode.
     if (decoded == &picture) decoded = nullptr;
     picture = next;
-    strlcpy(cached, name, sizeof(cached));
+    strlcpy(picture_name, name, sizeof(picture_name));
   }
   if (decoded != &picture) decode(&picture);
   if (!bg || decoded != &picture) return false;
@@ -439,13 +447,6 @@ bool RetroPicture_Draw(const char *name)
 
 const RetroSprite *RetroSprite_Get(const char *name)
 {
-  struct Slot {
-    char name[24];
-    RetroSprite s;
-    uint8_t *buf;
-    uint32_t cap;
-  };
-  static Slot slots[8];  // a game character has six poses
   static int victim = 0;
   if (!name || !*name || strlen(name) >= sizeof(slots[0].name) || !assets::ok()) return nullptr;
   for (auto &sl : slots)
@@ -454,7 +455,7 @@ const RetroSprite *RetroSprite_Get(const char *name)
   uint32_t size = 0;
   art::Image im = {};
   if (!parse(assets::find(name, &size), size, im)) return nullptr;
-  Slot &sl = slots[victim];
+  SpriteSlot &sl = slots[victim];
   uint32_t n = uint32_t(im.w) * im.h;
   sl.name[0] = 0;  // not valid until it is fully decoded
   if (sl.cap < n) {
@@ -511,6 +512,16 @@ bool RetroWorld_Draw()
   if (!bg || decoded != img) return false;
   memcpy(vfd::canvas(), bg, vfd::W * vfd::H * sizeof(uint16_t));
   return true;
+}
+
+void RetroScene_ReleaseAssets()
+{
+  for (art::Image &im : images) im = {};
+  picture = {};
+  picture_name[0] = 0;
+  for (SpriteSlot &sl : slots) sl.name[0] = 0;  // the pixels are decoded copies; the buffers are reused
+  decoded = nullptr;
+  cur = nullptr;
 }
 
 #endif

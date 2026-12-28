@@ -175,7 +175,7 @@ void Touch349Board::render(const DateTime &now)
     pushCanvas();
     return;
   }
-  if (!ui::isOwner()) {  // an HTTP handler: LVGL is the main loop's, which redraws on its next pass
+  if (!ui::isOwner()) {  // not the main loop (defensive: HTTP goes through DeviceApi's queue); it redraws next pass
     state.dirty = true;
     return;
   }

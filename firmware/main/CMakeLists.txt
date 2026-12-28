@@ -7,7 +7,7 @@ endif()
 file(GLOB_RECURSE srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/../src/*.c" "${CMAKE_CURRENT_LIST_DIR}/../src/*.cpp")
 
 idf_component_register(
-  SRCS "main.cpp" ${srcs}
+  SRCS "main.cpp" "device_api.cpp" ${srcs}
   INCLUDE_DIRS "."
   PRIV_REQUIRES
     app_update esp_adc esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_ledc esp_driver_spi

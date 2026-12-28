@@ -1,12 +1,10 @@
 #include "HttpServer.h"
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 #include <atomic>
 #include <string.h>
 #include "Board.h"
 #include "Str.h"
-#include "Watchdog.h"
 
 namespace http {
 
@@ -23,21 +21,12 @@ struct Route {
 std::vector<Route *> routes;
 Handler not_found = nullptr;
 httpd_handle_t server = nullptr;
-std::atomic<int64_t> progress_ms{ 0 };  // the request in hand last received data
 
 constexpr size_t MAX_BODY = 32 * 1024;   // a form or settings text; files go through the multipart path
 constexpr size_t MAX_FIELD = 1024;       // a plain field of a multipart form
 constexpr size_t MAX_PART_HEAD = 2048;
 constexpr size_t CHUNK = 2048;
 constexpr int RECV_TRIES = 3;            // socket timeouts in a row before giving up
-
-// Created on first use, by whichever task comes first (the loop's lock() can run before begin()); a function-local
-// static is initialised once even when the web server's task and the loop ask at the same time.
-SemaphoreHandle_t mutex()
-{
-  static SemaphoreHandle_t mx = xSemaphoreCreateMutex();
-  return mx;
-}
 
 const char *statusText(int code)
 {
@@ -117,7 +106,6 @@ int recvSome(httpd_req_t *r, uint8_t *buf, size_t n)
   for (int tries = 0; tries < RECV_TRIES; tries++) {
     int got = httpd_req_recv(r, (char *)buf, n);
     if (got > 0) {
-      progress_ms = (esp_timer_get_time() / 1000);
       return got;
     }
     if (got != HTTPD_SOCK_ERR_TIMEOUT) return -1;
@@ -317,14 +305,11 @@ bool parseRequest(Req &q, UploadFn upload)
 
 void run(Req &q, Handler handler, UploadFn upload)
 {
-  xSemaphoreTake(mutex(), portMAX_DELAY);
-  progress_ms = (esp_timer_get_time() / 1000);
   bool ok = parseRequest(q, upload);
   if (ok) {
     handler(q);
     if (!q.sent) q.send(500, "text/plain", "no reply\n");
   }
-  xSemaphoreGive(mutex());
   Board_WakeLoop();
   if (!ok && !q.sent) {
     httpd_resp_send_err(q.raw, HTTPD_400_BAD_REQUEST, "bad request");
@@ -335,7 +320,7 @@ esp_err_t dispatch(httpd_req_t *r)
 {
   Route *route = (Route *)r->user_ctx;
   Req q(r);
-  if (route->before) route->before(q);  // without the lock: see on()
+  if (route->before) route->before(q);  // see on()
   run(q, route->handler, route->upload);
   return ESP_OK;
 }
@@ -412,16 +397,5 @@ bool begin(uint16_t port)
   return true;
 }
 
-void lock()
-{
-  while (xSemaphoreTake(mutex(), pdMS_TO_TICKS(1000)) != pdTRUE) {
-    if ((esp_timer_get_time() / 1000) - progress_ms < 10000) Watchdog_Feed();
-  }
-}
-
-void unlock()
-{
-  xSemaphoreGive(mutex());
-}
 
 }  // namespace http

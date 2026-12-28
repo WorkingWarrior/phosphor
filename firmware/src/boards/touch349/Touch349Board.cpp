@@ -392,8 +392,8 @@ void Touch349Board::show(const uint16_t *landscape)
     return;
   }
   if (!ui::isOwner()) {
-    // An HTTP handler (/brightness, /display, /cmd ... render under http::lock): LVGL belongs to the main loop, which
-    // is parked. It redraws the page on its next pass, which the handler's end wakes.
+    // Not the main loop, which owns LVGL: HTTP handlers reach the board through DeviceApi's queue (core/DeviceApi.h),
+    // so nothing should come here. Defensive: draw nothing; the loop redraws the page on its next pass.
     state.dirty = true;
     return;
   }

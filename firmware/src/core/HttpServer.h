@@ -1,9 +1,9 @@
 #pragma once
 
-// The HTTP API on ESP-IDF's esp_http_server. Requests run in the server's own task, so every handler runs under one
-// lock that the main loop holds while it works and lets go while it sleeps (http::lock/unlock around its sleep): a
-// handler never runs alongside the loop, as with the old polled WebServer, and wakes the loop when it is done so a
-// change shows at once. The Req wrapper gives handlers WebServer-like arguments: the query string, a form body
+// The HTTP API on ESP-IDF's esp_http_server. Requests run in the server's own task, one at a time, alongside the main
+// loop: a handler reaches what the loop owns (pages, the display, the settings) only through DeviceApi (core/
+// DeviceApi.h), which posts to the loop's command queue and waits a bounded time, and wakes the loop when it is done so
+// a change shows at once. The Req wrapper gives handlers WebServer-like arguments: the query string, a form body
 // (urlencoded or the plain fields of a multipart one), and "plain" for any other body. A multipart file goes to the
 // route's upload callback piece by piece (Start, Write..., End, or Aborted if the connection breaks), as WebServer did.
 
@@ -44,17 +44,12 @@ class Req {
 using Handler = void (*)(Req &);
 using UploadFn = void (*)(Req &, Upload &);
 
-// Routes before begin(); a GET-and-POST route is registered once per method. before (optional) runs first, WITHOUT
-// the lock, with only the headers and the URI read: it may use only what is safe beside the loop (atomics, queues,
-// Board_WakeLoop) and may wait a bounded time for the loop, which is free to run then.
+// Routes before begin(); a GET-and-POST route is registered once per method. before (optional) runs first, with only
+// the headers and the URI read; like the handler, it may use only what is safe beside the loop (atomics, queues,
+// DeviceApi, Board_WakeLoop) and may wait a bounded time for the loop.
 void on(const char *uri, httpd_method_t method, Handler handler, UploadFn upload = nullptr, Handler before = nullptr);
 void notFound(Handler handler);
 bool begin(uint16_t port);
-
-// Main loop side. lock() waits while a request is being handled; it feeds the watchdog while the request still moves
-// (an upload keeps the lock for many seconds), so only a stuck request lets the watchdog restart the board.
-void lock();
-void unlock();
 
 // application/x-www-form-urlencoded: '+' is a space, %XX a byte; anything else, a broken escape included, as it is.
 std::string urlDecode(const char *s, size_t n);

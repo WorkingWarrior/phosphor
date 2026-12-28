@@ -19,7 +19,7 @@
 #include "../src/core/Board.h"
 #include "../src/core/net.h"
 #include "../src/core/Watchdog.h"
-#include "../src/core/HttpServer.h"
+#include "device_api.h"
 #include "../src/core/Improv.h"
 #include "../src/ui/runtime/runtime.h"
 #include <esp_ota_ops.h>
@@ -137,11 +137,11 @@ static void setup()
 
 static void loop()
 {
-  http::lock();  // HTTP requests run in the server's task, only while the loop sleeps
   diag::loopWake();
   Watchdog_Feed();
   board().sleepIfDue();
   Net_Loop();
+  DeviceApi_Run();  // what HTTP requests asked of this task (core/DeviceApi.h)
 
   if (state.mode_until_ms && (esp_timer_get_time() / 1000) - state.mode_until_ms > 0) {
     state.mode = state.home;
@@ -188,7 +188,7 @@ static void loop()
     int64_t since = (esp_timer_get_time() / 1000) - last_frame_ms;
     wait = std::min(wait, since >= frame_ms ? 0u : (uint32_t)(frame_ms - since));
   }
-  http::unlock();
+  DeviceApi_Publish();  // what /status reports, read beside this loop
   ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(std::max(wait, (uint32_t)1)));
 }
 

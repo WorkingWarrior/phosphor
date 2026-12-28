@@ -1,8 +1,8 @@
 #pragma once
 
 // If loop() stops coming round (a driver waiting for hardware that never answers), the board reboots itself instead of
-// sitting there with Wi-Fi up and nothing else working. While a long HTTP request (OTA) keeps making progress, the loop
-// waiting for it keeps feeding it (http::lock).
+// sitting there with Wi-Fi up and nothing else working. HTTP requests (an OTA included) run beside the loop and never
+// hold it up (core/DeviceApi.h).
 
 #include <sdkconfig.h>
 #include <esp_bit_defs.h>
