@@ -6,7 +6,21 @@ namespace ui::theme {
 
 namespace {
 const Rgb HOT[] = { rgb(184, 105, 98) };
-}
+// The screens' own ways (theme_def.h Looks).
+const Looks LOOKS = {
+  Ink::Accent,  // the BASIC green
+  // clock: the BASIC screen
+  { true, false, false, false, 0, 1, 0, 1, 1, 0, 0, 0, 0 },
+  // timer
+  { 0, Ink::Accent, true, false, Ink::Accent, Ink::Dim },
+  // weather: white and light blue with a dark rim over the picture
+  { false, rgb(236, 236, 236), rgb(255, 153, 0), rgb(136, 204, 255), true, false },
+  { true },
+  { true },
+  // runner: the surface edged in the halo
+  { 0xFFFFFF, 0xFFFFFF, rgb(184, 199, 111), 0xFFFFFF, rgb(53, 40, 121), rgb(108, 94, 181) },
+};
+}  // namespace
 
 extern const ThemeDef C64_THEME;
 const ThemeDef C64_THEME = {
@@ -18,6 +32,7 @@ const ThemeDef C64_THEME = {
   rgb(108, 94, 181), 6,
   rgb(108, 94, 181), rgb(0, 0, 0),
   3,  // px::Theme::C64
+  &LOOKS,
 };
 
 }  // namespace ui::theme

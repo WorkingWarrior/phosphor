@@ -7,6 +7,19 @@ namespace ui::theme {
 namespace {
 const Rgb ROWS[] = { rgb(236, 236, 236), rgb(164, 224, 252), rgb(144, 204, 232), rgb(124, 180, 212), rgb(104, 156, 192) };
 const Rgb HOT[] = { rgb(252, 188, 148), rgb(252, 188, 148), rgb(252, 188, 148), rgb(208, 128, 92), rgb(208, 128, 92) };
+// The screens' own ways (theme_def.h Looks).
+const Looks LOOKS = {
+  Ink::Ink,
+  // clock: the column on dark glass, everything on the 2600's 4x2 pixel grid
+  { false, false, false, false, 160, 2, 0, 4, 2, 8, 4, 0, 0 },
+  // timer: dark glass under the column
+  { 160, Ink::Ink, true, false, Ink::Ink, Ink::Dim },
+  // weather: the lines on a black strip, no rim
+  { false, rgb(236, 236, 236), rgb(252, 188, 148), rgb(252, 188, 148), false, true },
+  { false },
+  { true },
+  { 0xFFFFFF, rgb(236, 236, 236), rgb(252, 188, 116), 0xFFFFFF, 0x000000, rgb(160, 160, 200) },
+};
 }  // namespace
 
 extern const ThemeDef ATARI_THEME;
@@ -19,6 +32,7 @@ const ThemeDef ATARI_THEME = {
   0, 0,
   rgb(144, 144, 144), rgb(0, 0, 0),
   1,  // px::Theme::Ega
+  &LOOKS,
 };
 
 }  // namespace ui::theme

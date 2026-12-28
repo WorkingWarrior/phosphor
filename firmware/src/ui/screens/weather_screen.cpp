@@ -22,7 +22,6 @@ struct WeatherScreen {
     Sky sky = Sky::Unknown;
   } days[3];
   Picture art;
-  bool vfd = false;
   fx::DotLook big, small, second;
   lv_color_t ink, accent;
 };
@@ -90,8 +89,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
   auto *s = new WeatherScreen;
   s->t = &t;
-  s->vfd = theme::currentId() == theme::Id::Vfd;
-  bool atari = theme::currentId() == theme::Id::Atari;
+  const theme::WeatherLook &k = t.looks->weather;
 
   s->root = lv_obj_create(parent);
   lv_obj_remove_style_all(s->root);
@@ -101,24 +99,24 @@ WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
   lv_obj_add_style(s->root, &theme::styles().surface, 0);
   pictureInit(s->art, s->root);
 
-  if (atari) box(s->root, 0, 120, W, 52, lv_color_black());  // the 2600 reads its lines off a black strip
+  if (k.strip) box(s->root, 0, 120, W, 52, lv_color_black());  // the lines off a black strip
 
-  // The texts: the VFD in its inks; the machines in white and a light secondary color, with a dark rim (the glow layer
-  // in black) so they read on the light sky pictures. The 2600's strip is black already.
-  if (s->vfd) {
+  // The texts: over the dot sky in the palette's inks; over a picture in the look's colors, with a dark rim (the glow
+  // layer in black) where they must read on a light sky.
+  if (k.dot_sky) {
     s->ink = C(t.pal.ink);
     s->accent = C(t.pal.accent);
     s->big = theme::textLook(t, Ink::Ink, 3, 2);
     s->small = theme::textLook(t, Ink::Ink, 2);
     s->second = theme::textLook(t, Ink::Dim, 2);
   } else {
-    s->ink = lv_color_make(236, 236, 236);
-    s->accent = atari ? lv_color_make(252, 188, 148) : lv_color_make(255, 153, 0);
-    lv_color_t second = atari ? lv_color_make(252, 188, 148) : lv_color_make(136, 204, 255);
+    s->ink = C(k.ink);
+    s->accent = C(k.accent);
+    lv_color_t second = C(k.second);
     s->big = theme::textLook(t, Ink::Ink, 3);
     s->big.ink = s->ink;
     s->big.shadow = false;
-    s->big.glow = !atari;
+    s->big.glow = k.rim;
     s->big.glow_c = lv_color_black();
     s->small = s->big;
     s->small.p = s->small.d = 2;
@@ -126,7 +124,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
     s->second.ink = second;
   }
 
-  if (s->vfd) {
+  if (k.dot_sky) {
     lv_color32_t b = lv_color_to_32(C(t.pal.surface), LV_OPA_COVER);
     uint16_t surface = (uint16_t)(((b.red >> 3) << 11) | ((b.green >> 2) << 5) | (b.blue >> 3));
     fx::DotMatrixLook m = { SKY_C, SKY_R, 4, 3, surface, 0, {}, {} };
@@ -138,7 +136,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
   s->digits = fx::digits(s->root, dl);
   lv_obj_set_pos(s->digits, 20, 22);
   lv_obj_set_size(s->digits, 200, 92);
-  s->degree = ring(s->root, 18, 4, s->ink, !s->vfd && !atari, s->vfd, C(t.pal.halo));
+  s->degree = ring(s->root, 18, 4, s->ink, k.rim, t.glow, C(t.pal.halo));
 
   s->cond_big = text(s->root, s->big, 20, 132);
   s->cond_small = text(s->root, s->small, 20, 126);
@@ -153,7 +151,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
     lv_obj_set_pos(d.icon, x, DAY_Y + 1);
     d.name = text(s->root, s->second, x + 26, DAY_Y);
     d.temp = text(s->root, s->small, x + 72, DAY_Y);
-    d.ring = ring(s->root, 6, 2, s->ink, !s->vfd && !atari, false, lv_color_black());
+    d.ring = ring(s->root, 6, 2, s->ink, k.rim, false, lv_color_black());
   }
   return s;
 }

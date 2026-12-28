@@ -25,7 +25,6 @@ const Styles &styles();
 void apply(Id id);
 void apply(const ThemeDef &t);  // the same, for one of the themes def() gives
 
-enum class Ink : uint8_t { Ink, Dim, Accent, Ghost };
 // The theme's text in a role at pitch p (d: the VFD dot size, 0 = p). ghost: also the unlit cells (VFD only).
 fx::DotLook textLook(const ThemeDef &t, Ink ink, int p, int d = 0, bool ghost = false);
 lv_color_t inkColor(const ThemeDef &t, Ink ink);
