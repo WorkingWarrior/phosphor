@@ -14,7 +14,7 @@
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "WeatherFaces.h"
+#include "../../../ui/scenes/weather_art.h"
 #include "../../../ui/scenes/rocket.h"
 #include "Apps.h"
 #include "../../../ui/scenes/retro_scene.h"
@@ -406,7 +406,7 @@ void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art)
     art.glow[1] = scenes::look().pal.hoth;
     return;
   }
-  art.picture = WeatherFaces_Art(s, day, fresh, art.picture_changed);
+  art.picture = scenes::weatherArt((model::Sky)s, day, fresh, art.picture_changed);
 }
 
 static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };

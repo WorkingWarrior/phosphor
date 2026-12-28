@@ -1,16 +1,16 @@
-#ifdef BOARD_TOUCH349
-#include "WeatherFaces.h"
+#include "weather_art.h"
 #include <string.h>
 #include <stdio.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "Theme.h"
-#include "../../../ui/scenes/px.h"
-#include "../../../ui/scenes/look.h"
-#include "../../../ui/scenes/surface.h"
-#include "../../../app/settings/Settings.h"
-#include "../../../ui/scenes/retro_scene.h"
+#include "look.h"
+#include "px.h"
+#include "retro_scene.h"
+#include "surface.h"
 
+namespace scenes {
+
+using model::Sky;
 using px::rgb;
 
 namespace {
@@ -77,25 +77,26 @@ void weatherLayer(Sky sky, bool amiga)
 }
 }  // namespace
 
-const uint16_t *WeatherFaces_Art(Sky sky, bool day, bool fresh, bool &changed)
+const uint16_t *weatherArt(Sky sky, bool day, bool fresh, bool &changed)
 {
   static Sky last_sky = Sky::Unknown;
   static bool last_day = true;
   static int last_theme = -1;
   bool moving = sky == Sky::Rain || sky == Sky::Drizzle || sky == Sky::Shower || sky == Sky::Storm || sky == Sky::Snow ||
                 sky == Sky::Fog;
-  int th = (int)theme::current();
+  int th = (int)look().id;
   changed = fresh || moving || sky != last_sky || day != last_day || th != last_theme;
   if (changed) {
     last_sky = sky;
     last_day = day;
     last_theme = th;
-    bool amiga = theme::current() == theme::AMIGA;
+    bool amiga = look().id == AMIGA;
     char picture[32];
-    snprintf(picture, sizeof(picture), "sky_%s_%s", pictureSky(sky, day), amiga ? "amiga" : theme::current() == theme::ATARI ? "atari" : "c64");
-    if (!RetroPicture_Draw(picture)) surface::clear(scenes::look().pal.bg);
+    snprintf(picture, sizeof(picture), "sky_%s_%s", pictureSky(sky, day), amiga ? "amiga" : look().id == ATARI ? "atari" : "c64");
+    if (!RetroPicture_Draw(picture)) surface::clear(look().pal.bg);
     weatherLayer(sky, amiga);
   }
   return surface::pixels();
 }
-#endif
+
+}  // namespace scenes
