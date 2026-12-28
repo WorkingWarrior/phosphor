@@ -3,6 +3,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/app_test firmware/test/app_host_test.cpp firmware/src/app/egg_timer.cpp firmware/src/app/alarm.cpp firmware/src/app/display_policy.cpp && /tmp/app_test
 
 #include "app/alarm.h"
+#include "app/buttons.h"
 #include "app/display_policy.h"
 #include "app/egg_timer.h"
 #include <cstdio>
@@ -201,12 +202,60 @@ static void dimRules()
   CHECK(o.set_dim && o.dim_pct == 50, "both in one tick ends on the night level: %d", o.dim_pct);
 }
 
+static void buttons()
+{
+  using app::Buttons;
+  using R = app::ButtonResponse;
+  Buttons b;
+  CHECK(b.sample(false, false, 0) == Buttons::None, "arms with PWR up");
+  // PWR tap: on release, only after the debounce
+  CHECK(b.sample(true, false, 100) == Buttons::None && b.down(), "press");
+  CHECK(b.sample(false, false, 120) == Buttons::None && !b.down(), "20 ms bounce is no tap");
+  b.sample(true, false, 200);
+  CHECK(b.sample(false, false, 300) == Buttons::PwrTap, "tap on release");
+  // PWR hold: at 3 s while down, once; its release is no tap
+  b.sample(true, false, 1000);
+  CHECK(b.sample(true, false, 3999) == Buttons::None, "not yet");
+  CHECK(b.sample(true, false, 4000) == Buttons::PwrHold, "hold at 3 s");
+  CHECK(b.sample(true, false, 9000) == Buttons::None, "hold acts once");
+  CHECK(b.sample(false, false, 9100) == Buttons::None, "release after a hold is no tap");
+  // PWR down at power-on: ignored until released
+  Buttons on;
+  on.rearmPwr(true);
+  CHECK(on.sample(true, false, 0) == Buttons::None && on.sample(true, false, 5000) == Buttons::None, "power-on press ignored");
+  CHECK(on.sample(false, false, 5100) == Buttons::None, "its release ignored");
+  on.sample(true, false, 6000);
+  CHECK(on.sample(false, false, 6100) == Buttons::PwrTap, "next press counts");
+  // BOOT tap and 5 s hold
+  b.sample(false, true, 10000);
+  CHECK(b.sample(false, false, 10100) == Buttons::BootTap, "boot tap");
+  b.sample(false, true, 11000);
+  CHECK(b.sample(false, true, 15999) == Buttons::None && b.sample(false, true, 16000) == Buttons::BootHold, "boot hold at 5 s");
+  CHECK(b.sample(false, false, 16100) == Buttons::None, "boot release after hold");
+  // a BOOT press that woke the board
+  b.bootUsed(20000);
+  CHECK(b.down() && b.sample(false, false, 20500) == Buttons::None, "used boot press is no tap");
+  // both at once
+  b.sample(true, true, 30000);
+  CHECK(b.sample(false, false, 30100) == (Buttons::PwrTap | Buttons::BootTap), "both taps");
+  // responses
+  CHECK(app::buttonResponse(Buttons::PwrTap, false, true) == R::ScreenOff, "PWR tap, screen on");
+  CHECK(app::buttonResponse(Buttons::PwrTap, false, false) == R::ScreenOn, "PWR tap, screen off");
+  CHECK(app::buttonResponse(Buttons::PwrTap, true, true) == R::ScreenOn, "PWR tap stopping the alarm keeps the screen on");
+  CHECK(app::buttonResponse(Buttons::BootTap, false, true) == R::StepBrightness, "BOOT tap steps");
+  CHECK(app::buttonResponse(Buttons::BootTap, false, false) == R::ScreenOn, "BOOT tap wakes");
+  CHECK(app::buttonResponse(Buttons::BootTap, true, true) == R::None, "BOOT tap stopping the alarm");
+  CHECK(app::buttonResponse(Buttons::PwrHold, false, true) == R::PowerOff, "PWR hold");
+  CHECK(app::buttonResponse(Buttons::BootHold, false, false) == R::WifiReset, "BOOT hold");
+}
+
 int main()
 {
   eggTimer();
   alarm();
   displayPolicy();
   dimRules();
+  buttons();
   if (fails) {
     std::printf("%d FAILED\n", fails);
     return 1;

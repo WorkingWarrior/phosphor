@@ -50,9 +50,6 @@
 // The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
 
-#define BUTTON_DEBOUNCE_MS 30
-#define POWER_OFF_HOLD_MS 3000
-#define WIFI_RESET_HOLD_MS 5000
 #define LEVEL_SHOW_MS 1500
 
 Touch349Board::Touch349Board()
@@ -100,7 +97,7 @@ void Touch349Board::begin()
 {
   inputPullup(BOOT_PIN, GPIO_INTR_ANYEDGE, buttonIsr);
   inputPullup(PWR_PIN, GPIO_INTR_ANYEDGE, buttonIsr);
-  pwr_armed_ = !pinLow(PWR_PIN);
+  buttons_.rearmPwr(pinLow(PWR_PIN));
   initExpander();
   Rtc_Setup(&i2c_, RTC_ADDR);
   Adc_PortInit();
@@ -524,56 +521,27 @@ std::string Touch349Board::injectTouch(const std::string &arg)
   return "{\"ok\":true}";
 }
 
-// PWR: tap = screen off/on, hold = power off. BOOT: tap = next brightness level (or wake), hold = Wi-Fi reset.
-// Both act on release, so a hold never also counts as a tap. A PWR press still down from switching the board on is
-// ignored until it is let go.
+// The buttons' events and what they ask for are app::Buttons (app/buttons.h); this samples the pins and acts.
 void Touch349Board::checkButtons(int64_t now_ms)
 {
-  bool pwr = pinLow(PWR_PIN);
-  if (pwr || pinLow(BOOT_PIN)) last_input_ms_ = now_ms;
-  if (!pwr_armed_) {
-    pwr_armed_ = !pwr;
-  } else if (pwr) {
-    if (!pwr_down_ms_) {
-      pwr_down_ms_ = now_ms;
-      pwr_held_ = false;
-    }
-    if (!pwr_held_ && now_ms - pwr_down_ms_ >= POWER_OFF_HOLD_MS) {
-      pwr_held_ = true;
-      powerOff();
-    }
-  } else if (pwr_down_ms_) {
-    bool tap = !pwr_held_ && now_ms - pwr_down_ms_ > BUTTON_DEBOUNCE_MS;
-    pwr_down_ms_ = 0;
-    if (tap && Gadget_ButtonPressed()) {
-      setDisplayOn(true);
-    } else if (tap) {
-      setDisplayOn(!display_on_);
-    }
-  }
-
-  bool boot = pinLow(BOOT_PIN);
-  if (boot) {
-    if (!boot_down_ms_) {
-      boot_down_ms_ = now_ms;
-      boot_held_ = false;
-    }
-    if (!boot_held_ && now_ms - boot_down_ms_ >= WIFI_RESET_HOLD_MS) {
-      boot_held_ = true;
-      setDisplayOn(true);
-      showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
-      vTaskDelay(pdMS_TO_TICKS(1500));
-      Net_ResetWifi();
-    }
-  } else if (boot_down_ms_) {
-    bool tap = !boot_held_ && now_ms - boot_down_ms_ > BUTTON_DEBOUNCE_MS;
-    boot_down_ms_ = 0;
-    if (tap && Gadget_ButtonPressed()) {
-      // stopped the alarm
-    } else if (tap && display_on_) {
-      stepBrightness();
-    } else if (tap) {
-      setDisplayOn(true);
+  bool pwr = pinLow(PWR_PIN), boot = pinLow(BOOT_PIN);
+  if (pwr || boot) last_input_ms_ = now_ms;
+  unsigned ev = buttons_.sample(pwr, boot, now_ms);
+  for (app::Buttons::Event e : { app::Buttons::PwrHold, app::Buttons::PwrTap, app::Buttons::BootHold, app::Buttons::BootTap }) {
+    if (!(ev & e)) continue;
+    bool tap = e == app::Buttons::PwrTap || e == app::Buttons::BootTap;
+    switch (app::buttonResponse(e, tap && Gadget_ButtonPressed(), display_on_)) {
+      case app::ButtonResponse::ScreenOn: setDisplayOn(true); break;
+      case app::ButtonResponse::ScreenOff: setDisplayOn(false); break;
+      case app::ButtonResponse::StepBrightness: stepBrightness(); break;
+      case app::ButtonResponse::PowerOff: powerOff(); break;
+      case app::ButtonResponse::WifiReset:
+        setDisplayOn(true);
+        showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
+        vTaskDelay(pdMS_TO_TICKS(1500));
+        Net_ResetWifi();
+        break;
+      case app::ButtonResponse::None: break;
     }
   }
 }

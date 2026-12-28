@@ -10,6 +10,7 @@
 // battery; BOOT (GPIO0) tap = next brightness step, hold 5 s = Wi-Fi reset; RESET restarts. Either button first stops a
 // ringing alarm. Touch never resets Wi-Fi: a palm resting on the glass must not wipe the setup.
 
+#include "../../app/buttons.h"
 #include "../../app/display_policy.h"
 #include "gadget/Settings.h"
 #include <freertos/FreeRTOS.h>
@@ -154,11 +155,7 @@ class Touch349Board : public Board {
   bool unfold_next_ = true;      // the next picture comes in with the power-on transition (also at boot)
   int64_t level_until_ms_ = 0;  // brightness overlay on screen until then
 
-  int64_t pwr_down_ms_ = 0;
-  int64_t boot_down_ms_ = 0;
-  bool pwr_held_ = false;   // long press already acted, ignore the release
-  bool boot_held_ = false;
-  bool pwr_armed_ = false;  // PWR still down from switching the board on: wait for its release first
+  app::Buttons buttons_;  // PWR and BOOT: taps and holds (app/buttons.h)
 
   SemaphoreHandle_t expander_mx_ = nullptr;
 

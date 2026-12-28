@@ -130,9 +130,7 @@ void Touch349Board::cutOff(uint16_t mv, uint16_t thr)
   }
   ESP_LOGW("power", "PWR held after the cut-off: latch left open, off when PWR is let go unless on external power");
   PowerLog_Add(PowerEvent::CutOffHeld, now(), mv, pctByte(), 0, thr);
-  pwr_armed_ = false;  // the press that is down now, and its release, are neither a tap nor a hold
-  pwr_down_ms_ = 0;
-  pwr_held_ = false;
+  buttons_.rearmPwr(true);  // the press that is down now, and its release, are neither a tap nor a hold
 }
 
 // From the main loop while a cut-off waits for PWR to come up (cutOff above).
@@ -272,7 +270,7 @@ void Touch349Board::sleepIfDue()
   }
 
   if (!touch_irq_ || !expander_) return;
-  if (now_ms - last_input_ms_ < settings::sleepAfterS() * 1000LL || touching_ || pwr_down_ms_ || boot_down_ms_) return;
+  if (now_ms - last_input_ms_ < settings::sleepAfterS() * 1000LL || touching_ || buttons_.down()) return;
   SleepBlock why = nightSleepBlock(in);
   if (why == SleepBlock::None) {
     nightSleep(in);
@@ -421,11 +419,8 @@ void Touch349Board::nightSleep(NightInputs in)
   if (by_hand) {  // the touch or press that woke it does nothing else
     touching_ = true;
     swallow_touch_ = true;
-    pwr_armed_ = !pinLow(PWR_PIN);
-    if (pinLow(BOOT_PIN)) {
-      boot_down_ms_ = msNow();
-      boot_held_ = true;
-    }
+    buttons_.rearmPwr(pinLow(PWR_PIN));
+    if (pinLow(BOOT_PIN)) buttons_.bootUsed(msNow());
   }
   blocked_logged_ = SleepBlock::None;
   setDisplayOn(true);  // refused while a cut-off waits for PWR (WakeCause::Battery)
