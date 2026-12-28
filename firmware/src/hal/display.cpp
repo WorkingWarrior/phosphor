@@ -12,7 +12,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "../boards/touch349/ExternLib/axs15231b/esp_lcd_axs15231b.h"
+#include "ExternLib/axs15231b/esp_lcd_axs15231b.h"
 
 namespace hal::display {
 
