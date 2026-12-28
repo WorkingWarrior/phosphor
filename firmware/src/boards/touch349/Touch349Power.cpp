@@ -23,6 +23,8 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <string.h>
 #include <driver/gpio.h>
 #include <driver/ledc.h>
 #include <driver/usb_serial_jtag.h>
@@ -114,6 +116,7 @@ void Touch349Board::cutOff(uint16_t mv, uint16_t thr)
     vTaskDelay(pdMS_TO_TICKS(3000));  // long enough to read the two lines
   }
   setDisplayOn(false);
+  finishDisplayOff();
   usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(50));
   setPowerLatch(false);
   latch_check_.start((uint32_t)msNow());
@@ -199,6 +202,8 @@ void Touch349Board::setDisplayOn(bool on)
   }
   level_until_ms_ = 0;
   if (on) {
+    crt_frame_ = -1;  // a collapse still running stops where it is: the page comes back
+    off_at_ms_ = 0;
     setPowerLatch(true);  // PWR hold may have opened it
     backlightPower(true);
     display_on_ = true;
@@ -208,15 +213,21 @@ void Touch349Board::setDisplayOn(bool on)
     last_input_ms_ = msNow();  // switched on (a press, HTTP /display, the alarm): a whole idle time before night sleep
     return;
   }
-  if (ui::frame() && anim_) {
-    collapse(ui::frame());  // from what the panel shows
+  const uint16_t *from = ui::frame();  // what the panel shows
+  if (from && anim_ && !anim_src_) {
+    anim_src_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   }
-  fadeBacklight(lightPct(), 0, 100, true);
-  setDuty(0);
-  backlightPower(false);
+  if (from && anim_ && anim_src_) {
+    memcpy(anim_src_, from, (size_t)WIDTH * HEIGHT * sizeof(uint16_t));
+    crt_frame_ = 0;
+    crt_next_ms_ = msNow();
+  } else {
+    fadeBacklight(lightPct(), 0, OFF_FADE_MS);
+  }
+  off_at_ms_ = msNow() + OFF_FADE_MS;  // after the collapse, when there is one (pumpTransition)
   display_on_ = false;
-  ui::setPanelActive(false);
-  Adc_LoadStep();  // the backlight's current is gone: the rise that follows is no charger
+  ui::setPanelActive(false);  // the UI's frames stop reaching the panel; the transition's own frames go straight there
+  pumpTransition(msNow());    // the first frame now
 }
 
 // PWR held: dark screen, then the battery latch opens. On battery the board is off once PWR is let go; on USB it keeps
@@ -224,6 +235,7 @@ void Touch349Board::setDisplayOn(bool on)
 void Touch349Board::powerOff()
 {
   setDisplayOn(false);
+  finishDisplayOff();
   setPowerLatch(false);
 }
 
@@ -289,6 +301,7 @@ void Touch349Board::nightSleep(NightInputs in)
   PowerLog_Add(PowerEvent::SleepEnter, now(), toMv(state.batt_v), pctByte());
   usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(50));  // the line out before USB goes quiet
   setDisplayOn(false);
+  finishDisplayOff();
   Motion_Sleep(true);
   Net_Sleep(true);
   Adc_LoadStep();  // screen and Wi-Fi off: the cell relaxes upwards for minutes, which is no charger (ChargeTrend.h)

@@ -32,6 +32,7 @@
 #include "../../hal/display.h"
 #include "../../hal/touch.h"
 #include "../../ui/runtime/runtime.h"
+#include "../../ui/fx/crt_transition.h"
 #include "../../core/net.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
@@ -300,89 +301,52 @@ void Touch349Board::stepBrightness()
   light_ = next;  // keeps the direction the step chose (setBrightness set the same level)
 }
 
-static void fill565(uint16_t *buf, uint16_t color, int count)
-{
-  for (int i = 0; i < count; i++) {
-    buf[i] = color;
-  }
-}
-
-static float easeOutQuart(float t)
-{
-  float u = 1 - t;
-  return 1 - u * u * u * u;
-}
-
-#define SQUEEZE_FRAMES 6
-#define SHRINK_FRAMES 4
-// The squeeze was timed with a 21 ms push; pushes are faster now, so animation frames are padded to keep its pace.
-#define ANIM_PUSH_MS 21
-
 // Transition frames go straight to the panel: they are not the UI's frames (/screen never shows them).
-void Touch349Board::pushAnim(const uint16_t *frame)
+void Touch349Board::pushAnimFrame(ui::fx::crt::Kind kind, int i, const uint16_t *picture)
 {
-  int64_t t0 = (esp_timer_get_time() / 1000);
-  if (hal::display::push_frame(frame) == hal::display::PushResult::Faulted) return;  // the loop restarts the board
-  int64_t spent = (esp_timer_get_time() / 1000) - t0;
-  if (spent < ANIM_PUSH_MS) {
-    vTaskDelay(pdMS_TO_TICKS((uint32_t)(ANIM_PUSH_MS - spent)));
-  }
+  ui::fx::crt::draw(kind, i, picture, anim_, WIDTH, HEIGHT, BG, INK);
+  hal::display::push_frame(anim_);  // Faulted: the loop restarts the board
 }
 
-// Frame k of 0..SQUEEZE_FRAMES: the picture squeezed to a band of rows around the middle, heating toward ink as it
-// narrows (k = 0: untouched, last: a 2 px line).
-static void drawSqueeze(uint16_t *dst, const uint16_t *src, int w, int h, float t, uint16_t bg, uint16_t ink)
+// Screen off, step by step from the loop (tick): one collapse frame every FRAME_MS, then the light fades out, then the
+// backlight supply goes off. Nothing waits, so the loop (and the HTTP requests it serves) runs on in between.
+void Touch349Board::pumpTransition(int64_t now_ms)
 {
-  int band = std::max(2, (int)lroundf(h * (1 - t)));
-  int glow = (int)(t * t * 256);
-  int top = (h - band) / 2;
-  fill565(dst, bg, w * h);
-  for (int y = 0; y < band; y++) {
-    const uint16_t *row = src + ((y * h) / band) * w;
-    uint16_t *out = dst + (top + y) * w;
-    for (int x = 0; x < w; x++) {
-      out[x] = mix565(row[x], ink, glow);
+  if (crt_frame_ >= 0 && now_ms >= crt_next_ms_) {
+    pushAnimFrame(ui::fx::crt::Kind::Collapse, crt_frame_, anim_src_);
+    crt_next_ms_ = now_ms + ui::fx::crt::FRAME_MS;
+    if (++crt_frame_ == ui::fx::crt::FRAMES) {
+      crt_frame_ = -1;
+      fadeBacklight(lightPct(), 0, OFF_FADE_MS);
+      off_at_ms_ = now_ms + OFF_FADE_MS;
     }
   }
+  if (off_at_ms_ && crt_frame_ < 0 && now_ms >= off_at_ms_) {
+    off_at_ms_ = 0;
+    setDuty(0);
+    backlightPower(false);
+    Adc_LoadStep();  // the backlight's current is gone: the rise that follows is no charger
+  }
 }
 
-// The 2 px line shortened to a given width, centered.
-static void drawLine(uint16_t *dst, int w, int h, int line_w, uint16_t bg, uint16_t ink)
+// The rest of a screen-off transition, now (power off, cut-off, night sleep: the board stops right after).
+void Touch349Board::finishDisplayOff()
 {
-  fill565(dst, bg, w * h);
-  int x0 = (w - line_w) / 2;
-  for (int y = h / 2 - 1; y <= h / 2; y++) {
-    fill565(dst + y * w + x0, ink, line_w);
+  while (crt_frame_ >= 0 || off_at_ms_) {
+    int64_t now_ms = (esp_timer_get_time() / 1000);
+    int64_t due = crt_frame_ >= 0 ? crt_next_ms_ : off_at_ms_;
+    if (due > now_ms) vTaskDelay(pdMS_TO_TICKS((uint32_t)(due - now_ms)) + 1);
+    pumpTransition((esp_timer_get_time() / 1000));
   }
 }
 
-void Touch349Board::collapse(const uint16_t *from)
-{
-  for (int f = 1; f <= SQUEEZE_FRAMES; f++) {
-    drawSqueeze(anim_, from, WIDTH, HEIGHT, easeOutQuart((float)f / SQUEEZE_FRAMES), BG, INK);
-    pushAnim(anim_);
-  }
-  for (int f = 1; f <= SHRINK_FRAMES; f++) {
-    float t = easeOutQuart((float)f / SHRINK_FRAMES);
-    drawLine(anim_, WIDTH, HEIGHT, std::max(6, (int)lroundf(WIDTH * (1 - t))), BG, INK);
-    pushAnim(anim_);
-  }
-}
-
-// The reverse: a dot widens into a line while the light comes up, the line opens into the picture.
+// Power on through the legacy bridge (Degraded only; goes with the bridge in stage 5): the unfold, played at once.
 void Touch349Board::unfold(const uint16_t *to)
 {
-  drawLine(anim_, WIDTH, HEIGHT, 6, BG, INK);
-  pushAnim(anim_);
-  fadeBacklight(0, lightPct(), 60);
-  for (int f = 1; f <= SHRINK_FRAMES; f++) {
-    float t = easeOutQuart((float)f / SHRINK_FRAMES);
-    drawLine(anim_, WIDTH, HEIGHT, std::max(6, (int)lroundf(WIDTH * t)), BG, INK);
-    pushAnim(anim_);
-  }
-  for (int f = SQUEEZE_FRAMES - 1; f >= 1; f--) {
-    drawSqueeze(anim_, to, WIDTH, HEIGHT, 1 - easeOutQuart(1 - (float)f / SQUEEZE_FRAMES), BG, INK);
-    pushAnim(anim_);
+  for (int i = 0; i < ui::fx::crt::FRAMES; i++) {
+    pushAnimFrame(ui::fx::crt::Kind::Unfold, i, to);
+    if (i == ui::fx::crt::UNFOLD_LIGHT_FRAME) fadeBacklight(0, lightPct(), ui::fx::crt::UNFOLD_LIGHT_MS);
+    vTaskDelay(pdMS_TO_TICKS(ui::fx::crt::FRAME_MS));
   }
 }
 
@@ -468,6 +432,10 @@ uint32_t Touch349Board::idleMs()
   }
   if (level_until_ms_) {
     int64_t left = level_until_ms_ - now_ms;
+    wait = std::min(wait, left > 0 ? (uint32_t)std::min<int64_t>(left, wait) : 0u);
+  }
+  if (crt_frame_ >= 0 || off_at_ms_) {  // the screen-off transition's next step
+    int64_t left = (crt_frame_ >= 0 ? crt_next_ms_ : off_at_ms_) - now_ms;
     wait = std::min(wait, left > 0 ? (uint32_t)std::min<int64_t>(left, wait) : 0u);
   }
   return wait;
@@ -623,6 +591,7 @@ std::string Touch349Board::statusExtra() const
 // Before the pages tick, so a gesture's page change or redraw is drawn on the same loop round.
 void Touch349Board::tick(const DateTime &now)
 {
+  pumpTransition((esp_timer_get_time() / 1000));
   pollInput();
   Gadget_Tick(now);
 }
