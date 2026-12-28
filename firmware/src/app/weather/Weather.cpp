@@ -9,12 +9,12 @@
 #include <stdlib.h>
 #include <esp_log.h>
 #include <esp_timer.h>
-#include "../../../core/HttpGet.h"
-#include "../../../core/net.h"
-#include "../../../core/Str.h"
+#include "../../core/HttpGet.h"
+#include "../../core/net.h"
+#include "../../core/Str.h"
 
-#include "../../../app/settings/Settings.h"
-#include "../../../core/Weekday.h"
+#include "../settings/Settings.h"
+#include "../../core/Weekday.h"
 
 // For the city chosen on the settings page; timezone=auto also tells the clock its UTC offset (summer time included).
 static std::string weatherUrl()

@@ -30,7 +30,7 @@
 #include "Motion.h"
 #include "Px.h"
 #include "Snowglobe.h"
-#include "Radio.h"
+#include "../../../app/radio/Radio.h"
 #include "RadioFace.h"
 #include "../../../app/settings/Settings.h"
 #include "SettingsUi.h"
@@ -39,7 +39,7 @@
 #include "Theme.h"
 #include "Vfd.h"
 #include "Wave.h"
-#include "Weather.h"
+#include "../../../app/weather/Weather.h"
 #include "../../../core/Weekday.h"
 
 using namespace vfd;

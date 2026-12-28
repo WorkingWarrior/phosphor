@@ -10,9 +10,9 @@
 #include "ClockFaces.h"
 #include "MachineDigits.h"
 #include "RetroScene.h"
-#include "Radio.h"
+#include "../../../app/radio/Radio.h"
 #include "Vfd.h"
-#include "Weather.h"
+#include "../../../app/weather/Weather.h"
 #include "Theme.h"
 
 using namespace px;

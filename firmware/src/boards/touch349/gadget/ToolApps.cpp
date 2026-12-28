@@ -12,7 +12,7 @@
 #include "../../../ui/screens/tool_screen.h"
 #include "../../../app/lang/Lang.h"
 #include "Motion.h"
-#include "Radio.h"
+#include "../../../app/radio/Radio.h"
 
 // The five apps of the Tools page: the board's side of them. The rules are app/tools.h's, the screens
 // ui/screens/tool_screen's; this feeds the rules the time, the motion sensor and the touches, plays their beeps, keeps

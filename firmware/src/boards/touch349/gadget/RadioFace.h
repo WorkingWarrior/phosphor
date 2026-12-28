@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string>
 
-#include "Radio.h"
+#include "../../../app/radio/Radio.h"
 
 constexpr int RADIO_EQ_X = 426;       // the equalizer starts here
 constexpr int RADIO_SLOT_X = 343;     // the companion slot, 78 x 96 px

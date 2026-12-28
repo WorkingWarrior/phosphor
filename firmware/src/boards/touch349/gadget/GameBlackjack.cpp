@@ -9,7 +9,7 @@
 #include "../../../ui/screens/blackjack_screen.h"
 #include "../../../ui/screens/screens.h"
 #include "Motion.h"
-#include "Radio.h"
+#include "../../../app/radio/Radio.h"
 #include "RetroScene.h"
 #include "../../../app/settings/Settings.h"
 #include "Theme.h"

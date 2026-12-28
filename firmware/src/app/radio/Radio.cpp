@@ -5,10 +5,10 @@
 #include <freertos/task.h>
 #include <freertos/semphr.h>
 #include <stdlib.h>
-#include "../../../core/Diag.h"
-#include "../../../core/Str.h"
-#include "../../../core/Snapshot.h"
-#include "../../../core/PortLocks.h"
+#include "../../core/Diag.h"
+#include "../../core/Str.h"
+#include "../../core/Snapshot.h"
+#include "../../core/PortLocks.h"
 #include <freertos/queue.h>
 #include <esp_log.h>
 #include <algorithm>
