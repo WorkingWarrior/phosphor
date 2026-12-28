@@ -455,6 +455,14 @@ A theme file is data. Screens read `active().clock->time` and create a `seg7` wi
 Adding a theme = one `themes/<key>.cpp`, its assets in the pack, an entry in the theme list; a new visual primitive,
 if needed, is added to `ui/fx/` (shared), never to a screen.
 
+As built (stage 5): the per-screen parts are one `Looks` table per theme (`ThemeDef.looks`, `ui/theme/theme_def.h`:
+`ClockLook`, `TimerLook`, `WeatherLook`, `MenuLook`, `SceneLook`, `RunnerLook`, `RadioLook`, `BlackjackLook` and the
+bright text role), filled in `themes/<key>.cpp` next to the palette. Screens do not call `active()`: `ui::screens` is
+given the theme (`screens::setTheme(const ThemeDef &)`) and passes it to every screen's create function, which keeps it
+for its updates; the overlays take it per show. Where a look keeps the VFD's way behind one flag (`glass`, `segments`,
+`dot_sky`), the flag names the style, not the theme. `tools/check_layers.py --strict` fails on `theme::current()`,
+`theme::currentId()`, `theme::fromKey` or a theme id in `ui/screens` and `ui/components`.
+
 ## 5. Concurrency, ownership, lifecycle
 
 ### 5.1 Execution contexts
