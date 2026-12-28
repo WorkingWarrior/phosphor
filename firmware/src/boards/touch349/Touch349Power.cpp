@@ -27,7 +27,7 @@
 #include <stdlib.h>
 #include "gadget/Gadget.h"
 #include "../../app/lang/Lang.h"
-#include "gadget/Motion.h"
+#include "../../app/motion/Motion.h"
 #include "../../app/settings/Settings.h"
 #include "../../ui/runtime/runtime.h"
 

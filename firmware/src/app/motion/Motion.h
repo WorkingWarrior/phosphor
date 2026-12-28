@@ -4,7 +4,7 @@
 // the desk. Sampled by its own task, as fast as the page on screen needs (see Motion.cpp).
 
 #include <stdint.h>
-#include "../../../hw/i2c_bsp.h"
+#include "../../hw/i2c_bsp.h"
 
 bool Motion_Begin(I2cMasterBus *bus);
 bool Motion_Ok();

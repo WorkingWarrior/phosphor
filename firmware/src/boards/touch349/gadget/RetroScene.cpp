@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <algorithm>
 #include <esp_heap_caps.h>
-#include "Motion.h"
+#include "../../../app/motion/Motion.h"
 #include "Px.h"
 #include "Theme.h"
 #include "Vfd.h"

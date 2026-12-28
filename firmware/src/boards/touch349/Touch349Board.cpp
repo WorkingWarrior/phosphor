@@ -25,7 +25,7 @@
 #include "gadget/Gadget.h"
 #include "../../app/settings/Settings.h"
 #include "../../app/radio/Radio.h"
-#include "gadget/Motion.h"
+#include "../../app/motion/Motion.h"
 #include "../../core/Prefs.h"
 #include <esp_log.h>
 #include <driver/usb_serial_jtag.h>

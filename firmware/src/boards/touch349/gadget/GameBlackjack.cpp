@@ -8,7 +8,7 @@
 #include "../../../core/state.h"
 #include "../../../ui/screens/blackjack_screen.h"
 #include "../../../ui/screens/screens.h"
-#include "Motion.h"
+#include "../../../app/motion/Motion.h"
 #include "../../../app/radio/Radio.h"
 #include "RetroScene.h"
 #include "../../../app/settings/Settings.h"

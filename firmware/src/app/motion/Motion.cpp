@@ -8,8 +8,8 @@
 #include <atomic>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include "../../../core/Snapshot.h"
-#include "../../../core/PortLocks.h"
+#include "../../core/Snapshot.h"
+#include "../../core/PortLocks.h"
 
 #define QMI_ADDR 0x6b
 #define REG_WHO_AM_I 0x00  // 0x05
