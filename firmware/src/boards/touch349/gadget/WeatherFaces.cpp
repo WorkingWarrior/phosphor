@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include "Theme.h"
-#include "Surface.h"
+#include "../../../ui/scenes/px.h"
+#include "../../../ui/scenes/look.h"
+#include "../../../ui/scenes/surface.h"
 #include "../../../app/settings/Settings.h"
-#include "RetroScene.h"
+#include "../../../ui/scenes/retro_scene.h"
 
 using px::rgb;
 
@@ -91,7 +93,7 @@ const uint16_t *WeatherFaces_Art(Sky sky, bool day, bool fresh, bool &changed)
     bool amiga = theme::current() == theme::AMIGA;
     char picture[32];
     snprintf(picture, sizeof(picture), "sky_%s_%s", pictureSky(sky, day), amiga ? "amiga" : theme::current() == theme::ATARI ? "atari" : "c64");
-    if (!RetroPicture_Draw(picture)) surface::clear(theme::def().pal.bg);
+    if (!RetroPicture_Draw(picture)) surface::clear(scenes::look().pal.bg);
     weatherLayer(sky, amiga);
   }
   return surface::pixels();

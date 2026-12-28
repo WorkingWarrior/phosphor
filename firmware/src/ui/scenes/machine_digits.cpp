@@ -1,9 +1,10 @@
 #ifdef BOARD_TOUCH349
-#include "MachineDigits.h"
+#include "machine_digits.h"
 #include <algorithm>
-#include "Theme.h"
-#include "Surface.h"
-#include "../../../ui/fx/glyphs.h"
+#include "px.h"
+#include "look.h"
+#include "surface.h"
+#include "../fx/glyphs.h"
 
 using px::rgb;
 namespace {
@@ -25,7 +26,7 @@ uint8_t glyphRow(const uint8_t *rows, uint32_t ch, int r) { return ch == '0' && 
 }
 void MachineDigits_Draw(const std::string &s, int x, int y, int cellWidth, int height, int gap, bool hot)
 {
-  bool atari = theme::current() == theme::ATARI, c64 = theme::current() == theme::C64;
+  bool atari = scenes::look().id == scenes::ATARI, c64 = scenes::look().id == scenes::C64;
   const ui::fx::Face face = c64 ? ui::fx::Face::C64 : ui::fx::Face::Amiga;
   const uint16_t wash[] = {rgb(255,255,255),rgb(154,210,132),rgb(184,199,111),rgb(112,164,178)};
   for (int pass=0; pass<3; pass++) {

@@ -20,6 +20,7 @@
 #include "../src/core/net.h"
 #include "../src/core/Watchdog.h"
 #include "device_api.h"
+#include "scene_host.h"
 #include "../src/core/Improv.h"
 #include "../src/ui/runtime/runtime.h"
 #include <esp_ota_ops.h>
@@ -123,6 +124,7 @@ static void setup()
   vTaskDelay(pdMS_TO_TICKS(300));
   loop_task = xTaskGetCurrentTaskHandle();
 
+  sceneHostInstall();  // before the board: its gadget starts the scenes
   board().begin();
   syncClockFromBuild();
   readSensors();

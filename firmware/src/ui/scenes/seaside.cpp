@@ -1,16 +1,16 @@
 #ifdef BOARD_TOUCH349
 
-#include "Seaside.h"
+#include "seaside.h"
 #include <esp_random.h>
 #include <math.h>
 #include <stdlib.h>
 #include <algorithm>
 #include <esp_timer.h>
 #include <time.h>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "RetroScene.h"
-#include "Surface.h"
+#include "px.h"
+#include "retro_scene.h"
+#include "surface.h"
+#include "host.h"
 
 using namespace px;
 
@@ -336,7 +336,7 @@ static void boat(Light l)
     boat_x = -20;
   }
   float gx = 0, gy = 1, gz = 0;
-  if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
+  if (scenes::host().motion_ok()) scenes::host().gravity(gx, gy, gz);
   float target = -std::clamp(gx, -0.7f, 0.7f) * 0.6f + sinf(frame_no * 0.08f) * (storm ? 0.2f : 0.03f);
   roll_v += (target - roll) * 0.1f - roll_v * 0.07f;
   roll += roll_v;

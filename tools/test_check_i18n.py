@@ -100,7 +100,7 @@ class CheckI18n(unittest.TestCase):
         self.fails('LangTr.cpp', "no entry for 'WI-FI'", 'SettingsUi.cpp')
 
     def test_new_key_without_entries(self):
-        self.edit(src('Study.cpp'), 'T("BREAK")', 'T("SHORT BREAK")')
+        self.edit(src('study.cpp'), 'T("BREAK")', 'T("SHORT BREAK")')
         self.fails('LangTr.cpp', "no entry for 'SHORT BREAK'")
         self.fails('LangPl.cpp', "no entry for 'SHORT BREAK'")
 

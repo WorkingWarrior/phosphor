@@ -1,17 +1,16 @@
 #ifdef BOARD_TOUCH349
 
-#include "Wave.h"
+#include "wave.h"
 #include <esp_random.h>
 #include <math.h>
 #include <string.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "../../../app/radio/Radio.h"
-#include "RetroScene.h"
-#include "Theme.h"
-#include "Surface.h"
+#include "px.h"
+#include "retro_scene.h"
+#include "look.h"
+#include "surface.h"
+#include "host.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Simulation (all in full-resolution screen pixels, 640x172)
@@ -131,13 +130,13 @@ static void updateTank()
   if (hh[0] == 0)
     for (int i = 0; i < NC; i++) hh[i] = H0;
   float gx = 0, gy = 0.75f, gz = 0.6f;
-  if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
-  float shake = Motion_Ok() ? Motion_Shake() : 0;
+  if (scenes::host().motion_ok()) scenes::host().gravity(gx, gy, gz);
+  float shake = scenes::host().motion_ok() ? scenes::host().shake() : 0;
   if (shake > 0.12f) {
     int n = 1 + (int)(shake * 4);
     for (int k = 0; k < n; k++) uu[1 + esp_random() % (NC - 1)] += (frand() - 0.5f) * shake * 6.0f;
   }
-  if (Motion_Ok() && Motion_TakeKnock()) depress(20 + esp_random() % (NC - 40), 10, 18);
+  if (scenes::host().motion_ok() && scenes::host().take_knock()) depress(20 + esp_random() % (NC - 40), 10, 18);
   simStep(gx, gy);
   // hand the result to the renderer: displacement from the rest level, and a velocity for the foam
   slope = 0;
@@ -522,7 +521,7 @@ static void drawReal(const char *corner_text)
     blendPx(x, 1, 175, 208, 240, 36);
     blendPx(x, FH - 1, 175, 208, 240, 70);
   }
-  if (corner_text) px::corner(corner_text, 6, theme::def().pal.dim);
+  if (corner_text) px::corner(corner_text, 6, scenes::look().pal.dim);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -758,7 +757,7 @@ static bool drawMachine(const char *corner_text, int m)
   drawMachineParticles(m, false);
   drawMachineShip(m, sp);
   drawMachineParticles(m, true);
-  if (corner_text && *corner_text) px::corner(corner_text, 6, theme::def().pal.lit);  // the sky is busy: the brightest ink
+  if (corner_text && *corner_text) px::corner(corner_text, 6, scenes::look().pal.lit);  // the sky is busy: the brightest ink
   return true;
 }
 
@@ -859,7 +858,7 @@ static int whale_dir = 1;
 void Wave_Hold()
 {
   horn_t = 0;
-  if (Radio_Ready() && !Radio_Active()) Radio_Beep(98, 1100);  // a long low blast, only if nothing else is playing
+  if (scenes::host().radio_ready() && !scenes::host().radio_active()) scenes::beep(98, 1100);  // a long low blast, only if nothing else is playing
 }
 
 // Top centre of each of the four funnels, in screen pixels from the ship's pivot (waterline, middle), per drawn liner.
@@ -972,15 +971,15 @@ void Wave_Draw(const char *corner_text)
   buildSurface();
   updateShip();
   updateParticles();
-  theme::Id id = theme::current();
+  scenes::Machine id = scenes::look().id;
   if (px::theme() == px::Theme::Natural) {
     ship_look = 0;
     drawReal(corner_text);
-  } else if (id == theme::VFD || !drawMachine(corner_text, id == theme::C64 ? M_C64 : (id == theme::AMIGA ? M_AMIGA : M_ATARI))) {
+  } else if (id == scenes::VFD || !drawMachine(corner_text, id == scenes::C64 ? M_C64 : (id == scenes::AMIGA ? M_AMIGA : M_ATARI))) {
     ship_look = 1;
     drawPixels(corner_text);
   } else {
-    ship_look = id == theme::C64 ? 2 : (id == theme::AMIGA ? 3 : 4);
+    ship_look = id == scenes::C64 ? 2 : (id == scenes::AMIGA ? 3 : 4);
   }
   extrasStep();
   extrasDraw();

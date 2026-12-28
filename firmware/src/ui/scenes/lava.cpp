@@ -1,14 +1,14 @@
 #ifdef BOARD_TOUCH349
 
-#include "Lava.h"
+#include "lava.h"
 #include <esp_random.h>
 #include <math.h>
 #include <string.h>
 #include <algorithm>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "Theme.h"
-#include "Surface.h"
+#include "px.h"
+#include "look.h"
+#include "surface.h"
+#include "host.h"
 
 using namespace px;
 
@@ -166,14 +166,14 @@ static const uint16_t A_LIQ[3][8] = {
   { rgb(40, 0, 24), rgb(72, 8, 40), rgb(104, 16, 64), rgb(136, 24, 88), rgb(160, 32, 112), rgb(184, 48, 136), rgb(204, 64, 152), rgb(220, 88, 172) }
 };
 
-static void machineLava(theme::Id id)
+static void machineLava(scenes::Machine id)
 {
   static const uint8_t BAYER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
-  const int cw = id == theme::ATARI ? 2 : 1, ch = id == theme::AMIGA ? 1 : id == theme::C64 ? 2 : 4;
+  const int cw = id == scenes::ATARI ? 2 : 1, ch = id == scenes::AMIGA ? 1 : id == scenes::C64 ? 2 : 4;
   constexpr int NL = 6;
   uint16_t wax[NL], rim[NL], liq[NL];
   Rgb waxRgb[NL], liqRgb[NL];
-  if (id == theme::AMIGA) {
+  if (id == scenes::AMIGA) {
     ramp(wax, waxRgb, NL, AM_WAX[scheme], 3);
     ramp(liq, liqRgb, NL, AM_LIQ[scheme], 2);
     for (int i = 0; i < NL; i++) rim[i] = c12(std::min(15, waxRgb[i].r + 6), std::min(15, waxRgb[i].g + 6), std::min(15, waxRgb[i].b + 6));
@@ -195,7 +195,7 @@ static void machineLava(theme::Id id)
       bool isWax = f > T_IN;
       float glow = (depth - 0.3f) * 1.4f + 0.3f * std::min(f, T_IN) / T_IN;  // the bulb lights the lower liquid, wax gives a halo
       uint16_t c;
-      if (id == theme::AMIGA) {
+      if (id == scenes::AMIGA) {
         float bay = BAYER[y & 3][x & 3] * (1.0f / 16);
         if (isWax) {
           int lv = std::clamp((int)((f - T_IN) / (1.4f - T_IN) * (NL - 1) + bay), 0, NL - 1);
@@ -204,7 +204,7 @@ static void machineLava(theme::Id id)
         } else {
           c = liq[std::clamp((int)(glow * (NL - 1) + bay), 0, NL - 1)];
         }
-      } else if (id == theme::C64) {
+      } else if (id == scenes::C64) {
         bool odd = (cx + cy) & 1;
         if (isWax) {
           const uint16_t *w = C64_WAX[scheme];
@@ -233,12 +233,12 @@ void Lava_Draw(const char *)
   if (!inited) lavaInit();
   frame_no++;
   float gx, gy, gz;
-  Motion_Gravity(gx, gy, gz);
+  scenes::host().gravity(gx, gy, gz);
   if (fabsf(gx) > 0.5f) left_down = gx < 0;
   physics();
 
-  if (theme::current() != theme::VFD) {
-    machineLava(theme::current());
+  if (scenes::look().id != scenes::VFD) {
+    machineLava(scenes::look().id);
     return;
   }
 

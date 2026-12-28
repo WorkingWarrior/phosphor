@@ -1,5 +1,5 @@
 #ifdef BOARD_TOUCH349
-#include "Surface.h"
+#include "surface.h"
 
 namespace surface {
 static ui::fx::Canvas cur = { nullptr, W, H, W };

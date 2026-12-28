@@ -10,7 +10,7 @@
 #include "../../../ui/screens/screens.h"
 #include "../../../app/motion/Motion.h"
 #include "../../../app/radio/Radio.h"
-#include "RetroScene.h"
+#include "../../../ui/scenes/retro_scene.h"
 #include "../../../app/settings/Settings.h"
 #include "Theme.h"
 

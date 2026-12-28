@@ -1,18 +1,18 @@
 #ifdef BOARD_TOUCH349
 
-#include "Hourglass.h"
+#include "hourglass.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "../../../app/settings/Settings.h"
-#include "../../../app/radio/Radio.h"
-#include "Theme.h"
-#include "Surface.h"
+#include "px.h"
+#include "look.h"
+#include "surface.h"
+#include "host.h"
+
+using scenes::T;
 
 using namespace px;
 
@@ -347,7 +347,7 @@ void Hourglass_Draw(const char *)
   last_ms = now;
 
   float gx, gy, gz;
-  Motion_Gravity(gx, gy, gz);
+  scenes::host().gravity(gx, gy, gz);
   float along = -gx, side = gy;  // portrait frame: +x = screen +y, +y = screen -x
   bool flowing = fabsf(along) >= 0.4f;
   if (flowing) {
@@ -363,14 +363,14 @@ void Hourglass_Draw(const char *)
   int up = upperCount();
   if (flowing && up == 0 && !beeped && total > 0) {
     beeped = true;
-    Radio_Beep(1318, 110, 2, 90);
+    scenes::beep(1318, 110, 2, 90);
   }
 
   uint32_t secs = total ? (uint32_t)(up * DURATIONS[dur_idx] * 60.0f / total + 0.5f) : 0;
-  switch (theme::current()) {
-    case theme::C64: c64Glass(secs, flowing); return;
-    case theme::AMIGA: amigaGlass(secs, flowing); return;
-    case theme::ATARI: atariGlass(secs, flowing); return;
+  switch (scenes::look().id) {
+    case scenes::C64: c64Glass(secs, flowing); return;
+    case scenes::AMIGA: amigaGlass(secs, flowing); return;
+    case scenes::ATARI: atariGlass(secs, flowing); return;
     default: break;
   }
 
@@ -398,14 +398,14 @@ void Hourglass_Tap()
   dur_idx = (dur_idx + 1) % 4;
   if (!ready) hgInit();
   refill();
-  Radio_Beep(1046, 30);
+  scenes::beep(1046, 30);
 }
 
 void Hourglass_Reset()
 {
   if (!ready) hgInit();
   refill();
-  Radio_Beep(523, 60);
+  scenes::beep(523, 60);
 }
 
 void Hourglass_Tick() {}

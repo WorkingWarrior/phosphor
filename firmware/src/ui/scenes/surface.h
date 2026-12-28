@@ -1,9 +1,9 @@
 #pragma once
 // The 640x172 RGB565 picture the legacy scenes and pictures draw into (ui/fx/canvas does the drawing): the board's
-// canvas, or for one frame a native screen's raster (the scenes', the runner's world). Glue until the scenes take their
-// surface as a parameter (ui/scenes); goes with boards/touch349.
+// canvas, or for one frame a native screen's raster (the scenes', the runner's world). Global until each scene takes
+// its surface as a parameter (02 section 6.2: state owned by the scene object).
 #include <stdint.h>
-#include "../../../ui/fx/canvas.h"
+#include "../fx/canvas.h"
 
 namespace surface {
 constexpr int W = 640, H = 172;

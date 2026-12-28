@@ -1,6 +1,6 @@
 #ifdef BOARD_TOUCH349
 
-#include "Fishtank.h"
+#include "fishtank.h"
 #include <esp_random.h>
 #include <math.h>
 #include <string.h>
@@ -8,11 +8,11 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include <time.h>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "RetroScene.h"
-#include "Surface.h"
-#include "Theme.h"
+#include "px.h"
+#include "retro_scene.h"
+#include "surface.h"
+#include "look.h"
+#include "host.h"
 
 using namespace px;
 
@@ -205,13 +205,13 @@ static void updateWater()
 {
   const float dt = 0.05f;
   float gx = 0, gy = 1, gz = 0;
-  if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
+  if (scenes::host().motion_ok()) scenes::host().gravity(gx, gy, gz);
   float target = std::clamp(-gx / std::max(0.3f, gy), -0.1f, 0.1f);  // calm: the surface leans, it does not slosh much
   slope_v += ((target - slope) * 18 - slope_v * 4.5f) * dt;
   slope += slope_v * dt;
-  float shake = Motion_Ok() ? Motion_Shake() : 0;
+  float shake = scenes::host().motion_ok() ? scenes::host().shake() : 0;
   chop = std::min(1.4f, std::max(chop * expf(-dt / 0.8f), shake * 1.2f));
-  bool knock = Motion_Ok() && Motion_TakeKnock();
+  bool knock = scenes::host().motion_ok() && scenes::host().take_knock();
   if (shake > 0.3f || knock) {
     panic_until = (esp_timer_get_time() / 1000) + 2200;
   }
@@ -516,7 +516,7 @@ void Fishtank_Draw(const char *corner_text)
   drawFront(t);
   present();
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 2, theme::def().pal.dim);
+    px::corner(corner_text, 2, scenes::look().pal.dim);
   }
 }
 

@@ -1,16 +1,16 @@
 #ifdef BOARD_TOUCH349
 
-#include "Fireplace.h"
+#include "fireplace.h"
 #include <esp_random.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "RetroScene.h"
-#include "Surface.h"
+#include "px.h"
+#include "retro_scene.h"
+#include "surface.h"
+#include "host.h"
 
 using namespace px;
 
@@ -116,7 +116,7 @@ static int64_t yarn_until = 0;
 static void yarnStep()
 {
   float gx = 0, gy = 1, gz = 0;
-  if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
+  if (scenes::host().motion_ok()) scenes::host().gravity(gx, gy, gz);
   float tilt = fabsf(gx) > 0.18f ? gx : 0;
   int64_t now = (esp_timer_get_time() / 1000);
   if (tilt != 0) {

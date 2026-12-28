@@ -3,64 +3,20 @@
 #include "Theme.h"
 #include <ctype.h>
 #include <stdlib.h>
-#include "../../../core/Str.h"
-#include "../../../core/Prefs.h"
+#include "../../../app/settings/ThemePref.h"
+#include "../../../ui/scenes/look.h"
 
 namespace theme {
 
-using px::rgb;
-
-// Palettes per role (Theme.h): bg, ghost, faint, halo, lit, dim, hot, hoth, kelp. The retro ones take their colors from
-// the machine's own palette; final values come from design/themes (mockups) and may still move.
-static const ui::fx::Effects VFD_STYLE = { true, true, true };
-static const ui::fx::Effects FLAT = { false, false, false };
-
-static const Def DEFS[COUNT] = {
-  { "vfd", "VFD",
-    { 0x0041, 0x0904, 0x0082, 0x0248, 0x77BC, 0x44B1, 0xFA16, 0x6888, 0x4D72 },
-    VFD_STYLE, px::Theme::Vfd, 0, 0 },
-  { "c64", "C64-STYLE",
-    { rgb(53, 40, 121), rgb(68, 68, 68), rgb(68, 68, 68), rgb(108, 94, 181), rgb(255, 255, 255), rgb(149, 149, 149),
-      rgb(184, 199, 111), rgb(184, 199, 111), rgb(88, 141, 67) },
-    FLAT, px::Theme::C64, rgb(108, 94, 181), 6 },
-  { "amiga", "AMIGA-STYLE",
-    { rgb(0, 85, 170), rgb(0, 68, 136), rgb(0, 68, 136), rgb(255, 255, 255), rgb(255, 255, 255), rgb(0, 0, 34),
-      rgb(255, 136, 0), rgb(255, 136, 0), rgb(255, 136, 0) },
-    FLAT, px::Theme::Amiga, 0, 0 },
-  { "atari", "2600-STYLE",
-    { rgb(0, 0, 0), rgb(24, 26, 80), rgb(24, 26, 80), rgb(236, 236, 236), rgb(236, 236, 236), rgb(160, 160, 200),
-      rgb(252, 188, 116), rgb(252, 188, 116), rgb(92, 186, 92) },
-    FLAT, px::Theme::Ega, 0, 0 },
-};
-
-static Prefs prefs;
 static Id cur = VFD;
-static bool natural = false;
 
-static void apply()
-{
-  const Def &d = DEFS[cur];
-  px::setTheme(natural && cur == VFD ? px::Theme::Natural : d.scenes);  // the machines draw their own art
-}
+static void apply() { scenes::setLook((ui::theme::Id)cur, theme_pref::natural()); }
 
 void begin(int old_scene_pref)
 {
-  prefs.begin("theme", false);
-  if (old_scene_pref >= 0 && !prefs.isKey("key") && !prefs.isKey("id")) {
-    // before 1.1 the only theme was the pixel scenes' colors: natural, ega or vfd (EGA is now part of VFD)
-    prefs.putString("key", "vfd");
-    prefs.putBool("natural", old_scene_pref == 0);
-  }
-  if (!prefs.isKey("key") && prefs.isKey("id")) {
-    // 1.1 betas kept the index of { vfd, cga, ega, c64, amiga }; CGA and EGA were folded into VFD
-    static const char *const OLD[] = { "vfd", "vfd", "vfd", "c64", "amiga" };
-    uint8_t id = prefs.getUChar("id", 0);
-    prefs.putString("key", id < 5 ? OLD[id] : "vfd");
-    prefs.remove("id");
-  }
-  Id id = fromName(prefs.getString("key", "vfd").c_str());
+  theme_pref::begin(old_scene_pref);
+  Id id = fromName(theme_pref::key());
   cur = id < COUNT ? id : VFD;
-  natural = prefs.getBool("natural", false);
   apply();
 }
 
@@ -68,29 +24,24 @@ void set(Id id)
 {
   if (id >= COUNT) return;
   cur = id;
-  prefs.putString("key", DEFS[id].key);  // by name, so the list can change without moving anyone's choice
+  theme_pref::setKey(ui::theme::def((ui::theme::Id)id).key);  // by name, so the list can change without moving anyone's choice
   apply();
 }
 
 Id current() { return cur; }
-const Def &def(Id id) { return DEFS[id < COUNT ? id : VFD]; }
 
 Id fromName(const std::string &name)
 {
-  std::string n = name;
-  str::lower(n);
-  for (int i = 0; i < COUNT; i++) {
-    if (n == DEFS[i].key) return (Id)i;
-  }
-  if (n.length() && isdigit((unsigned char)n[0]) && atol(n.c_str()) < COUNT) return (Id)atol(n.c_str());
+  ui::theme::Id id = ui::theme::fromKey(name.c_str());  // case-insensitive
+  if ((int)id < COUNT) return (Id)id;
+  if (name.length() && isdigit((unsigned char)name[0]) && atol(name.c_str()) < COUNT) return (Id)atol(name.c_str());
   return COUNT;
 }
 
-bool naturalScenes() { return natural; }
+bool naturalScenes() { return theme_pref::natural(); }
 void setNaturalScenes(bool on)
 {
-  natural = on;
-  prefs.putBool("natural", on);
+  theme_pref::setNatural(on);
   apply();
 }
 

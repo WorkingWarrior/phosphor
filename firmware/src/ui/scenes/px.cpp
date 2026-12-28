@@ -1,12 +1,12 @@
 #ifdef BOARD_TOUCH349
 
-#include "Px.h"
+#include "px.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
-#include "Surface.h"
+#include "surface.h"
 
 namespace px {
 

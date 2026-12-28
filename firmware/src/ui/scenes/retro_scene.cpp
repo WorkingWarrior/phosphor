@@ -1,17 +1,17 @@
 #ifdef BOARD_TOUCH349
 
-#include "RetroScene.h"
+#include "retro_scene.h"
 #include <esp_random.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
 #include <esp_heap_caps.h>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "Theme.h"
-#include "Surface.h"
-#include "../../../core/Assets.h"
+#include "px.h"
+#include "look.h"
+#include "surface.h"
+#include "../../core/Assets.h"
+#include "host.h"
 
 namespace art {
 struct Image {
@@ -40,14 +40,14 @@ namespace {
 // Coordinates are screen pixels (640 x 172).
 struct Entry {
   RetroArt scene;
-  theme::Id id;
+  scenes::Machine id;
   const char *art;  // name in the asset pack (assets/art/<name>.img, written by design/retro-proto/build_art.sh)
   int16_t p[12];
   uint16_t c[6];
 };
 
 const Entry ENTRIES[] = {
-#include "RetroArtTable.h"
+#include "retro_art_table.h"
 };
 constexpr int ENTRY_COUNT = sizeof(ENTRIES) / sizeof(ENTRIES[0]);
 art::Image images[ENTRY_COUNT];  // filled from the pack on first use; w == 0 = not loaded
@@ -165,8 +165,8 @@ void snowPainted(const Entry &e)
   // the fire behind the window
   bool flick = ((frame_no / 3) % 7 == 0) || (hash32(frame_no / 2) % 23 == 0);
   if (!window_lit) {  // the lamp is off: the glass goes the machine's night blue
-    uint16_t dark = e.id == theme::C64 ? rgb(53, 40, 121) : e.id == theme::AMIGA ? rgb(34, 34, 68) : rgb(24, 32, 96);
-    int y1 = p[3] + (e.id == theme::C64 ? 9 : 0);  // the C64 window's lower panes are below the measured box
+    uint16_t dark = e.id == scenes::C64 ? rgb(53, 40, 121) : e.id == scenes::AMIGA ? rgb(34, 34, 68) : rgb(24, 32, 96);
+    int y1 = p[3] + (e.id == scenes::C64 ? 9 : 0);  // the C64 window's lower panes are below the measured box
     for (int y = p[1]; y < y1; y++)
       for (int x = p[0]; x < p[2]; x++)
         if (lum(bg[y * surface::W + x]) > p[4]) cv()[y * surface::W + x] = dark;
@@ -184,7 +184,7 @@ void snowPainted(const Entry &e)
   }
   // snow; a tilt blows it sideways, a stir whirls it
   float gx = 0, gy = 1, gz = 0;
-  if (Motion_Ok()) Motion_Gravity(gx, gy, gz);
+  if (scenes::host().motion_ok()) scenes::host().gravity(gx, gy, gz);
   int step = std::max(1, (int)p[10]);
   bool move = frame_no % step == 0;
   float dt = 0.05f * step;
@@ -342,7 +342,7 @@ const Entry *find(RetroArt scene, const art::Image **img)
   if (!assets::ok()) return nullptr;  // no pack: the scene draws itself the old way
   for (int i = 0; i < ENTRY_COUNT; i++) {
     const Entry &e = ENTRIES[i];
-    if (e.scene == scene && e.id == theme::current()) {
+    if (e.scene == scene && e.id == scenes::look().id) {
       *img = image(i);
       return *img ? &e : nullptr;
     }
@@ -362,7 +362,7 @@ const int16_t *RetroScene_Params(RetroArt scene)
 {
   if (!assets::ok()) return nullptr;
   for (int i = 0; i < ENTRY_COUNT; i++)
-    if (ENTRIES[i].scene == scene && ENTRIES[i].id == theme::current()) return ENTRIES[i].p;
+    if (ENTRIES[i].scene == scene && ENTRIES[i].id == scenes::look().id) return ENTRIES[i].p;
   return nullptr;
 }
 
@@ -378,8 +378,8 @@ bool RetroScene_Begin(RetroArt scene)
     for (auto &f : fl) spawnFlake(f, *e, false);
   }
   frame_no++;
-  if (Motion_Ok()) {
-    float shake = Motion_Shake();
+  if (scenes::host().motion_ok()) {
+    float shake = scenes::host().shake();
     if (shake > 0.2f) RetroScene_Stir(shake);
   }
   burst *= 0.94f;
@@ -407,7 +407,7 @@ void RetroScene_End(const char *corner_text)
     case RetroArt::World: break;
   }
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 4, theme::def().pal.lit);  // the picture is busy: the theme's brightest ink
+    px::corner(corner_text, 4, scenes::look().pal.lit);  // the picture is busy: the theme's brightest ink
   }
 }
 

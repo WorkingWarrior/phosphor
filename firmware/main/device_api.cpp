@@ -16,7 +16,7 @@
 #include "../src/core/Snapshot.h"
 #include "../src/core/state.h"
 #include "../src/ui/ui_cmd.h"
-#include "../src/boards/touch349/gadget/RetroScene.h"
+#include "../src/ui/scenes/retro_scene.h"
 
 namespace {
 

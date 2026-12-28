@@ -1,6 +1,6 @@
 #ifdef BOARD_TOUCH349
 
-#include "Snowglobe.h"
+#include "snowglobe.h"
 #include <esp_random.h>
 #include <math.h>
 #include <string.h>
@@ -9,12 +9,11 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include <time.h>
-#include "../../../app/motion/Motion.h"
-#include "Px.h"
-#include "RetroScene.h"
-#include "SettingsUi.h"
-#include "Theme.h"
-#include "Surface.h"
+#include "px.h"
+#include "retro_scene.h"
+#include "look.h"
+#include "surface.h"
+#include "host.h"
 
 using namespace px;
 
@@ -197,11 +196,11 @@ static void update()
 {
   const float dt = 0.05f;
   float gx = 0, gy = 1, gz = 0;
-  if (Motion_Ok()) {
-    Motion_Gravity(gx, gy, gz);
-    float shake = Motion_Shake();
+  if (scenes::host().motion_ok()) {
+    scenes::host().gravity(gx, gy, gz);
+    float shake = scenes::host().shake();
     if (shake > 0.2f) Snowglobe_Stir(shake);
-    if (Motion_TakeKnock()) Snowglobe_Stir(0.3f);
+    if (scenes::host().take_knock()) Snowglobe_Stir(0.3f);
   }
   if (gx * gx + gy * gy < 0.01f) gy = 0.1f;
   int sx, sy, px_, py_;
@@ -682,11 +681,11 @@ static void globeUpdate()
 {
   const float dt = 0.05f;
   float gx = 0, gy = 1, gz = 0;
-  if (Motion_Ok()) {
-    Motion_Gravity(gx, gy, gz);
-    float shake = Motion_Shake();
+  if (scenes::host().motion_ok()) {
+    scenes::host().gravity(gx, gy, gz);
+    float shake = scenes::host().shake();
     if (shake > 0.2f) globeStir(shake);
-    if (Motion_TakeKnock()) globeStir(0.3f);
+    if (scenes::host().take_knock()) globeStir(0.3f);
   }
   if (gx * gx + gy * gy < 0.01f) gy = 0.1f;
   int sx, sy, px_, py_;
@@ -778,14 +777,14 @@ static void drawGlobe(const char *corner_text)
   globeUpdate();
   for (int y = 0; y < H; y++) memcpy(buf[y], gscene + y * W, W);
   if ((frame_no / 3) % 7 == 0) set(156, mini_base - 4, F5);  // the fire inside
-  bool holidays = SettingsUi_Holidays();
+  bool holidays = scenes::host().holidays();
   drawRoom(holidays);
   if (holidays) holidayGlobe();
   for (const auto &f : gfl) set((int)f.x, (int)f.y, N6);
   glassShine();
   present();
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 4, theme::def().pal.dim);
+    px::corner(corner_text, 4, scenes::look().pal.dim);
   }
 }
 
@@ -812,7 +811,7 @@ void Snowglobe_Draw(const char *corner_text)
     snow_retro = true;
     frame_no++;
     RetroScene_WindowLit(cabin_lit);
-    deer_ground = theme::current() == theme::C64 ? 83 : theme::current() == theme::AMIGA ? 82 : 80;
+    deer_ground = scenes::look().id == scenes::C64 ? 83 : scenes::look().id == scenes::AMIGA ? 82 : 80;
     deer();
     RetroScene_End(corner_text);
     return;
@@ -849,7 +848,7 @@ void Snowglobe_Draw(const char *corner_text)
   if (cabin_lit && (frame_no / 3) % 7 == 0)
     for (int y = base - 11; y <= base - 9; y++)
       for (int x = 126; x <= 129; x++) set(x, y, F4);
-  bool holidays = SettingsUi_Holidays();
+  bool holidays = scenes::host().holidays();
   if (holidays) holidayCabin(base);
   shootingStar();
   deer();
@@ -868,7 +867,7 @@ void Snowglobe_Draw(const char *corner_text)
 
   present();
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 4, theme::def().pal.dim);
+    px::corner(corner_text, 4, scenes::look().pal.dim);
   }
 }
 

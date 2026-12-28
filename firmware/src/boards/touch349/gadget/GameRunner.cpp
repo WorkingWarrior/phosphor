@@ -13,7 +13,9 @@
 #include "../../../app/radio/Radio.h"
 #include "../../../app/settings/Settings.h"
 #include "Theme.h"
-#include "Surface.h"
+#include "../../../ui/scenes/px.h"
+#include "../../../ui/scenes/look.h"
+#include "../../../ui/scenes/surface.h"
 
 using namespace runner;
 
@@ -118,7 +120,7 @@ struct Look {
 void drawSprite(const char *const *rows, int n, int x, int ybottom, int s, const Look &lk, bool flip = false)
 {
   int top = ybottom - n * s;
-  for (int pass = lk.outline && theme::def().effects.glow ? 0 : 1; pass < 2; pass++) {
+  for (int pass = lk.outline && scenes::look().effects.glow ? 0 : 1; pass < 2; pass++) {
     for (int j = 0; j < n; j++) {
       int len = strlen(rows[j]);
       for (int i = 0; i < len; i++) {
@@ -184,7 +186,7 @@ Scene sceneFor(int z)
   switch (theme::current()) {
     case theme::C64:  // flat sky, the 16 colors of the machine
       switch (z) {
-        case 0: s = { theme::def().pal.bg, theme::def().pal.bg, 0, rgb(108, 94, 181), 0xFFFF, 0xFFFF, rgb(88, 141, 67), rgb(111, 79, 37), rgb(67, 57, 0), 0 }; break;
+        case 0: s = { scenes::look().pal.bg, scenes::look().pal.bg, 0, rgb(108, 94, 181), 0xFFFF, 0xFFFF, rgb(88, 141, 67), rgb(111, 79, 37), rgb(67, 57, 0), 0 }; break;
         case 1: s = { rgb(112, 164, 178), 0, rgb(184, 199, 111), rgb(184, 105, 98), rgb(88, 141, 67), 0xFFFF, rgb(184, 199, 111), rgb(111, 79, 37), rgb(67, 57, 0), 0 }; break;
         case 2: s = { 0, 0, rgb(149, 149, 149), rgb(68, 68, 68), rgb(108, 94, 181), rgb(184, 199, 111), rgb(149, 149, 149), rgb(68, 68, 68), 0, 0 }; break;
         default: s = { rgb(108, 94, 181), 0, 0, 0xFFFF, rgb(88, 141, 67), 0xFFFF, 0xFFFF, rgb(112, 164, 178), rgb(149, 149, 149), 0 }; break;
@@ -211,12 +213,12 @@ Scene sceneFor(int z)
       break;
     default:  // VFD: dark glass, everything is unlit ghost except the horizon
       switch (z) {
-        case 1: s = { theme::def().pal.bg, theme::def().pal.bg, theme::def().pal.dim, theme::def().pal.ghost, theme::def().pal.ghost, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
-        case 2: s = { theme::def().pal.bg, theme::def().pal.bg, theme::def().pal.dim, theme::def().pal.ghost, theme::def().pal.faint, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
-        case 3: s = { theme::def().pal.bg, theme::def().pal.bg, 0, theme::def().pal.ghost, theme::def().pal.ghost, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
-        default: s = { theme::def().pal.bg, theme::def().pal.bg, 0, theme::def().pal.ghost, theme::def().pal.ghost, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
+        case 1: s = { scenes::look().pal.bg, scenes::look().pal.bg, scenes::look().pal.dim, scenes::look().pal.ghost, scenes::look().pal.ghost, scenes::look().pal.dim, scenes::look().pal.lit, scenes::look().pal.bg, scenes::look().pal.ghost, 0 }; break;
+        case 2: s = { scenes::look().pal.bg, scenes::look().pal.bg, scenes::look().pal.dim, scenes::look().pal.ghost, scenes::look().pal.faint, scenes::look().pal.dim, scenes::look().pal.lit, scenes::look().pal.bg, scenes::look().pal.ghost, 0 }; break;
+        case 3: s = { scenes::look().pal.bg, scenes::look().pal.bg, 0, scenes::look().pal.ghost, scenes::look().pal.ghost, scenes::look().pal.dim, scenes::look().pal.lit, scenes::look().pal.bg, scenes::look().pal.ghost, 0 }; break;
+        default: s = { scenes::look().pal.bg, scenes::look().pal.bg, 0, scenes::look().pal.ghost, scenes::look().pal.ghost, scenes::look().pal.dim, scenes::look().pal.lit, scenes::look().pal.bg, scenes::look().pal.ghost, 0 }; break;
       }
-      s.hole = theme::def().pal.bg;
+      s.hole = scenes::look().pal.bg;
       break;
   }
   return s;
@@ -294,8 +296,8 @@ void drawProps(int z, int cell, const Scene &sn, bool vfd)
     case 1:  // desert: mesas, a few cacti, the sun
       if (sn.sun && !vfd) sunAt(470, 70, 26, sn.sun);
       if (vfd) {
-        Apps_Disc(480, 66, 20, theme::def().pal.ghost);
-        Apps_Disc(480, 66, 16, theme::def().pal.bg);
+        Apps_Disc(480, 66, 20, scenes::look().pal.ghost);
+        Apps_Disc(480, 66, 16, scenes::look().pal.bg);
       }
       for (int k = 0; k < 3; k++) {
         int x = pmod(k * 330 - cell / 8, 990) - 150, h = 40 + (k * 13) % 20;
@@ -381,12 +383,12 @@ void drawBackground(int z, int cell)
       break;
     }
     default: {  // VFD: dark glass, a glowing horizon, dim ticks that slide by
-      surface::clear(theme::def().pal.bg);
+      surface::clear(scenes::look().pal.bg);
       drawProps(z, cell, sn, true);
-      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y - 1, surface::W, 4, theme::def().pal.halo);
-      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y, surface::W, 1, theme::def().pal.lit);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y - 1, surface::W, 4, scenes::look().pal.halo);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y, surface::W, 1, scenes::look().pal.lit);
       int tw = z == 1 ? 6 : z == 2 ? 26 : z == 3 ? 3 : 18;  // the ticks differ by zone
-      for (int k = 0; k < 12; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 58 - cell, 700) - 30, GROUND_Y + 7 + (k % 3) * 6, tw, z == 3 ? 3 : 2, theme::def().pal.ghost);
+      for (int k = 0; k < 12; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 58 - cell, 700) - 30, GROUND_Y + 7 + (k % 3) * 6, tw, z == 3 ? 3 : 2, scenes::look().pal.ghost);
       break;
     }
   }
@@ -400,7 +402,7 @@ Look runnerLook()
     case theme::C64: return { 0xFFFF, rgb(184, 105, 98), 0, false, 0 };
     case theme::AMIGA: return { 0xFFFF, rgb12(255, 136, 0), 0, false, 0 };
     case theme::ATARI: return { rgb(252, 188, 116), rgb(236, 236, 236), rgb(208, 128, 92), false, 0 };
-    default: return { theme::def().pal.lit, theme::def().pal.hot, 0, true, theme::def().pal.halo };
+    default: return { scenes::look().pal.lit, scenes::look().pal.hot, 0, true, scenes::look().pal.halo };
   }
 }
 
@@ -451,8 +453,8 @@ Look obstacleLook(int type)
         default: return { rgb(200, 72, 48), rgb(252, 188, 116), rgb(160, 52, 36), false, 0 };
       }
     default:
-      if (type == PUDDLE) return { theme::def().pal.lit, theme::def().pal.dim, 0, true, theme::def().pal.halo };
-      return { theme::def().pal.hot, theme::def().pal.lit, 0, true, theme::def().pal.hoth };
+      if (type == PUDDLE) return { scenes::look().pal.lit, scenes::look().pal.dim, 0, true, scenes::look().pal.halo };
+      return { scenes::look().pal.hot, scenes::look().pal.lit, 0, true, scenes::look().pal.hoth };
   }
 }
 
@@ -475,9 +477,9 @@ void drawObstacles(float d, int s)
       ui::fx::canvasFill(surface::canvas(), x - 2, gy, 2, 10, sn.g_top);  // the rims
       ui::fx::canvasFill(surface::canvas(), x + w, gy, 2, 10, sn.g_top);
       if (theme::current() == theme::VFD) {
-        ui::fx::canvasFill(surface::canvas(), x, gy - 1, w, 4, theme::def().pal.bg);
-        ui::fx::canvasFill(surface::canvas(), x - 1, gy - 1, 2, 8, theme::def().pal.lit);
-        ui::fx::canvasFill(surface::canvas(), x + w - 1, gy - 1, 2, 8, theme::def().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x, gy - 1, w, 4, scenes::look().pal.bg);
+        ui::fx::canvasFill(surface::canvas(), x - 1, gy - 1, 2, 8, scenes::look().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x + w - 1, gy - 1, 2, 8, scenes::look().pal.lit);
       } else {
         for (int k = 0; k < w / 16; k++) ui::fx::canvasFill(surface::canvas(), x + 6 + k * 16, surface::H - 8, 8, 4, obstacleLook(BEAM).accent);  // spikes' tips at the bottom
       }
@@ -486,10 +488,10 @@ void drawObstacles(float d, int s)
       ui::fx::canvasFill(surface::canvas(), x, gy - h, w, h, sn.g_body);
       ui::fx::canvasFill(surface::canvas(), x, gy - h, w, 4, sn.g_top);
       if (theme::current() == theme::VFD) {
-        ui::fx::canvasFill(surface::canvas(), x, gy - h - 1, w, 4, theme::def().pal.halo);
-        ui::fx::canvasFill(surface::canvas(), x, gy - h, w, 1, theme::def().pal.lit);
-        ui::fx::canvasFill(surface::canvas(), x, gy - h, 1, h, theme::def().pal.lit);
-        ui::fx::canvasFill(surface::canvas(), x + w - 1, gy - h, 1, h, theme::def().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x, gy - h - 1, w, 4, scenes::look().pal.halo);
+        ui::fx::canvasFill(surface::canvas(), x, gy - h, w, 1, scenes::look().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x, gy - h, 1, h, scenes::look().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x + w - 1, gy - h, 1, h, scenes::look().pal.lit);
       }
     }
   }
