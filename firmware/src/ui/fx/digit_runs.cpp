@@ -76,7 +76,7 @@ bool blockRow(DigitFace f, char ch, int r, uint8_t &bits)
   if (ch == ' ') return false;
   const uint8_t *rows = glyphRows(f == DigitFace::ChromeBlock ? Face::Amiga : Face::C64, (uint8_t)ch);
   if (!rows) return false;
-  bits = ch == '0' && r >= 2 && r <= 5 ? rows[1] : rows[r];  // the zero without its slash (MachineGlyphRow)
+  bits = ch == '0' && r >= 2 && r <= 5 ? rows[1] : rows[r];  // the zero without its slash (as the machine digits draw it)
   return true;
 }
 

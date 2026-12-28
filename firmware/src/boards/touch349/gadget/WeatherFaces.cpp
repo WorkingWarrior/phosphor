@@ -1,5 +1,5 @@
 #ifdef BOARD_TOUCH349
-#include "ClockFaces.h"
+#include "WeatherFaces.h"
 #include <string.h>
 #include <stdio.h>
 #include <algorithm>

@@ -1,7 +1,6 @@
 #ifdef BOARD_TOUCH349
 #include "MachineDigits.h"
 #include <algorithm>
-#include "ClockFaces.h"
 #include "Theme.h"
 #include "ThemeFonts.h"
 
@@ -21,6 +20,8 @@ uint16_t chrome(int row)
   };
   return bands[std::clamp(row,0,11)];
 }
+// A font row for the big digits: the 0 loses its slash (rows 2..5 become row 1), it reads as an O-shaped zero.
+uint8_t glyphRow(const uint8_t *rows, uint32_t ch, int r) { return ch == '0' && r >= 2 && r <= 5 ? rows[1] : rows[r]; }
 }
 void MachineDigits_Draw(const std::string &s, int x, int y, int cellWidth, int height, int gap, bool hot)
 {
@@ -36,7 +37,7 @@ void MachineDigits_Draw(const std::string &s, int x, int y, int cellWidth, int h
       for (int r=0;r<nr;r++) for (int c=0;c<nc;c++) {
         bool on=atari ? (ch==':' ? c==1 && (r==1 || r==3) : ch=='-' ? r==2 :
           ch>='0' && ch<='9' && (DIGITS[ch-'0'][r] & (4>>c))) :
-          rows && (MachineGlyphRow(rows,ch,r)&(0x80>>c));
+          rows && (glyphRow(rows,ch,r)&(0x80>>c));
         if (!on) continue;
         int xx=cx+c*cellWidth/nc, yy=y+r*height/nr;
         int ww=(c+1)*cellWidth/nc-c*cellWidth/nc, hh=(r+1)*height/nr-r*height/nr;
