@@ -10,7 +10,7 @@
 #include "../../../core/Prefs.h"
 #include "../../../core/state.h"
 #include "../../../ui/screens/tool_screen.h"
-#include "Lang.h"
+#include "../../../app/lang/Lang.h"
 #include "Motion.h"
 #include "Radio.h"
 

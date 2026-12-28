@@ -56,7 +56,7 @@ jobs:
       - name: Host tests
         run: |
           python3 tools/test_check_i18n.py
-          g++ -std=c++17 -O2 -Wall -Wextra -Wformat=2 -o /tmp/lang_test firmware/test/lang_test.cpp firmware/src/boards/touch349/gadget/Lang*.cpp
+          g++ -std=c++17 -O2 -Wall -Wextra -Wformat=2 -o /tmp/lang_test firmware/test/lang_test.cpp firmware/src/app/lang/Lang*.cpp
           /tmp/lang_test
           g++ -std=c++17 -O2 -Wall -Wextra -o /tmp/runner_fair firmware/test/runner_fair_test.cpp
           /tmp/runner_fair

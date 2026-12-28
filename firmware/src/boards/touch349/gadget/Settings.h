@@ -24,7 +24,7 @@
 
 #include <stdint.h>
 #include <string>
-#include "Lang.h"
+#include "../../../app/lang/Lang.h"
 #include <memory>
 
 struct RadioGroup {
