@@ -60,7 +60,7 @@ enum class Ink : uint8_t { Ink, Dim, Accent, Ghost };
 // Colors here are the ones a screen uses outside the palette's roles (the legacy pages' own colors).
 
 struct ClockLook {
-  bool basic;                 // the C64's BASIC screen (block digits centered, the lines under them) instead of a column
+  bool basic;                 // the C64's BASIC screen (block digits centered, lines under them), no column
   bool marks;                 // the faint marks at the empty second stops
   bool segments;              // the column in the VFD's way: the alarm time in segments, a thin battery, lit glow
   bool column_panel;          // the column on a raised panel (the Workbench bevel)
@@ -97,7 +97,52 @@ struct SceneLook {
 };
 
 struct RunnerLook {
-  Rgb score, dim, hot, lit, fill, edge;  // the score, the secondary lines, the accent, the titles, the panel and its edge
+  Rgb score, dim, hot, lit, fill, edge;  // the score, secondary lines, accent, titles, the panel and its edge
+};
+
+struct RadioLook {
+  // The VFD's glass: the palette's inks, the name in big dots over its unlit cells, the off things in the ghost, the
+  // full line and the long genre names. Else the machines' way, in these colors (the legacy pages'):
+  bool glass;
+  Rgb bright, dim, accent, green, failed, line;  // the name; off; on; stereo; a failed and a playing line
+  Rgb channel, time, stereo;                     // the top line's channel, clock, and STEREO while playing
+  int16_t time_x;
+  int16_t line_y;
+  bool panels;            // raised panels behind the left part and the right one
+  bool backdrop;          // the companion's dots over the picture, darkening it
+  bool tracker;           // tracker rows instead of the dial
+  bool stripes;           // the BASIC colors' stripes under the dial's ticks
+  Rgb tick_major, tick_minor;
+  uint8_t tick_w;         // the ticks' width (0: 2 px major, 1 px minor)
+  bool needle_block;      // the needle as one block on a 4 px grid, in needle; else a line over a glow
+  Rgb needle, needle_glow;
+  bool vis_frames;        // the VU and scope boxes
+  bool border_pulse;      // the border pulses to the music
+  enum class Presets : uint8_t { Glass, Raised, Filled } presets;  // framed in the ghost; bevels; filled when chosen
+  bool preset_frame;      // Filled: a 1 px frame in preset_frame_c
+  Rgb preset_frame_c, preset_fill, preset_ink;
+};
+
+struct BlackjackLook {
+  // The VFD's glass: glowing card edges and inks, a dotted wall and felt, framed buttons that light up, the palette's
+  // inks; else the styles and colors below (the legacy game's).
+  bool glass;
+  Rgb face, edge, inkb, inkr;   // a card: its face and edge, the black and the red suits
+  Rgb felt, felt2, back1, back2, wall;  // the table's two greens, a card back's two colors, the wall behind the dealer
+  enum class Wall : uint8_t { Dots, Lines, Ramp, Bands } wall_style;  // Lines every 16 px, Bands every 24, Ramp: sky
+  Rgb wall_line;
+  const Rgb *sky;               // Ramp: top to bottom
+  uint8_t sky_n;
+  enum class Felt : uint8_t { Glass, Framed, Shaded, Railed } felt_style;  // Shaded: lit from the top, raised
+  Rgb shade[3];                 // Shaded: the bands above, between and below felt and felt2
+  Rgb frame;                    // Framed felt and buttons
+  Rgb rail;                     // Railed: the rails at the felt's top and bottom
+  Rgb raised_lo;                // a raised edge's shaded side
+  enum class Buttons : uint8_t { Glass, Framed, Raised, Underlined } buttons;
+  Rgb btn_on, btn_off, ink_on, ink_off, under_on, under_off;  // a button that takes a press, or not
+  int8_t label_dy;              // the button label's nudge
+  Rgb bubble_fill, bubble_edge, bubble_ink;  // the dealer's speech bubble
+  Rgb ring;                     // the ring round the button to press
 };
 
 struct Looks {
@@ -108,6 +153,8 @@ struct Looks {
   MenuLook menu;
   SceneLook scene;
   RunnerLook runner;
+  RadioLook radio;
+  BlackjackLook blackjack;
 };
 
 struct ThemeDef {

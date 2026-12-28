@@ -98,7 +98,8 @@ struct RadioScreen {
   const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr;
   Picture art;
-  bool vfd = false, amiga = false, atari = false, c64 = false, companion = true;
+  const theme::RadioLook *k = nullptr;
+  bool vfd = false, companion = true;  // vfd: the look's glass
   int right = 336;  // where the name, the line and the dial end
   lv_obj_t *channel = nullptr, *genre = nullptr, *stereo = nullptr, *time = nullptr, *name = nullptr, *line = nullptr;
   lv_obj_t *vol_label = nullptr, *vol[VOL_BARS] = {}, *vol_glow[VOL_BARS] = {};
@@ -120,34 +121,33 @@ static void buildDial(RadioScreen *s, const theme::ThemeDef &t)
 {
   lv_obj_t *r = s->root;
   const int right = s->right;
-  if (s->amiga) {  // the tracker: the playing row in orange, the next one under it
+  const theme::RadioLook &k = *s->k;
+  if (k.tracker) {  // the tracker: the playing row in orange, the next one under it
     s->tracker = box(r, 16, 96, right - 4, 16, lv_color_make(255, 153, 0));
-    fx::DotLook k = theme::textLook(t, Ink::Ink, 2);
-    k.ink = lv_color_black();
-    k.shadow = false;
-    s->rows[0] = text(r, k, 16, 97);
-    k.ink = lv_color_white();
-    k.shadow = true;
-    s->rows[1] = text(r, k, 16, 113);
+    fx::DotLook d = theme::textLook(t, Ink::Ink, 2);
+    d.ink = lv_color_black();
+    d.shadow = false;
+    s->rows[0] = text(r, d, 16, 97);
+    d.ink = lv_color_white();
+    d.shadow = true;
+    s->rows[1] = text(r, d, 16, 113);
     return;
   }
-  if (s->c64) {  // the BASIC colors' stripes under the ticks
+  if (k.stripes) {  // the BASIC colors' stripes under the ticks
     static const theme::Rgb BARS[] = { rgb(53, 40, 121), rgb(108, 94, 181), rgb(112, 164, 178), rgb(255, 255, 255),
                                        rgb(112, 164, 178), rgb(108, 94, 181), rgb(53, 40, 121) };
     for (int y = 98; y < 124; y += 2) box(r, 16, y, right - 16 + 2, 2, C(BARS[((y - 98) / 2) % 7]));
   }
   for (int x = 16; x <= right; x += 8) {
     bool major = (x - 16) % 64 == 0;
-    lv_color_t c = s->vfd     ? C(major ? t.pal.ink_dim : t.pal.ghost)
-                   : s->atari ? (major ? lv_color_make(144, 144, 144) : lv_color_make(68, 68, 68))
-                              : (major ? lv_color_white() : lv_color_make(112, 164, 178));
-    box(r, x, major ? 106 : 110, s->atari ? 4 : major ? 2 : 1, major ? 10 : 6, c);
+    lv_color_t c = s->vfd ? C(major ? t.pal.ink_dim : t.pal.ghost) : C(major ? k.tick_major : k.tick_minor);
+    box(r, x, major ? 106 : 110, k.tick_w ? k.tick_w : major ? 2 : 1, major ? 10 : 6, c);
   }
-  if (s->atari) {
-    s->needle = box(r, 0, 100, 8, 22, lv_color_make(252, 252, 104));
+  if (k.needle_block) {
+    s->needle = box(r, 0, 100, 8, 22, C(k.needle));
   } else {
-    s->needle_glow = box(r, 0, 100, 6, 22, s->vfd ? C(t.pal.accent_glow) : lv_color_black());
-    s->needle = box(r, 0, 102, 2, 18, s->vfd ? C(t.pal.accent) : lv_color_white());
+    s->needle_glow = box(r, 0, 100, 6, 22, s->vfd ? C(t.pal.accent_glow) : C(k.needle_glow));
+    s->needle = box(r, 0, 102, 2, 18, s->vfd ? C(t.pal.accent) : C(k.needle));
   }
 }
 
@@ -156,14 +156,14 @@ static void buildPresets(RadioScreen *s, const theme::ThemeDef &t)
   for (int i = 0; i < RadioView::GROUPS; i++) {
     int x = PRESET_X + i * PRESET_PITCH;
     lv_obj_t *p;
-    if (s->amiga) {
+    if (s->k->presets == theme::RadioLook::Presets::Raised) {
       p = bevel(s->root, x, PRESET_Y, PRESET_W, PRESET_H, t);
       s->preset_lo[i] = lv_obj_get_child(p, 0);
     } else {
       p = box(s->root, x, PRESET_Y, PRESET_W, PRESET_H, s->preset_fill, LV_OPA_TRANSP);
-      if (!s->atari) {
+      if (s->vfd || s->k->preset_frame) {
         lv_obj_set_style_border_width(p, 1, 0);
-        lv_obj_set_style_border_color(p, s->vfd ? C(t.pal.ghost) : lv_color_make(108, 94, 181), 0);
+        lv_obj_set_style_border_color(p, s->vfd ? C(t.pal.ghost) : C(s->k->preset_frame_c), 0);
       }
     }
     s->preset[i] = p;
@@ -179,11 +179,9 @@ RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const Radio
 {
   auto *s = new RadioScreen;
   s->t = &t;
-  const theme::Id id = theme::currentId();
-  s->vfd = id == theme::Id::Vfd;
-  s->amiga = id == theme::Id::Amiga;
-  s->atari = id == theme::Id::Atari;
-  s->c64 = id == theme::Id::C64;
+  s->k = &t.looks->radio;
+  const theme::RadioLook &rk = *s->k;
+  s->vfd = rk.glass;
   s->companion = v.companion;
   s->right = v.companion ? 336 : 400;
 
@@ -201,7 +199,7 @@ RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const Radio
   lv_obj_set_pos(s->matrix, SLOT_X, SLOT_Y);
   lv_obj_set_hidden(s->matrix, true);
 
-  // The inks: the VFD's from its palette; the machines' from their palettes as the legacy page had them.
+  // The inks: the glass's from its palette; the machines' from the look (the legacy page's).
   if (s->vfd) {
     s->bright = C(t.pal.ink);
     s->dim = C(t.pal.ink_dim);
@@ -210,19 +208,18 @@ RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const Radio
     s->failed_ink = s->accent;
     s->small = theme::textLook(t, Ink::Dim, 2);
   } else {
-    const lv_color_t peach = lv_color_make(252, 188, 148), orange = lv_color_make(255, 153, 0);
-    s->bright = s->atari ? lv_color_make(236, 236, 236) : lv_color_white();
-    s->dim = s->atari ? lv_color_make(144, 144, 144) : s->amiga ? lv_color_make(153, 153, 170) : lv_color_make(108, 94, 181);
-    s->accent = s->amiga ? orange : s->atari ? peach : lv_color_make(184, 199, 111);
-    s->green = s->atari ? lv_color_make(184, 252, 184) : lv_color_make(154, 210, 132);
-    s->failed_ink = s->atari ? lv_color_make(224, 136, 136) : s->amiga ? orange : lv_color_make(154, 103, 89);
-    s->line_ink = s->atari ? peach : s->amiga ? lv_color_white() : lv_color_make(149, 149, 149);
-    s->preset_fill = s->amiga ? orange : s->atari ? peach : s->green;
-    s->preset_ink = s->atari || s->amiga ? s->bright : lv_color_make(108, 94, 181);
+    s->bright = C(rk.bright);
+    s->dim = C(rk.dim);
+    s->accent = C(rk.accent);
+    s->green = C(rk.green);
+    s->failed_ink = C(rk.failed);
+    s->line_ink = C(rk.line);
+    s->preset_fill = C(rk.preset_fill);
+    s->preset_ink = C(rk.preset_ink);
     s->small = theme::textLook(t, Ink::Ink, 2);
   }
 
-  if (s->amiga) {
+  if (rk.panels) {
     bevel(s->root, 8, 4, s->right + 6, 126, t);
     bevel(s->root, 422, 4, 210, 126, t);
   }
@@ -235,14 +232,14 @@ RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const Radio
     s->stereo = text(s->root, theme::textLook(t, Ink::Ghost, 2), 440, 10, "STEREO");
     s->time = text(s->root, theme::textLook(t, Ink::Dim, 2), 568, 10);
   } else {
-    k.ink = s->amiga ? lv_color_make(255, 153, 0) : s->dim;
+    k.ink = C(rk.channel);
     s->channel = text(s->root, k, 16, 10);
     k.ink = s->accent;
     s->genre = text(s->root, k, 96, 10);
     k.ink = s->dim;
     s->stereo = text(s->root, k, 440, 10, "STEREO");
-    k.ink = s->amiga ? lv_color_white() : s->dim;
-    s->time = text(s->root, k, s->atari ? 568 : 549, 10);
+    k.ink = C(rk.time);
+    s->time = text(s->root, k, rk.time_x, 10);
   }
 
   // The name: the VFD's in big dots over its unlit cells, the machines' in their font at three times.
@@ -257,7 +254,7 @@ RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const Radio
   // What plays (rolls round when it is longer than the room), or the volume while it changes.
   k = s->small;
   k.ink = s->line_ink;
-  s->line = text(s->root, k, 16, s->amiga ? 74 : 80);
+  s->line = text(s->root, k, 16, rk.line_y);
   fx::dotLabelScroll(s->line, s->right + 12 - 16);
   fx::DotLook vl = s->vfd ? theme::textLook(t, Ink::Ink, 2) : s->small;
   if (!s->vfd) vl.ink = s->bright;
@@ -271,13 +268,13 @@ RadioScreen *radioCreate(lv_obj_t *parent, const theme::ThemeDef &t, const Radio
   buildDial(s, t);
 
   fx::VisColors vc = { C(t.pal.ink), C(t.pal.halo), C(t.pal.accent), C(t.pal.accent_glow), C(t.pal.ghost),
-                       C(t.pal.ink_dim), !s->atari, theme::textLook(t, Ink::Ghost, 2), theme::textLook(t, Ink::Dim, 2) };
+                       C(t.pal.ink_dim), rk.vis_frames, theme::textLook(t, Ink::Ghost, 2), theme::textLook(t, Ink::Dim, 2) };
   s->vis = fx::visualizer(s->root, vc);
   lv_obj_set_pos(s->vis, VIS_X, VIS_Y);
 
   buildPresets(s, t);
 
-  if (s->c64 && t.border_w) {
+  if (rk.border_pulse && t.border_w) {
     lv_obj_t *p = lv_obj_create(s->root);
     lv_obj_remove_style_all(p);
     lv_obj_set_clickable(p, false);
@@ -332,7 +329,7 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
   pictureSet(s->art, art.picture, art.picture_changed);
   show(s->matrix, art.companion != nullptr);
   if (art.companion) {
-    if (s->amiga && art.picture) fx::dotMatrixBackdrop(s->matrix, art.picture + SLOT_Y * W + SLOT_X, W, art.picture_changed);
+    if (s->k->backdrop && art.picture) fx::dotMatrixBackdrop(s->matrix, art.picture + SLOT_Y * W + SLOT_X, W, art.picture_changed);
     fx::dotMatrixLook(s->matrix, s->vfd ? art.unlit : rgb565((*s->t).pal.surface), art.glow_key, art.glow);
     fx::dotMatrixSet(s->matrix, art.companion);
   }
@@ -343,7 +340,7 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
   fx::dotLabelText(s->time, v.time.c_str());
   if (s->playing != v.playing || s->station < 0) {
     if (s->vfd) setLook(s->stereo, (*s->t), v.playing ? Ink::Accent : Ink::Ghost);
-    else fx::dotLabelInk(s->stereo, v.playing ? (s->amiga ? lv_color_white() : s->green) : s->dim, false, lv_color_black());
+    else fx::dotLabelInk(s->stereo, v.playing ? C(s->k->stereo) : s->dim, false, lv_color_black());
   }
   int cells = s->companion ? 13 : 16;
   fx::dotLabelText(s->name, fit(v.station, cells, s->vfd).c_str());
@@ -368,11 +365,11 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
       fx::dotLabelInk(s->line, v.failed ? s->failed_ink : s->line_ink, s->vfd && v.failed, C((*s->t).pal.accent_glow));
   }
 
-  if (s->amiga) {
+  if (s->k->tracker) {
     updateTracker(s, v);
   } else if (v.station_index != s->station || v.station_count != s->stations) {
     int nx = 16 + v.station_index * (s->right - 16) / std::max(v.station_count - 1, 1);
-    if (s->atari) {
+    if (s->k->needle_block) {
       setPos(s->needle, nx / 4 * 4 - 4, 100);
     } else {
       setPos(s->needle_glow, nx - 3, 100);
@@ -406,7 +403,7 @@ void radioUpdate(RadioScreen *s, const RadioView &v, const RadioArt &art)
     if (s->vfd) {
       borderColor(s->preset[i], C(cur ? t.pal.ink_dim : t.pal.ghost));
       setLook(s->preset_lbl[i], t, cur ? Ink::Ink : Ink::Ghost);
-    } else if (s->amiga) {  // chosen: orange and pressed in (the lit and shaded edges swap)
+    } else if (s->k->presets == theme::RadioLook::Presets::Raised) {  // chosen: filled and pressed in (the edges swap)
       fx::dotLabelInk(s->preset_lbl[i], cur ? lv_color_black() : s->preset_ink, false, lv_color_black());
       fx::dotLabelShadow(s->preset_lbl[i], !cur);
       bgColor(s->preset[i], cur ? s->preset_fill : lv_color_black());
