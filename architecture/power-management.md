@@ -12,9 +12,11 @@ validation on the board **[HW]** of the review fixes (light-sleep failure path, 
 
 | Module | Layer | Role | Hardware? | Host test |
 |---|---|---|---|---|
-| `boards/touch349/Touch349Power.cpp` | board (power manager) | the only place that switches screen power, backlight supply, night light sleep, battery latch; writes the power log | yes | none (orchestration) |
-| `boards/touch349/gadget/NightPolicy.h` | pure policy | may the bar sleep (`nightSleepBlock`), how long a step may last (`nightSecondsToEvent`), bounded retry of failed sleep entries (`SleepEntryFailures`) | no | `night_policy_host_test.cpp` |
-| `core/BatteryGuard.h` | pure policy | low-battery cut-off decision (`BatteryGuard`), external power vs. held PWR after the latch release (`LatchReleaseCheck`) | no | `battery_guard_host_test.cpp` |
+| `app/power.h/.cpp` (`app::Power`) | application (power manager) | night light sleep, low-battery cut-off and battery latch, power log; reaches the screen, the pages and the input state through `app::PowerHost` | through `hal/` (`expander`, `buttons`, `sleep`, `usb`, `touch`) | none (orchestration) |
+| `boards/touch349/Touch349Power.cpp` | board | screen off/on (transition, backlight PWM and supply), the `app::PowerHost` calls, the idle test that feeds `app::Power::tick` | yes | none |
+| `hal/sleep.h/.cpp` | HAL | arms PWR, BOOT and the expander line as light-sleep wake-ups, one timer-bounded step, restores the edge interrupts | yes | none |
+| `app/NightPolicy.h` | pure policy | may the bar sleep (`nightSleepBlock`), how long a step may last (`nightSecondsToEvent`), bounded retry of failed sleep entries (`SleepEntryFailures`) | no | `night_policy_host_test.cpp` |
+| `app/BatteryGuard.h` | pure policy | low-battery cut-off decision (`BatteryGuard`), external power vs. held PWR after the latch release (`LatchReleaseCheck`) | no | `battery_guard_host_test.cpp` |
 | `hw/ChargeTrend.h` (+ `hw/adc_bsp.cpp`) | pure filter | smoothed battery voltage and the inferred "charging" flag (no charge-status pin on this board) | no | `charge_trend_host_test.cpp` |
 | `core/PowerLog.h/.cpp` | system service | persistent ring of power events in NVS, `GET /power` | NVS only | `power_log_host_test.cpp` (ring) |
 | `core/TimeZone.h` | pure helpers | POSIX TZ with DST rules for known IANA zones (`tz_posixFor`), RTC shift on a DST change (`tz_rtcShift`) | no | `timezone_host_test.cpp` |

@@ -1,8 +1,8 @@
-// Host test for the low-battery cut-off decision (core/BatteryGuard.h), on simulated readings only: the battery is never
+// Host test for the low-battery cut-off decision (app/BatteryGuard.h), on simulated readings only: the battery is never
 // run down for a test.
 //   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/battery_guard firmware/test/battery_guard_host_test.cpp && /tmp/battery_guard
 
-#include "core/BatteryGuard.h"
+#include "app/BatteryGuard.h"
 #include <cstdio>
 
 static int fails = 0;

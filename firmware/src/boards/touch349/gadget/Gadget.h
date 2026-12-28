@@ -12,7 +12,7 @@
 #include <string>
 #include "../../../core/Board.h"
 #include "../../../hw/i2c_bsp.h"
-#include "NightPolicy.h"
+#include "../../../app/NightPolicy.h"
 
 enum class Gesture { Tap, LongPress, SwipeLeft, SwipeRight, SwipeUp, SwipeDown };
 

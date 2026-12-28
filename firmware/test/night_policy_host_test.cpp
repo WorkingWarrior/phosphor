@@ -1,8 +1,8 @@
-// Host test for the night-sleep policy (boards/touch349/gadget/NightPolicy.h): the window, every blocking reason, the
+// Host test for the night-sleep policy (app/NightPolicy.h): the window, every blocking reason, the
 // clock gate (B10), a failed radio (B5) and the wake-up times of the sleep loop with stray wake-ups (B6).
 //   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/night_policy firmware/test/night_policy_host_test.cpp && /tmp/night_policy
 
-#include "boards/touch349/gadget/NightPolicy.h"
+#include "app/NightPolicy.h"
 #include <cstdio>
 #include <initializer_list>
 

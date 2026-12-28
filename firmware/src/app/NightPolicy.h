@@ -2,8 +2,8 @@
 
 // When the bar may go into its night light sleep, and for how long it may sleep before it has to look again. Plain
 // functions of their inputs, no hardware and no globals, so the host test (firmware/test/night_policy_host_test.cpp)
-// runs the same code as the board. Gadget_SleepBlock() fills the inputs from the gadget's state, the board's power
-// code (Touch349Power.cpp) asks it before and after every light-sleep step.
+// runs the same code as the board. Gadget_NightInputs() fills the inputs from the gadget's state, the power manager
+// (app/power.cpp) asks it before and after every light-sleep step.
 
 #include <algorithm>
 #include <cstdint>

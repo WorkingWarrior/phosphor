@@ -90,7 +90,7 @@ void Touch349Board::begin()
   prefs.begin("rlcd", true);
   light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
   prefs.end();
-  powerBegin();
+  power_.begin(this);
   Gadget_Begin(canvas_, &i2c_, [](bool on) { hal::expander::setAmp(on); });
   if (touch_irq_) Motion_UseWakeInterrupt();
 }
@@ -318,7 +318,7 @@ Sensors Touch349Board::readSensors()
   Sensors s;  // no temperature/humidity sensor on this board
   Adc_Update();
   s.battery_v = Adc_GetSmoothedVoltage();
-  batteryReading(s.battery_v, false);
+  power_.batteryReading(s.battery_v, false);
   s.battery_pct = Adc_GetBatteryLevel();
   s.charging = Adc_IsCharging();
   return s;
@@ -400,7 +400,7 @@ void Touch349Board::checkButtons(int64_t now_ms)
       case app::ButtonResponse::ScreenOn: setDisplayOn(true); break;
       case app::ButtonResponse::ScreenOff: setDisplayOn(false); break;
       case app::ButtonResponse::StepBrightness: stepBrightness(); break;
-      case app::ButtonResponse::PowerOff: powerOff(); break;
+      case app::ButtonResponse::PowerOff: power_.powerOff(); break;
       case app::ButtonResponse::WifiReset:
         setDisplayOn(true);
         showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));

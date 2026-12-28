@@ -12,13 +12,13 @@
 
 #include "../../app/buttons.h"
 #include "../../app/display_policy.h"
+#include "../../app/power.h"
 #include "gadget/Settings.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "../../core/Board.h"
 #include "../../hw/i2c_bsp.h"
 #include "gadget/Gadget.h"
-#include "../../core/BatteryGuard.h"
 #include "../../ui/runtime/gesture.h"
 #include "../../ui/fx/crt_transition.h"
 #include <algorithm>
@@ -33,7 +33,7 @@ static inline uint16_t mix565(uint16_t a, uint16_t b, int w)
   return (uint16_t)((r << 11) | (g << 5) | bl);
 }
 
-class Touch349Board : public Board {
+class Touch349Board : public Board, private app::PowerHost {
  public:
   static constexpr int WIDTH = 640;
   static constexpr int HEIGHT = 172;
@@ -95,15 +95,15 @@ class Touch349Board : public Board {
   void checkButtons(int64_t now_ms);
   void pollInput();
   void stepBrightness();
-  void powerOff();
-  // Power manager (Touch349Power.cpp): the one place that switches the screen, the backlight supply, the
-  // night light sleep and the low-battery cut-off, and that writes the power log.
-  void powerBegin();
-  void batteryReading(float volts, bool rest);  // every battery reading: awake (smoothed), or in the night sleep (fresh)
-  void nightSleep(NightInputs in);
-  void cutOff(uint16_t mv, uint16_t thr);  // thr: the threshold the reading fell under (for the log)
-  void pollLatchCheck();   // main loop: a cut-off that waits for PWR to come up
-  void cutOffSurvived();   // still running with the latch open: external power
+  // app::PowerHost (Touch349Power.cpp): what the power manager asks of the board (and now(), above).
+  bool displayIsOn() const override { return display_on_; }
+  void displayOffNow() override;
+  void notice(const char *title, const char *line) override;
+  NightInputs nightInputs(const DateTime &t) override;
+  void sensorsSleep(bool asleep) override;
+  void clockStale() override;
+  void wokeByHand() override;
+  void pwrUsed() override;
   // Shows a finished picture: adds the brightness overlay while it is up, unfolds it after power-on, stays dark while
   // the screen is off.
   void show(const uint16_t *landscape);
@@ -154,16 +154,5 @@ class Touch349Board : public Board {
   bool swallow_touch_ = false;  // this touch woke the screen (or the board): its release is no gesture
   gesture::Tracker gesture_;
 
-  // power manager state (Touch349Power.cpp)
-  BatteryGuard guard_;
-  int64_t guard_quiet_until_ms_ = 0;  // a cut-off found external power: no new attempt before this
-  LatchReleaseCheck latch_check_;     // active from a cut-off's latch release until external power is proven
-  uint16_t cut_mv_ = 0, cut_thr_ = 0; // the cut-off in progress, for the log
-  bool cut_was_on_ = false;           // the screen was on when it began: back on if external power is proven
-  int64_t sleep_holdoff_until_ms_ = 0;  // a night sleep gave up after failed entries: no new one before this
-  int64_t power_tick_ms_ = 0;
-  int8_t night_seen_ = -1, charge_seen_ = -1;  // last logged state, -1 = not known yet (no record at boot)
-  SleepBlock blocked_logged_ = SleepBlock::None;
-  int batt_sim_mv_ = 0;  // "battsim": a simulated battery voltage for the cut-off test, until batt_sim_until_ms_
-  int64_t batt_sim_until_ms_ = 0;
+  app::Power power_;  // night sleep, low-battery cut-off, power log (app/power.h)
 };
