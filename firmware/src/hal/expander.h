@@ -5,7 +5,7 @@
 // 02-target-architecture.md section 4.1 (hal/expander).
 //
 // Every access is a read-modify-write under one mutex: the radio task (amplifier) and the main loop both get here.
-#include "../hw/i2c_bsp.h"
+#include "i2c_bsp.h"
 
 namespace hal::expander {
 

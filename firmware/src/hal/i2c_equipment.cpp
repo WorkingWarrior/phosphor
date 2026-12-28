@@ -4,7 +4,7 @@
 #include <freertos/FreeRTOS.h>
 #include "i2c_equipment.h"
 #include "i2c_bsp.h"
-#include "../core/Weekday.h"
+#include "weekday.h"
 
 Shtc3Port::Shtc3Port(I2cMasterBus &i2cbus)
   : i2cbus_(i2cbus) {

@@ -1,6 +1,6 @@
 #include "rtc.h"
 
-#include "../hw/i2c_equipment.h"
+#include "i2c_equipment.h"
 #include <esp_timer.h>
 
 namespace hal::rtc {

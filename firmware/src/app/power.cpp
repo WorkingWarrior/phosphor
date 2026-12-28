@@ -13,7 +13,7 @@
 #include "../hal/sleep.h"
 #include "../hal/touch.h"
 #include "../hal/usb.h"
-#include "../hw/adc_bsp.h"
+#include "../hal/battery.h"
 #include <algorithm>
 #include <esp_log.h>
 #include <esp_system.h>
@@ -222,7 +222,7 @@ void Power::nightSleep(NightInputs in)
   host_->displayOffNow();
   host_->sensorsSleep(true);
   Net_Sleep(true);
-  Adc_LoadStep();  // screen and Wi-Fi off: the cell relaxes upwards for minutes, which is no charger (ChargeTrend.h)
+  Adc_LoadStep();  // screen and Wi-Fi off: the cell relaxes upwards for minutes, which is no charger (hal/charge_trend.h)
 
   const int64_t t0 = msNow();
   uint16_t timer_steps = 0, strays = 0;

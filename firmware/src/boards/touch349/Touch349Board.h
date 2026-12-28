@@ -17,7 +17,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "../../core/Board.h"
-#include "../../hw/i2c_bsp.h"
+#include "../../hal/i2c_bsp.h"
 #include "gadget/Gadget.h"
 #include "../../ui/runtime/gesture.h"
 #include "../../ui/fx/crt_transition.h"

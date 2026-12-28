@@ -17,7 +17,7 @@ validation on the board **[HW]** of the review fixes (light-sleep failure path, 
 | `hal/sleep.h/.cpp` | HAL | arms PWR, BOOT and the expander line as light-sleep wake-ups, one timer-bounded step, restores the edge interrupts | yes | none |
 | `app/NightPolicy.h` | pure policy | may the bar sleep (`nightSleepBlock`), how long a step may last (`nightSecondsToEvent`), bounded retry of failed sleep entries (`SleepEntryFailures`) | no | `night_policy_host_test.cpp` |
 | `app/BatteryGuard.h` | pure policy | low-battery cut-off decision (`BatteryGuard`), external power vs. held PWR after the latch release (`LatchReleaseCheck`) | no | `battery_guard_host_test.cpp` |
-| `hw/ChargeTrend.h` (+ `hw/adc_bsp.cpp`) | pure filter | smoothed battery voltage and the inferred "charging" flag (no charge-status pin on this board) | no | `charge_trend_host_test.cpp` |
+| `hal/charge_trend.h` (+ `hal/battery.cpp`) | pure filter | smoothed battery voltage and the inferred "charging" flag (no charge-status pin on this board) | no | `charge_trend_host_test.cpp` |
 | `core/PowerLog.h/.cpp` | system service | persistent ring of power events in NVS, `GET /power` | NVS only | `power_log_host_test.cpp` (ring) |
 | `core/TimeZone.h` | pure helpers | POSIX TZ with DST rules for known IANA zones (`tz_posixFor`), RTC shift on a DST change (`tz_rtcShift`) | no | `timezone_host_test.cpp` |
 | `core/ZoneMailbox.h` | pure hand-off | zone report from the weather task / settings to the main loop, generation-counted | no | `zone_mailbox_host_test.cpp` |

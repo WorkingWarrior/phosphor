@@ -39,7 +39,7 @@
 #include "../../ui/fx/crt_transition.h"
 #include "../../core/net.h"
 #include "../../core/Watchdog.h"
-#include "../../hw/adc_bsp.h"
+#include "../../hal/battery.h"
 
 #define I2C_SCL_PIN 48
 #define I2C_SDA_PIN 47

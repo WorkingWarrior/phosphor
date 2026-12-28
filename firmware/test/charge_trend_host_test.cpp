@@ -1,10 +1,10 @@
-// Host test for hw/ChargeTrend.h: the charge inference and the time-based smoothing, on synthetic profiles of a Li-ion
+// Host test for hal/charge_trend.h: the charge inference and the time-based smoothing, on synthetic profiles of a Li-ion
 // cell (sample spacing 5 s by day, 30 s in the night sleep loop; +-10 mV uniform ADC noise on every raw sample).
 //   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/charge_trend firmware/test/charge_trend_host_test.cpp && /tmp/charge_trend
 // `/tmp/charge_trend --old` runs the same profiles against OldRule, a copy of the rule that Adc_Update() had before
 // ChargeTrend (kept here as the reference the new rule is measured against); it is expected to fail some profiles.
 
-#include "hw/ChargeTrend.h"
+#include "hal/charge_trend.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>

@@ -1,5 +1,5 @@
 #pragma once
-// The bar's PCF85063 real-time clock on the shared I2C bus (hw/i2c_equipment). Reads are cached: within a second of
+// The bar's PCF85063 real-time clock on the shared I2C bus (hal/i2c_equipment). Reads are cached: within a second of
 // the last seen tick the cached time is returned, so the main loop can ask every pass without an I2C read each time.
 // Main loop only.
 #include <stdint.h>

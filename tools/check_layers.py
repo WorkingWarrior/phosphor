@@ -3,7 +3,7 @@
 
 Each file under firmware/src/{hal,core,app,model,ui} and firmware/main belongs to a layer by its path. Its
 #include lines (resolved against the including file, then firmware/src) must point only where the rules table of
-02 section 2 allows. Files outside these layers (the legacy board code in firmware/src/boards and firmware/src/hw)
+02 section 2 allows. Files outside these layers (the legacy board code in firmware/src/boards)
 are not checked: they are counted as unlayered until stage 5 moves them.
 
 Also the theme rule of 02 section 4.9 (the stage 5 gate): ui/screens and ui/components read the theme they are given

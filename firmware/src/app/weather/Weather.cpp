@@ -14,7 +14,7 @@
 #include "../../core/Str.h"
 
 #include "../settings/Settings.h"
-#include "../../core/Weekday.h"
+#include "../../hal/weekday.h"
 
 // For the city chosen on the settings page; timezone=auto also tells the clock its UTC offset (summer time included).
 static std::string weatherUrl()

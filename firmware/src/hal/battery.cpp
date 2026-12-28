@@ -4,8 +4,8 @@
 #include <esp_adc/adc_oneshot.h>
 #include <esp_log.h>
 
-#include "adc_bsp.h"
-#include "ChargeTrend.h"
+#include "battery.h"
+#include "charge_trend.h"
 
 static adc_cali_handle_t cali_handle;
 static adc_oneshot_unit_handle_t adc1_handle;

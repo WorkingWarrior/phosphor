@@ -41,7 +41,7 @@
 #include "../../../ui/scenes/surface.h"
 #include "../../../ui/scenes/wave.h"
 #include "../../../app/weather/Weather.h"
-#include "../../../core/Weekday.h"
+#include "../../../hal/weekday.h"
 
 
 // ---------------------------------------------------------------------------------------------------------------------

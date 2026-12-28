@@ -26,7 +26,7 @@
 #include "../../app/settings/Settings.h"
 #include "gadget/SettingsUi.h"
 #include "gadget/Theme.h"
-#include "../../core/Weekday.h"
+#include "../../hal/weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
 static constexpr int H = Touch349Board::HEIGHT;

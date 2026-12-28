@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 #include <string>
-#include "../../hw/i2c_bsp.h"
+#include "../../hal/i2c_bsp.h"
 #include "../settings/Settings.h"
 
 enum class RadioState { Off, Connecting, Playing, Failed };

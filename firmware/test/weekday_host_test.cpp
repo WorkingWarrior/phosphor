@@ -1,7 +1,7 @@
-// Host test for core/Weekday.h: every day from 2000 to 2099 against the C library, and a month out of range.
+// Host test for hal/weekday.h: every day from 2000 to 2099 against the C library, and a month out of range.
 //   g++ -std=c++17 -Wall -Wextra -I firmware/src -o /tmp/weekday_test firmware/test/weekday_host_test.cpp && /tmp/weekday_test
 
-#include "core/Weekday.h"
+#include "hal/weekday.h"
 #include <cstdio>
 #include <ctime>
 #include <initializer_list>
