@@ -4,6 +4,10 @@
 #include <cstdint>
 #include <string>
 
+namespace app::games {
+class Fener;
+}
+
 namespace model {
 
 struct ClockView {
@@ -194,6 +198,8 @@ struct FenerView {
   std::string click;          // title: "CLICK ON" / "CLICK OFF"
   std::string pause, resume, leave;  // pause card: "PAUSE", "TAP: CONTINUE", "SWIPE SIDEWAYS: MENU"
 };
+// The segments lit and the card shown for the game at now_ms (views.cpp).
+void fenerView(const app::games::Fener &game, int64_t now_ms, FenerView &v);
 
 // The endless runner (batch 3d): the world is a picture the game draws; over it the score, the best score, the new
 // zone's name and the title or game-over panel. Texts translated and formatted.

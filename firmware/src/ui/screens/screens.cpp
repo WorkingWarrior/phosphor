@@ -229,13 +229,13 @@ bool blackjack(const model::BlackjackView &v, const BlackjackArt &art)
   return true;
 }
 
-bool fener(const model::FenerView &v, const FenerArt &art)
+bool fener(const model::FenerView &v)
 {
   lv_obj_t *layer = nativeLayer();
   if (!layer || !theme_) return false;
   if (kind_ != Kind::Fener) {
     leave();
-    fener_ = fenerCreate(layer, art);
+    fener_ = fenerCreate(layer, fenerLcdArt());
     kind_ = Kind::Fener;
   }
   fenerUpdate(fener_, v);

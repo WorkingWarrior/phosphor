@@ -1,11 +1,47 @@
 #include "fener_screen.h"
 
+#include <cstddef>
 #include <cstring>
 
 #include "../fx/dot_label.h"
+#include "fener_art.h"
 #include "kit.h"
 
 namespace ui::screens {
+
+namespace fa = fener_art;
+
+// The generated art as the screen takes it: the segment table has the same layout, the ghost flags are made here.
+static_assert(sizeof(fa::Seg) == sizeof(LcdSeg) && offsetof(fa::Seg, off) == offsetof(LcdSeg, off) &&
+                  offsetof(fa::Seg, w) == offsetof(LcdSeg, w),
+              "fener_art::Seg and LcdSeg agree");
+namespace {
+struct Ghosts {
+  bool v[model::fener_seg::SEG_COUNT];
+  constexpr Ghosts() : v()
+  {
+    for (int i = 0; i < model::fener_seg::SEG_COUNT; i++) v[i] = model::fener_seg::ghosted((uint8_t)i);
+  }
+};
+constexpr Ghosts GHOSTS;
+}  // namespace
+
+FenerArt fenerLcdArt()
+{
+  FenerArt a;
+  a.backdrop_rle = fa::BACKDROP_RLE;
+  a.backdrop_len = fa::BACKDROP_RLE_LEN;
+  a.segs = reinterpret_cast<const LcdSeg *>(fa::SEGS);
+  a.bits = fa::BITS;
+  a.ghosted = GHOSTS.v;
+  a.count = model::fener_seg::SEG_COUNT;
+  a.ink = fa::INK;
+  a.ghost_pct = fa::GHOST_PCT;
+  a.shadow_pct = fa::SHADOW_PCT;
+  a.shadow_dx = fa::SHADOW_DX;
+  a.shadow_dy = fa::SHADOW_DY;
+  return a;
+}
 
 namespace {
 

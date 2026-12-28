@@ -43,8 +43,8 @@ bool menu(const model::MenuView &v);
 bool tool(const model::ToolView &v);
 // Shows the Blackjack game, its dealer from art. False in Degraded.
 bool blackjack(const model::BlackjackView &v, const BlackjackArt &art);
-// Shows the lighthouse keeper game; art is read when the screen is made. False in Degraded.
-bool fener(const model::FenerView &v, const FenerArt &art);
+// Shows the lighthouse keeper game (its art: fenerLcdArt). False in Degraded.
+bool fener(const model::FenerView &v);
 // Shows the endless runner; art is read when the screen is made. False in Degraded.
 bool runner(const model::RunnerView &v, const RunnerArt &art);
 // The system pages (batch 3e): device information (updated in place), a message, a notice, the Wi-Fi setup (each

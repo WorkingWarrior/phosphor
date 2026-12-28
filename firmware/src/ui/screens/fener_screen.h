@@ -29,6 +29,9 @@ struct FenerArt {
   int8_t shadow_dx = 0, shadow_dy = 0;
 };
 
+// The device's art: the tables tools/fener_lcd.py generates into fener_art.*.
+FenerArt fenerLcdArt();
+
 struct FenerScreen;
 FenerScreen *fenerCreate(lv_obj_t *parent, const FenerArt &art);
 void fenerUpdate(FenerScreen *s, const model::FenerView &v);
