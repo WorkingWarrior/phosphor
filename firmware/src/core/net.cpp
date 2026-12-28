@@ -79,6 +79,8 @@ static std::atomic<uint32_t> sync_wanted{ 0 };
 static const int32_t RTC_OFF_UNKNOWN = INT32_MIN;
 static int32_t rtc_off = RTC_OFF_UNKNOWN;  // the UTC offset the RTC's local time was last written under (NVS "rtc_off")
 static TickType_t last_retry = 0;  // when Net_Loop last tried the saved network
+static NetUi net_ui;
+static std::string dev_name;  // set once in Net_Begin (a new name restarts the board)
 
 static bool assets_ok = false;  // the asset pack upload of the current request so far
 static bool assets_busy = false;      // the UI task did not release the pack in time: nothing was unmapped
@@ -569,7 +571,7 @@ static void setupRoutes()
 static void startServices()
 {
   if (mdns_init() == ESP_OK) {
-    mdns_hostname_set(state.name.c_str());
+    mdns_hostname_set(dev_name.c_str());
     mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
     mdns_service_txt_item_set("_http", "_tcp", "device", "phosphor");
   }
@@ -586,7 +588,7 @@ static void startServices()
   setupRoutes();
   if (!http::begin(80)) ESP_LOGE("http", "server did not start");
   services_started = true;
-  ESP_LOGI("net", "online: http://%s.local  (%s)", state.name.c_str(), Net_Ip().c_str());
+  ESP_LOGI("net", "online: http://%s.local  (%s)", dev_name.c_str(), Net_Ip().c_str());
 }
 
 // Copies NTP time into the RTC so the clock stays right offline. Only after an answer from the server: after a software
@@ -611,19 +613,18 @@ static void syncTime()
   ESP_LOGI("time", "RTC synced from NTP: %02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
 }
 
-void Net_Begin(bool force_portal)
+void Net_Begin(bool force_portal, const NetUi &ui)
 {
   prefs.begin("rlcd", false);
   rtc_off = prefs.getInt("rtc_off", RTC_OFF_UNKNOWN);
   // The zone before any network: Net_ZoneCheck needs it after a restart without Wi-Fi (startServices sets it again).
   setenv("TZ", prefs.getString("tz", TZ_ISTANBUL).c_str(), 1);
   tzset();
-  state.name = prefs.getString("name", defaultName().c_str());
-  state.home = Mode::Clock;
-  state.mode = Mode::Clock;
-  state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  net_ui = ui;
+  dev_name = prefs.getString("name", defaultName().c_str());
+  net_ui.named(dev_name.c_str());
 
-  Wifi_Begin(state.name.c_str());
+  Wifi_Begin(dev_name.c_str());
   if (force_portal) {
     Wifi_Disconnect(true);
   }
@@ -637,13 +638,13 @@ void Net_Begin(bool force_portal)
     }
   }
 
-  std::string name = state.name;
+  std::string name = dev_name;
   if (!Net_Connected()) {
     // Never configured: keep the portal open until someone sets it up.
     // Configured but the network is down: give up after 3 minutes and keep retrying in the background.
     // The web installer can still set the Wi-Fi over USB (Improv) while the portal is open.
-    Portal_Start(apName().c_str(), state.name);
-    board().showSetup(apName().c_str());
+    Portal_Start(apName().c_str(), dev_name);
+    net_ui.setup(apName().c_str());
     TickType_t t0 = xTaskGetTickCount();
     while (!(Net_Connected() && !Improv_Busy()) && !(saved && xTaskGetTickCount() - t0 > pdMS_TO_TICKS(PORTAL_TIMEOUT_MS))) {
       std::string ssid, pass, form_name;
@@ -658,16 +659,16 @@ void Net_Begin(bool force_portal)
     last_retry = xTaskGetTickCount();
   }
 
-  if (name != state.name) {
+  if (name != dev_name) {
     prefs.putString("name", name.c_str());
-    board().showNotice("Saved", (name + ".local").c_str());
+    net_ui.notice("Saved", (name + ".local").c_str());
     vTaskDelay(pdMS_TO_TICKS(1500));
     esp_restart();
   }
   if (Net_Connected()) {
     startServices();
   }
-  state.dirty = true;
+  net_ui.redraw();
 }
 
 void Net_Loop()
@@ -675,7 +676,7 @@ void Net_Loop()
   static uint32_t moves = 0;
   uint32_t asked = notice_asked.load(std::memory_order_acquire);
   if (asked != notice_shown.load(std::memory_order_relaxed)) {
-    board().showNotice("Updating", notice_line.load(std::memory_order_relaxed));
+    net_ui.notice("Updating", notice_line.load(std::memory_order_relaxed));
     notice_hold_until_ms = (esp_timer_get_time() / 1000) + NOTICE_HOLD_MS;
     notice_shown.store(asked, std::memory_order_release);
   } else if (notice_hold_until_ms && upload_moves.load(std::memory_order_relaxed) != moves) {
@@ -683,7 +684,7 @@ void Net_Loop()
     notice_hold_until_ms = (esp_timer_get_time() / 1000) + NOTICE_HOLD_MS;  // the upload still moves
   } else if (notice_hold_until_ms && !Net_NoticeHeld()) {
     notice_hold_until_ms = 0;
-    state.dirty = true;  // the upload is over (or never came): the page comes back
+    net_ui.redraw();  // the upload is over (or never came): the page comes back
   }
   Improv_Poll();
   static TickType_t last_zone_check = 0;

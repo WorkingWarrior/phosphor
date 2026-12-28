@@ -127,8 +127,17 @@ static void setup()
   syncClockFromBuild();
   readSensors();
 
+  state.home = Mode::Clock;
+  state.mode = Mode::Clock;
+  state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   board().showNotice("Phosphor", "Connecting to Wi-Fi...");
-  Net_Begin(false);
+  static const NetUi net_ui = {
+    [](const char *name) { state.name = name; },
+    [](const char *ap_name) { board().showSetup(ap_name); },
+    [](const char *title, const char *line) { board().showNotice(title, line); },
+    [] { state.dirty = true; },
+  };
+  Net_Begin(false, net_ui);
   ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
   ESP_LOGI("main", "after setup: psram free %u, internal free %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));

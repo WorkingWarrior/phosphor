@@ -3,8 +3,17 @@
 #include <stdint.h>
 #include <string>
 
+// What the network layer shows, done by the UI's owner (main.cpp); net.cpp does not touch the page state or the display
+// (03-migration-roadmap.md stage 4). Every hook runs in the main loop's task.
+struct NetUi {
+  void (*named)(const char *name);                     // the device name (NVS, or the default), before anything else
+  void (*setup)(const char *ap_name);                  // the Wi-Fi setup page, while the portal is open
+  void (*notice)(const char *title, const char *line);  // a notice, up until redraw
+  void (*redraw)();                                     // the page again
+};
+
 // Connects to saved Wi-Fi or opens the setup portal, then starts mDNS, NTP and the HTTP API.
-void Net_Begin(bool force_portal);
+void Net_Begin(bool force_portal, const NetUi &ui);
 void Net_Loop();
 // An update notice is on screen and the loop must not render pages over it (see net.cpp).
 bool Net_NoticeHeld();
