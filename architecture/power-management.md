@@ -28,8 +28,9 @@ Rules kept by the implementation **[CODE]**:
   inputs and executes. This is the split the LVGL target architecture expects for `app/power`
   (`gui-lvgl/02-target-architecture.md` 3, `power.*`): the policy headers move unchanged, the orchestration moves out of
   `Touch349Board` in stage 4.
-- Everything in this document runs on the main loop task (core 1) under `http::lock`, except the producers named in
-  section 6. No `volatile` is used for synchronisation in the new code.
+- Everything in this document runs on the main loop task (core 1), except the producers named in section 6. HTTP
+  handlers do not touch this state: since GUI roadmap stage 4 they go through `DeviceApi`, whose calls run in the main
+  loop (`firmware/main/device_api.cpp`). No `volatile` is used for synchronisation in the new code.
 - Requested state is kept apart from actual state: `Radio_On` (intent) vs. `Radio_Active` (stream running or
   connecting); a radio whose stream failed for good keeps neither the board awake nor the alarm from restarting it.
 
@@ -107,9 +108,9 @@ No charge-status signal reaches the MCU. `ChargeTrend` (time-based, independent 
 voltage (tau 50 s) and reads "charging" when the smoothed voltage is at or above 4.18 V, or has risen at least 15 mV over
 a 10 min window (90 s debounce, at least 5 min of history). There is no latch, so a false positive drains out of the
 window. `Adc_LoadStep()` (screen off, night sleep start) drops the history for 8 min so the relaxation rise of a
-relieved cell is not read as a charger. All `Adc_*` calls run on the main loop, or in HTTP handlers serialised with it
-by `http::lock` (`/display` -> `setDisplayOn`), so `ChargeTrend` has a single writer at a time and needs no lock of its
-own; it would need one if `http::lock` is removed (GUI roadmap stage 4). It is an inference with documented limits (header comment) **[HOST]** on
+relieved cell is not read as a charger. All `Adc_*` calls run on the main loop (`/display` ->
+`setDisplayOn` too: the HTTP task hands it over through `DeviceApi`), so `ChargeTrend` has a single writer and needs no
+lock of its own. It is an inference with documented limits (header comment) **[HOST]** on
 synthetic profiles, not measured on the board.
 
 ## 6. Time zone and RTC
@@ -127,8 +128,8 @@ again. `syncTime()` records the UTC offset the RTC was written under (NVS `rlcd/
 60 s in `Net_Loop`, after every night-sleep wake-up) moves the RTC when the DST offset changed while no NTP answer could
 say so (Wi-Fi off all night) and logs `DstShift`. A build-time clock guess forgets the offset (`Net_ForgetRtcZone`).
 
-**Concurrency [CODE].** The only cross-task producers are the weather task (`setZone`) and the HTTP task
-(`settings::apply`, serialised with the main loop by `http::lock` but not with the weather task). Both publish through
+**Concurrency [CODE].** The producers are the weather task (`setZone`) and `settings::apply` (asked by the HTTP task,
+run in the main loop through `DeviceApi`, not serialised with the weather task). Both publish through
 `ZoneMailbox` (`core/ZoneMailbox.h`): `publish()` / `invalidate()` bump a generation under a short portMUX critical section
 (copy of at most 48 bytes); `tick()` takes the report and its generation in **one** critical section and acknowledges
 that generation only after the TZ string is applied. A report published between take and acknowledge keeps a newer
@@ -145,7 +146,7 @@ sequence number, no head pointer; one `nvs_set_blob` + commit per record, so a p
 written. Events and fields (append-only enums, stored values): `Boot`, `SleepEnter`, `SleepExit`, `Blocked`, `ChargeOn`,
 `ChargeOff`, `NightStart`, `NightEnd`, `BatteryLow`, `CutOff`, `CutOffSkipped`, `DstShift`, `SleepFailed`, `CutOffHeld`;
 `WakeCause`: none, touch, pwr, boot, policy, battery, sleep_error. Field meanings are documented next to each enum value
-in `PowerLog.h`. Written only from the main loop; read by `GET /power` (HTTP task, under `http::lock`).
+in `PowerLog.h`. Written only from the main loop; read by `GET /power` (HTTP task, beside the loop): `PowerLog`'s ring is guarded by its own mutex.
 
 ## 8. Public contracts added by PR #1
 

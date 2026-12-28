@@ -611,3 +611,49 @@ Theme atari, display on, no radio; 2 s settle, 10 s `/diag` window (`sysbench.py
 | Setup QR and OTA/Wi-Fi notices not checked on a real portal or update | Open closure items |
 | Degraded fallbacks of the system and settings pages not checked on hardware | Open validation item |
 | U8g2, espressif/qrcode, ricmoo QRCode still in the build files | Removed in stage 5 (nothing calls them) |
+
+## Stage 4 results (partial)
+
+All [HOST] unless marked. The Phosphor board was not connected while this was done (no USB device, no answer at its
+address), so **no [HW] evidence exists for stage 4**; every [HW] item below is an open validation item.
+
+| Item | State |
+|---|---|
+| `core/DeviceApi.h`, composition root `main/device_api.cpp` | Done (da9dd9d). Every HTTP route that touched `state` or the board's presentation goes through it: `/status` reads a published `DeviceStatus` snapshot; `/screen`, `/text`, `/image`, `/brightness`, `/display`, `/beep`, `/page`, `/clock`, `/cmd`, `/api/settings` GET/POST and the `/update` error redraw run in the UI task |
+| UI command queue and reply slot | Done. `ui/ui_cmd.*`: bounded queue (16), non-blocking post/take; one reply slot guarded by `ui::cmd::Handoff` (state + 24-bit generation in one atomic word): a reply that comes after its requester gave up is discarded. Waits are bounded (250 ms commands, 500 ms screen copy, 1 s asset release, 2 s settings apply); a full queue or an expired wait answers 503 |
+| Image buffer ownership | Done. Two frame buffers swapped by ownership: the HTTP task fills the spare one, the UI task takes it and hands its old one back |
+| `http::lock` removed | Done. `HttpServer` has no mutex; `PowerLog`'s ring got its own lock because `GET /power` now runs beside the loop |
+| Asset release before `/assets` unmaps the pack | Done. `assets::release()` (atomic `readable` flag read by `ok()`, `find()`, `version()`) and `RetroScene_ReleaseAssets()` run in the UI task before `writeBegin` unmaps; `assets::begin()` restores after the upload |
+| `core/net.cpp` free of `state` and board presentation | Done (a74afc8). `Net_Begin` takes `NetUi` hooks from `main.cpp` (name, setup page, notice, redraw); the device name is net.cpp's own copy. Board queries left in net.cpp are HAL-like (`frameBytes`, `acceptFrame`, `now`/`setTime`, `model`, `settingsPage`, `statusExtra`) |
+| CRT collapse/unfold as `fx/crt_transition` | Done (4b40417). The collapse is stepped from the loop (`pumpTransition`, 10 frames at 21 ms), no longer blocking `setDisplayOn(false)`; `idleMs()` wakes the loop for the next step. Pixel identity with the old drawing checked by `crt_transition_host_test`. The unfold is still the blocking one, used only by the bridge and Degraded |
+| Host tests | `ui_cmd_host_test` (sequential, plus a 20 000-iteration two-thread race of claim/cancel/finish) under ASan+UBSan and TSan; `crt_transition_host_test` under ASan+UBSan. All CI host steps pass locally |
+| `Board` reduced to HAL | **Open.** `Touch349Board` still owns presentation (notices, setup page, brightness overlay, the transition) |
+| Buttons -> `app/display_policy`, night sleep -> `app/power`, `ui::suspend/resume` | **Open.** Button handling and night sleep are still in `Touch349Board`/`Touch349Power`; the display-off path stops rendering through `display_on_` and `setPanelActive(false)`, not a `ui::suspend` |
+| [HW] smoke (`/page`, `/cmd`, `/text`, `/image`, `/screen` during an animated page; PWR tap off/on with the transition; touch wakes a dark screen without acting) | **Open** (board not connected) |
+| [HW] OTA of the same build while the clock animates | **Open**, and not to be run on the owner's board without their go-ahead |
+| [CLOSURE] items of stage 4 | Open (stage 6) |
+
+App image 0x1ea200 (end of 3e) -> 0x1eb1f0 after DeviceApi (+4 KB: queue, reply slot, the API) -> 0x1eb530 now. Build
+0 warnings, `check_layers.py` 0 violations at each commit.
+
+### Regressions and risks after stage 4 (so far)
+
+| Item | State |
+|---|---|
+| HTTP requests now wait for the loop (bounded) instead of taking the global lock | A loop stalled for longer than a wait bound answers 503 where it used to block; not seen on hardware yet (no [HW] run) |
+| `/status` reads a snapshot published once per loop pass | Its values can be one loop pass old; the API contract does not promise more |
+| Upload notice hold | The notice stays while the upload still moves (`upload_moves`), as the global lock did implicitly; [HW] unverified |
+| Collapse now runs over several loop passes | A command arriving during the 210 ms collapse is handled before the screen is dark; `setDisplayOn(true)` cancels the transition. [HW] unverified |
+
+## Stage 5 results (partial)
+
+| Item | State |
+|---|---|
+| `components/u8g2`, `U8g2Canvas.*` | Removed (23fe54c). Gate `grep -rn "u8g2\|U8g2" firmware/ build.sh` (outside `managed_components/`) is empty |
+| `components/ricmoo_qrcode`, `espressif/qrcode` | Removed; `dependencies.lock` regenerated by the build. QR codes are `lv_qrcode` |
+| `check_layers.py` blocking | Done: `--strict` in `build.sh` and CI |
+| README, `build.sh`, CI comments | Updated (LVGL in the credits; U8g2 and the QR libraries out) |
+| `Touch349Ui.cpp`, the `vfd::` drawing API, remaining `ClockFaces.cpp`, the legacy bridge, `boards/touch349/` as a directory | **Open.** Still used: the `vfd::` API by the scene simulations (Study, RetroScene, Wave, Hourglass, Fishtank, Snowglobe, Lava, GameRunner, Px, Theme, ThemeFonts, Gadget) and `Touch349Ui`; `ClockFaces_Banner` by `Gadget.cpp`; the bridge by Degraded and by any app with a legacy `draw`. Plan: (1) move the app logic in `gadget/` (Radio, Weather, Settings, Motion, alarm/timer, games rules) to `app/` per `02` section 3, one service per commit; (2) port the scene simulations' drawing from `vfd::`/`Px` onto `fx/pixel_surface` and delete `Vfd.*`, `Px.*`; (3) replace Degraded's legacy text pages with a native fallback screen, then delete the bridge and `Touch349Ui.cpp`; (4) split `Touch349Board` into `hal/` and `app/display_policy`/`app/power`, which closes the open stage 4 items; (5) delete the directory |
+| `Mode::AquariumNight`, `/page aquarium-night` | Kept (not declared dead by the owner) |
+| No `theme::current`/theme ids in `ui/screens`, `ui/components` | **Fails today**: 15 files read `theme::current()` (the `ThemeDef` data: fonts, colours, layouts) and a few test `theme::currentId()` (e.g. `scene_screen.cpp` for the machine look, `screens.cpp` for the rebuild on a theme change). No per-theme renderer remains, but the gate asks for the theme to reach screens as a parameter; open, to be done with the screen builders' signatures |
+| [HW] smoke: every page once in one theme | **Open** (board not connected) |
