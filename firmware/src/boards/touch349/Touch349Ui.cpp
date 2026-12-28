@@ -12,6 +12,7 @@
 #include <esp_clk_tree.h>
 #include <esp_timer.h>
 #include "Touch349Board.h"
+#include "../../hal/backlight.h"
 #include "../../ui/components/banner.h"
 #include "../../ui/components/brightness_overlay.h"
 #include "../../ui/components/volume_overlay.h"
@@ -290,7 +291,7 @@ void Touch349Board::presentNative(bool overlays)
   ui::showNative(true);
   syncOverlays(overlays);
   if (!display_on_) return;
-  if (unfold_next_) setDuty(lightPct());  // the unfold transition is the bridge's (a frame copy); a native page just lights
+  if (unfold_next_) hal::backlight::set(lightPct());  // the unfold transition is the bridge's (a frame copy); a native page just lights
   unfold_next_ = false;
   ui::commit();
 }

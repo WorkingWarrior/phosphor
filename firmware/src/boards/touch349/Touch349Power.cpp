@@ -15,7 +15,10 @@
 // Touch349Board.cpp keeps the drivers (panel, touch, expander, buttons); it calls in here for the transitions.
 
 #include "Touch349Board.h"
-#include "Touch349Pins.h"
+#include "../../hal/backlight.h"
+#include "../../hal/buttons.h"
+#include "../../hal/expander.h"
+#include "../../hal/gpio_input.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <math.h>
@@ -47,6 +50,10 @@
 // After that, no new cut-off attempt for this long (the charger is charging the cell).
 #define CUTOFF_QUIET_MS (30 * 60 * 1000)
 #define BATTSIM_MS (10 * 60 * 1000)
+// Night sleep (V2, on battery unless the settings allow USB too): after settings::sleepAfterS() without a touch or a
+// button the screen goes dark, Wi-Fi goes off and the chip sleeps in steps of NIGHT_STEP_S, checking between them
+// whether the night, or the sleep, is over.
+#define NIGHT_STEP_S 30
 
 static int64_t msNow() { return esp_timer_get_time() / 1000; }
 
@@ -118,12 +125,12 @@ void Touch349Board::cutOff(uint16_t mv, uint16_t thr)
   setDisplayOn(false);
   finishDisplayOff();
   usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(50));
-  setPowerLatch(false);
+  hal::expander::setPowerLatch(false);
   latch_check_.start((uint32_t)msNow());
   while (!latch_check_.blockExpired((uint32_t)msNow())) {
     vTaskDelay(pdMS_TO_TICKS(50));
     Watchdog_Feed();
-    if (latch_check_.feed((uint32_t)msNow(), pinLow(PWR_PIN))) {
+    if (latch_check_.feed((uint32_t)msNow(), hal::buttons::pwr())) {
       cutOffSurvived();
       return;
     }
@@ -136,13 +143,13 @@ void Touch349Board::cutOff(uint16_t mv, uint16_t thr)
 // From the main loop while a cut-off waits for PWR to come up (cutOff above).
 void Touch349Board::pollLatchCheck()
 {
-  if (latch_check_.active() && latch_check_.feed((uint32_t)msNow(), pinLow(PWR_PIN))) cutOffSurvived();
+  if (latch_check_.active() && latch_check_.feed((uint32_t)msNow(), hal::buttons::pwr())) cutOffSurvived();
 }
 
 // The board ran on for LatchReleaseCheck::EXTERNAL_MS with the latch open and PWR up: external power.
 void Touch349Board::cutOffSurvived()
 {
-  setPowerLatch(true);
+  hal::expander::setPowerLatch(true);
   ESP_LOGW("power", "still running after the cut-off: external power");
   PowerLog_Add(PowerEvent::CutOffSkipped, now(), cut_mv_, pctByte(), 1, cut_thr_);
   Prefs prefs;
@@ -170,21 +177,6 @@ std::string Touch349Board::command(const std::string &name, const std::string &a
   return "{\"battsim\":" + std::to_string(mv) + "}";
 }
 
-// BL_EN (TCA9554 EXIO1) switches the AP3032 boost converter that feeds the LEDs. Off, nothing lights whatever GPIO42
-// does; GPIO42 is then left low (no current from it through R52/R49 into the converter's FB node, ~65 uA when high),
-// and light sleep isolates it anyway. On: GPIO42 back to "dark" first, then BL_EN, and the fade brings the light up.
-void Touch349Board::backlightPower(bool on)
-{
-  if (!v2_) return;
-  if (on) {
-    setDuty(0);  // dark (active low), output enabled again
-    setExpanderBit(TCA_EXIO_V2_BL_EN, true);
-  } else {
-    setExpanderBit(TCA_EXIO_V2_BL_EN, false);
-    ledc_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
-  }
-}
-
 // Off: the picture collapses, the light goes out, the backlight supply is switched off; the board keeps running (Wi-Fi,
 // HTTP). On: the supply first, with the light dark, then the next render unfolds the current page and brings the light
 // up to lightPct().
@@ -202,8 +194,8 @@ void Touch349Board::setDisplayOn(bool on)
   if (on) {
     crt_frame_ = -1;  // a collapse still running stops where it is: the page comes back
     off_at_ms_ = 0;
-    setPowerLatch(true);  // PWR hold may have opened it
-    backlightPower(true);
+    hal::expander::setPowerLatch(true);  // PWR hold may have opened it
+    hal::backlight::power(true);
     display_on_ = true;
     ui::setPanelActive(true);
     unfold_next_ = true;
@@ -220,7 +212,7 @@ void Touch349Board::setDisplayOn(bool on)
     crt_frame_ = 0;
     crt_next_ms_ = msNow();
   } else {
-    fadeBacklight(lightPct(), 0, OFF_FADE_MS);
+    hal::backlight::fade(0, OFF_FADE_MS);
   }
   off_at_ms_ = msNow() + OFF_FADE_MS;  // after the collapse, when there is one (pumpTransition)
   display_on_ = false;
@@ -234,13 +226,7 @@ void Touch349Board::powerOff()
 {
   setDisplayOn(false);
   finishDisplayOff();
-  setPowerLatch(false);
-}
-
-bool Touch349Board::clearExpanderIrqLocked()
-{
-  uint8_t in;
-  return i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1) == ESP_OK;
+  hal::expander::setPowerLatch(false);
 }
 
 // Once a second from the main loop: log what changed, then go to sleep if the night policy allows it and nobody has
@@ -269,7 +255,7 @@ void Touch349Board::sleepIfDue()
     charge_seen_ = state.charging;
   }
 
-  if (!touch_irq_ || !expander_) return;
+  if (!touch_irq_ || !hal::expander::present()) return;
   if (now_ms - last_input_ms_ < settings::sleepAfterS() * 1000LL || touching_ || buttons_.down()) return;
   SleepBlock why = nightSleepBlock(in);
   if (why == SleepBlock::None) {
@@ -303,8 +289,8 @@ void Touch349Board::nightSleep(NightInputs in)
   Motion_Sleep(true);
   Net_Sleep(true);
   Adc_LoadStep();  // screen and Wi-Fi off: the cell relaxes upwards for minutes, which is no charger (ChargeTrend.h)
-  const gpio_num_t INT = (gpio_num_t)V2_EXIO_INT_PIN;
-  const gpio_num_t pins[] = { INT, (gpio_num_t)BOOT_PIN, (gpio_num_t)PWR_PIN };
+  const gpio_num_t INT = (gpio_num_t)hal::expander::V2_INT_PIN;
+  const gpio_num_t pins[] = { INT, (gpio_num_t)hal::buttons::BOOT_PIN, (gpio_num_t)hal::buttons::PWR_PIN };
   for (gpio_num_t p : pins) gpio_intr_disable(p);
 
   const int64_t t0 = msNow();
@@ -312,8 +298,8 @@ void Touch349Board::nightSleep(NightInputs in)
   WakeCause cause = WakeCause::None;
   SleepBlock ended = SleepBlock::None;
   SleepEntryFailures fails;
-  esp_err_t err = gpio_wakeup_enable((gpio_num_t)BOOT_PIN, GPIO_INTR_LOW_LEVEL);
-  if (err == ESP_OK) err = gpio_wakeup_enable((gpio_num_t)PWR_PIN, GPIO_INTR_LOW_LEVEL);
+  esp_err_t err = gpio_wakeup_enable((gpio_num_t)hal::buttons::BOOT_PIN, GPIO_INTR_LOW_LEVEL);
+  if (err == ESP_OK) err = gpio_wakeup_enable((gpio_num_t)hal::buttons::PWR_PIN, GPIO_INTR_LOW_LEVEL);
   if (err == ESP_OK) err = esp_sleep_enable_gpio_wakeup();
   if (err != ESP_OK) {
     ESP_LOGE("sleep", "button wake-up not set up (%s): no night sleep", esp_err_to_name(err));
@@ -323,11 +309,11 @@ void Touch349Board::nightSleep(NightInputs in)
   while (cause == WakeCause::None) {
     // The expander mutex is held from reading its input port (which releases its INT line) until the chip is awake
     // again, so no other task's expander access (the radio's amplifier bit) can latch a new interrupt in between.
-    xSemaphoreTake(expander_mx_, portMAX_DELAY);
-    bool int_ok = clearExpanderIrqLocked() && !pinLow(V2_EXIO_INT_PIN);
-    if (pinLow(PWR_PIN) || pinLow(BOOT_PIN)) {
-      xSemaphoreGive(expander_mx_);
-      cause = pinLow(PWR_PIN) ? WakeCause::PwrKey : WakeCause::BootKey;
+    hal::expander::lock();
+    bool int_ok = hal::expander::clearIrqLocked() && !hal::gpio_input::low(hal::expander::V2_INT_PIN);
+    if (hal::buttons::pwr() || hal::buttons::boot()) {
+      hal::expander::unlock();
+      cause = hal::buttons::pwr() ? WakeCause::PwrKey : WakeCause::BootKey;
       break;
     }
     // A line that stays low (a failed read, an input that keeps it asserted) would end every step at once: a busy loop.
@@ -342,18 +328,18 @@ void Touch349Board::nightSleep(NightInputs in)
       stage = 2;
       err = esp_light_sleep_start();
     }
-    xSemaphoreGive(expander_mx_);
+    hal::expander::unlock();
     Watchdog_Feed();
     bool slept = err == ESP_OK;
     if (slept) fails.onSlept();
     // A wake-up by GPIO, or an entry that was refused (a wake-up line already low refuses it): who was it?
     if (!slept || (esp_sleep_get_wakeup_causes() & BIT(ESP_SLEEP_WAKEUP_GPIO))) {
       int x, y;
-      if (pinLow(PWR_PIN)) {
+      if (hal::buttons::pwr()) {
         cause = WakeCause::PwrKey;
         break;
       }
-      if (pinLow(BOOT_PIN)) {
+      if (hal::buttons::boot()) {
         cause = WakeCause::BootKey;
         break;
       }
@@ -405,8 +391,8 @@ void Touch349Board::nightSleep(NightInputs in)
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);  // ESP_ERR_INVALID_STATE when none was set: expected
   for (gpio_num_t p : pins) gpio_wakeup_disable(p);
   ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_set_intr_type(INT, GPIO_INTR_NEGEDGE));
-  ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_set_intr_type((gpio_num_t)BOOT_PIN, GPIO_INTR_ANYEDGE));
-  ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_set_intr_type((gpio_num_t)PWR_PIN, GPIO_INTR_ANYEDGE));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_set_intr_type((gpio_num_t)hal::buttons::BOOT_PIN, GPIO_INTR_ANYEDGE));
+  ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_set_intr_type((gpio_num_t)hal::buttons::PWR_PIN, GPIO_INTR_ANYEDGE));
   for (gpio_num_t p : pins) ESP_ERROR_CHECK_WITHOUT_ABORT(gpio_intr_enable(p));
   Net_Sleep(false);
   Motion_Sleep(false);
@@ -419,8 +405,8 @@ void Touch349Board::nightSleep(NightInputs in)
   if (by_hand) {  // the touch or press that woke it does nothing else
     touching_ = true;
     swallow_touch_ = true;
-    buttons_.rearmPwr(pinLow(PWR_PIN));
-    if (pinLow(BOOT_PIN)) buttons_.bootUsed(msNow());
+    buttons_.rearmPwr(hal::buttons::pwr());
+    if (hal::buttons::boot()) buttons_.bootUsed(msNow());
   }
   blocked_logged_ = SleepBlock::None;
   setDisplayOn(true);  // refused while a cut-off waits for PWR (WakeCause::Battery)

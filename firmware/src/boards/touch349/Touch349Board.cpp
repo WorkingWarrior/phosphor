@@ -5,7 +5,10 @@
 
 #include "Touch349Board.h"
 #include "../../ui/screens/screens.h"
-#include "Touch349Pins.h"
+#include "../../hal/backlight.h"
+#include "../../hal/buttons.h"
+#include "../../hal/expander.h"
+#include "../../hal/gpio_input.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -66,39 +69,11 @@ static void IRAM_ATTR exioIsr(void *)
   Board_WakeLoopFromIsr();
 }
 
-// Either button changed: wake the main loop, which reads them (checkButtons).
-static void IRAM_ATTR buttonIsr(void *)
-{
-  Board_WakeLoopFromIsr();
-}
-
-// An input with the pull-up; with an isr, it runs on the given edges.
-static void inputPullup(int pin, gpio_int_type_t edges = GPIO_INTR_DISABLE, gpio_isr_t isr = nullptr)
-{
-  gpio_config_t c = {};
-  c.pin_bit_mask = 1ULL << pin;
-  c.mode = GPIO_MODE_INPUT;
-  c.pull_up_en = GPIO_PULLUP_ENABLE;
-  c.intr_type = edges;
-  ESP_ERROR_CHECK(gpio_config(&c));
-  if (isr) {
-    static bool service = false;  // installed once; a second install only logs an error
-    if (!service) {
-      esp_err_t err = gpio_install_isr_service(0);
-      if (err != ESP_ERR_INVALID_STATE) ESP_ERROR_CHECK(err);  // INVALID_STATE: someone else installed it already
-      service = true;
-    }
-    ESP_ERROR_CHECK(gpio_isr_handler_add((gpio_num_t)pin, isr, nullptr));
-  }
-}
-
-
 void Touch349Board::begin()
 {
-  inputPullup(BOOT_PIN, GPIO_INTR_ANYEDGE, buttonIsr);
-  inputPullup(PWR_PIN, GPIO_INTR_ANYEDGE, buttonIsr);
-  buttons_.rearmPwr(pinLow(PWR_PIN));
-  initExpander();
+  hal::buttons::begin(Board_WakeLoopFromIsr);  // either key changed: the loop reads them (checkButtons)
+  buttons_.rearmPwr(hal::buttons::pwr());
+  hal::expander::begin(&i2c_);
   Rtc_Setup(&i2c_, RTC_ADDR);
   Adc_PortInit();
   hal::touch::begin(touch_i2c_.Get_I2cBusHandle());
@@ -110,54 +85,14 @@ void Touch349Board::begin()
     return;
   }
   initPanel();
-  initBacklight();
+  hal::backlight::begin(v2_);
+  Prefs prefs;
+  prefs.begin("rlcd", true);
+  light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
+  prefs.end();
   powerBegin();
-  static Touch349Board *self = this;
-  Gadget_Begin(canvas_, &i2c_, [](bool on) { self->setAmp(on); });
+  Gadget_Begin(canvas_, &i2c_, [](bool on) { hal::expander::setAmp(on); });
   if (touch_irq_) Motion_UseWakeInterrupt();
-}
-
-// The battery switch only stays closed while EXIO6 is high; on USB power it does not matter, on battery the board
-// would switch itself off after release of the PWR key otherwise.
-void Touch349Board::initExpander()
-{
-  i2c_device_config_t cfg = {};
-  cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-  cfg.device_address = TCA9554_ADDR;
-  cfg.scl_speed_hz = 300000;
-  if (i2c_master_bus_add_device(i2c_.Get_I2cBusHandle(), &cfg, &expander_) != ESP_OK) {
-    ESP_LOGE("touch349", "TCA9554 not found");
-    return;
-  }
-  expander_mx_ = xSemaphoreCreateMutex();
-  setPowerLatch(true);  // level first, then make it an output
-  setExpanderBit(TCA_EXIO_AMP, false);
-  uint8_t config = 0xff;
-  i2c_.i2c_read_buff(expander_, TCA_REG_CONFIG, &config, 1);
-  config &= ~((1 << TCA_EXIO_BATTERY_LATCH) | (1 << TCA_EXIO_AMP));
-  i2c_.i2c_write_buff(expander_, TCA_REG_CONFIG, &config, 1);
-}
-
-void Touch349Board::setPowerLatch(bool closed) { setExpanderBit(TCA_EXIO_BATTERY_LATCH, closed); }
-
-void Touch349Board::setAmp(bool on) { setExpanderBit(TCA_EXIO_AMP, on); }
-
-// Read-modify-write of one expander output; the radio task and the UI loop both get here.
-void Touch349Board::setExpanderBit(int bit, bool on)
-{
-  if (!expander_) {
-    return;
-  }
-  if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
-  uint8_t value = 0xff;
-  i2c_.i2c_read_buff(expander_, TCA_REG_OUTPUT, &value, 1);
-  if (on) {
-    value |= 1 << bit;
-  } else {
-    value &= ~(1 << bit);
-  }
-  i2c_.i2c_write_buff(expander_, TCA_REG_OUTPUT, &value, 1);
-  if (expander_mx_) xSemaphoreGive(expander_mx_);
 }
 
 // The panel (hal/display.h) and the LVGL runtime over it; the revision the panel tells, and what V2 moved onto the
@@ -192,88 +127,29 @@ void Touch349Board::initPanel()
   }
   if (v2_) {
     // Reset is on the expander there and not needed; the backlight enable is too.
-    setExpanderBit(TCA_EXIO_V2_BL_EN, true);
-    inputPullup(V2_EXIO_INT_PIN, GPIO_INTR_NEGEDGE, exioIsr);
+    hal::expander::setOutput(hal::expander::EXIO_V2_BL_EN, true);
+    hal::gpio_input::pullup(hal::expander::V2_INT_PIN, GPIO_INTR_NEGEDGE, exioIsr);
     touch_irq_ = true;
-    if (expander_) {
-      hal::touch::useIrq(V2_EXIO_INT_PIN, [] { self->clearExpanderIrq(); });
-      uint8_t config = 0xff;
-      i2c_.i2c_read_buff(expander_, TCA_REG_CONFIG, &config, 1);
-      config &= ~(1 << TCA_EXIO_V2_BL_EN);
-      i2c_.i2c_write_buff(expander_, TCA_REG_CONFIG, &config, 1);
+    if (hal::expander::present()) {
+      hal::touch::useIrq(hal::expander::V2_INT_PIN, hal::expander::clearIrq);
+      hal::expander::makeOutput(hal::expander::EXIO_V2_BL_EN);
     } else {
-      hal::touch::useIrq(V2_EXIO_INT_PIN, nullptr);
+      hal::touch::useIrq(hal::expander::V2_INT_PIN, nullptr);
     }
   }
-}
-
-void Touch349Board::initBacklight()
-{
-  ledc_timer_config_t timer = {};
-  timer.speed_mode = LEDC_LOW_SPEED_MODE;
-  timer.duty_resolution = LEDC_TIMER_8_BIT;
-  timer.timer_num = LEDC_TIMER_3;
-  timer.freq_hz = 50 * 1000;
-  timer.clk_cfg = LEDC_USE_RC_FAST_CLK;
-  ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_timer_config(&timer));
-
-  ledc_channel_config_t channel = {};
-  channel.gpio_num = v2_ ? V2_LCD_BL_PIN : V1_LCD_BL_PIN;
-  channel.speed_mode = LEDC_LOW_SPEED_MODE;
-  channel.channel = LEDC_CHANNEL_1;
-  channel.timer_sel = LEDC_TIMER_3;
-  Prefs prefs;
-  prefs.begin("rlcd", true);
-  light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
-  prefs.end();
-  channel.duty = 256;  // dark (active low) until the first picture comes in with the power-on transition
-  channel.hpoint = 0;
-  ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_channel_config(&channel));
-  // Fades run in the LEDC hardware: the loop does not wait for them (stage 2; they were 10 ms vTaskDelay steps).
-  fade_ok_ = ledc_fade_func_install(0) == ESP_OK;
-}
-
-// The backlight driver is active low (as in Waveshare's demo): full duty (256 of 8 bits) is dark, 0 is full light.
-static uint32_t dutyOf(int pct) { return (100 - std::clamp(pct, 0, 100)) * 256 / 100; }
-
-void Touch349Board::setDuty(int pct)
-{
-  if (fade_ok_) {
-    ledc_fade_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);  // a fade still running would overwrite the duty
-    ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, dutyOf(pct), 0);
-    return;
-  }
-  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, dutyOf(pct));
-  ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
-}
-
-// Linear glide in the LEDC hardware from the duty it has now (from_pct only matters without the fade driver). wait:
-// return when it is done (the display-off path, which switches the supply off after it); otherwise at once. A new
-// fade or setDuty replaces one still running.
-void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms, bool wait)
-{
-  if (!fade_ok_) {
-    setDuty(to_pct);
-    return;
-  }
-  (void)from_pct;
-  ledc_fade_stop(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
-  ledc_set_fade_time_and_start(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, dutyOf(to_pct), std::max(ms, 1),
-                               wait ? LEDC_FADE_WAIT_DONE : LEDC_FADE_NO_WAIT);
 }
 
 // Shows the level overlay at once (unless the caller shows the level itself), then the light glides to the new level.
 // With the screen off it only stores it.
 void Touch349Board::setBrightness(int pct, bool show_level)
 {
-  int from = lightPct();
   light_.setBrightness(pct);  // a hand on the brightness wins over night mode / low-battery dimming
   if (display_on_) {
     if (show_level) {
       level_until_ms_ = (esp_timer_get_time() / 1000) + LEVEL_SHOW_MS;
       render(now());
     }
-    fadeBacklight(from, lightPct(), 90);
+    hal::backlight::fade(lightPct(), 90);
   }
   Prefs prefs;
   prefs.begin("rlcd", false);
@@ -284,9 +160,8 @@ void Touch349Board::setBrightness(int pct, bool show_level)
 // Dims (or ends the dimming) without saving: night mode and the low-battery prompt. Never below the panel's minimum.
 void Touch349Board::setDim(int pct)
 {
-  int from = lightPct();
   light_.setDim(pct);
-  if (display_on_) fadeBacklight(from, lightPct(), 400);
+  if (display_on_) hal::backlight::fade(lightPct(), 400);
 }
 
 // One step along LEVELS from the nearest one; at either end the direction turns, so a dark room never jumps
@@ -314,14 +189,14 @@ void Touch349Board::pumpTransition(int64_t now_ms)
     crt_next_ms_ = now_ms + ui::fx::crt::FRAME_MS;
     if (++crt_frame_ == ui::fx::crt::FRAMES) {
       crt_frame_ = -1;
-      fadeBacklight(lightPct(), 0, OFF_FADE_MS);
+      hal::backlight::fade(0, OFF_FADE_MS);
       off_at_ms_ = now_ms + OFF_FADE_MS;
     }
   }
   if (off_at_ms_ && crt_frame_ < 0 && now_ms >= off_at_ms_) {
     off_at_ms_ = 0;
-    setDuty(0);
-    backlightPower(false);
+    hal::backlight::set(0);
+    hal::backlight::power(false);
     Adc_LoadStep();  // the backlight's current is gone: the rise that follows is no charger
   }
 }
@@ -342,7 +217,7 @@ void Touch349Board::unfold(const uint16_t *to)
 {
   for (int i = 0; i < ui::fx::crt::FRAMES; i++) {
     pushAnimFrame(ui::fx::crt::Kind::Unfold, i, to);
-    if (i == ui::fx::crt::UNFOLD_LIGHT_FRAME) fadeBacklight(0, lightPct(), ui::fx::crt::UNFOLD_LIGHT_MS);
+    if (i == ui::fx::crt::UNFOLD_LIGHT_FRAME) hal::backlight::fade(lightPct(), ui::fx::crt::UNFOLD_LIGHT_MS);
     vTaskDelay(pdMS_TO_TICKS(ui::fx::crt::FRAME_MS));
   }
 }
@@ -367,7 +242,7 @@ void Touch349Board::show(const uint16_t *landscape)
   if (unfold_next_ && anim_) {
     unfold(out);
   } else if (unfold_next_) {
-    setDuty(lightPct());
+    hal::backlight::set(lightPct());
   }
   unfold_next_ = false;
   ui::present(out);
@@ -465,15 +340,6 @@ void Touch349Board::ownSpeakerBeep(int hz, int ms)
   Radio_Beep(hz, ms);
 }
 
-// Reading the input port releases the expander's interrupt line.
-void Touch349Board::clearExpanderIrq()
-{
-  uint8_t in;
-  if (expander_mx_) xSemaphoreTake(expander_mx_, portMAX_DELAY);
-  i2c_.i2c_read_buff(expander_, TCA_REG_INPUT, &in, 1);
-  if (expander_mx_) xSemaphoreGive(expander_mx_);
-}
-
 // Touch down/up into gestures for the gadget: horizontal swipe, vertical swipe, long press (fires while held), tap.
 // The classification is the pure gesture::Tracker (ui/runtime/gesture.h, host-tested); this delivers its results.
 static Gesture toGadget(gesture::Kind k)
@@ -524,7 +390,7 @@ std::string Touch349Board::injectTouch(const std::string &arg)
 // The buttons' events and what they ask for are app::Buttons (app/buttons.h); this samples the pins and acts.
 void Touch349Board::checkButtons(int64_t now_ms)
 {
-  bool pwr = pinLow(PWR_PIN), boot = pinLow(BOOT_PIN);
+  bool pwr = hal::buttons::pwr(), boot = hal::buttons::boot();
   if (pwr || boot) last_input_ms_ = now_ms;
   unsigned ev = buttons_.sample(pwr, boot, now_ms);
   for (app::Buttons::Event e : { app::Buttons::PwrHold, app::Buttons::PwrTap, app::Buttons::BootHold, app::Buttons::BootTap }) {

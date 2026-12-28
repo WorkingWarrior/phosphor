@@ -83,16 +83,9 @@ class Touch349Board : public Board {
   bool applySettings(const std::string &body, std::string &err) override { return settings::apply(body, err); }
   const char *boardRevision() const override { return rev_info_; }
   std::string statusExtra() const override;
-  // Speaker amplifier (TCA9554 EXIO7); called from the radio task.
-  void setAmp(bool on);
 
  private:
   void initPanel();
-  void initBacklight();
-  void initExpander();
-  void setPowerLatch(bool closed);
-  void setExpanderBit(int bit, bool on);
-  void clearExpanderIrq();
   // The bridge screen's touch events (ui/runtime): into gestures for the gadget and the apps' touch sinks.
   void touchDown(int x, int y, int64_t ms);
   void touchMove(int x, int y, int64_t ms);
@@ -108,14 +101,9 @@ class Touch349Board : public Board {
   void powerBegin();
   void batteryReading(float volts, bool rest);  // every battery reading: awake (smoothed), or in the night sleep (fresh)
   void nightSleep(NightInputs in);
-  void backlightPower(bool on);
   void cutOff(uint16_t mv, uint16_t thr);  // thr: the threshold the reading fell under (for the log)
   void pollLatchCheck();   // main loop: a cut-off that waits for PWR to come up
   void cutOffSurvived();   // still running with the latch open: external power
-  bool clearExpanderIrqLocked();  // the caller holds expander_mx_; false when the read failed
-  void setDuty(int pct);
-  void fadeBacklight(int from_pct, int to_pct, int ms, bool wait = false);
-  bool fade_ok_ = false;  // LEDC fade driver installed
   // Shows a finished picture: adds the brightness overlay while it is up, unfolds it after power-on, stays dark while
   // the screen is off.
   void show(const uint16_t *landscape);
@@ -137,7 +125,6 @@ class Touch349Board : public Board {
 
   I2cMasterBus i2c_;        // RTC, TCA9554
   I2cMasterBus touch_i2c_;  // AXS15231B touch
-  i2c_master_dev_handle_t expander_ = nullptr;
   bool v2_ = false;
   char rev_info_[24] = "";
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
@@ -156,8 +143,6 @@ class Touch349Board : public Board {
   int64_t level_until_ms_ = 0;  // brightness overlay on screen until then
 
   app::Buttons buttons_;  // PWR and BOOT: taps and holds (app/buttons.h)
-
-  SemaphoreHandle_t expander_mx_ = nullptr;
 
   DateTime rtc_now_ = {};      // last RTC read (now())
   int64_t sec_ms_ = 0;        // when rtc_now_'s second was first seen
