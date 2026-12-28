@@ -5,6 +5,7 @@
 #include <string>
 
 namespace app::games {
+class Blackjack;
 class Fener;
 }
 
@@ -180,11 +181,14 @@ struct BlackjackView {
   bool buttons_on = false;     // the buttons take a press now
   bool stand_ring = false;     // one knock heard: STAND unless a second comes
   std::string bubble;          // the dealer's line, empty: no bubble
+  static constexpr int POSES = 6;
   uint8_t pose = 0;            // 0 idle, 1 blink, 2 talk, 3 smug, 4 sad, 5 shock
   std::string title, hands;    // the start screen: "21", "10 HANDS"
   std::string match;           // the match result: "YOU WIN", "HOUSE WINS", "DRAW"
   bool match_hot = false;
 };
+// The table, cards and lines for the game at now_ms (views.cpp). Not const: asking the dealer's pose advances his blink.
+void blackjackView(app::games::Blackjack &game, int64_t now_ms, BlackjackView &v);
 
 // Fener Bekcisi, the lighthouse keeper (batch 3d): an LCD game, the same in every theme. Which LCD segments are lit,
 // and the printed card over the glass on the title and pause screens. Texts translated.

@@ -66,27 +66,27 @@ class CheckI18n(unittest.TestCase):
         self.fails('ToolApps.cpp', 'TC("...") is not T, TCTX or N_')
 
     def test_old_api(self):
-        self.edit(src('GameBlackjack.cpp'), 'T("AGAIN")', 'L("AGAIN", "TEKRAR")')
-        self.fails('GameBlackjack.cpp', 'L("...")')
+        self.edit(src('views.cpp'), 'T("AGAIN")', 'L("AGAIN", "TEKRAR")')
+        self.fails('views.cpp', 'L("...")')
 
     def test_old_settings_tr(self):
-        self.edit(src('GameBlackjack.cpp'), 'T("AGAIN")', '(settings::tr() ? "TEKRAR" : "AGAIN")')
+        self.edit(src('views.cpp'), 'T("AGAIN")', '(settings::tr() ? "TEKRAR" : "AGAIN")')
         self.fails('settings::tr()')
 
     def test_concatenated_literal(self):
-        self.edit(src('GameBlackjack.cpp'), 'T("AGAIN")', 'T("AG" "AIN")')
-        self.fails('GameBlackjack.cpp', 'one string literal')
+        self.edit(src('views.cpp'), 'T("AGAIN")', 'T("AG" "AIN")')
+        self.fails('views.cpp', 'one string literal')
 
     def test_context_not_lower_case(self):
         self.edit(src('ToolApps.cpp'), 'TCTX("breathe", "PAUSED")', 'TCTX("Breathe", "PAUSED")', count=1)
         self.fails('lower case letters only')
 
     def test_context_inside_t(self):  # works in Turkish, shows "count\004RESET" in English
-        self.edit(src('GameBlackjack.cpp'), 'T("AGAIN")', 'T("AGAIN"), T("count\\004RESET")')
-        self.fails('GameBlackjack.cpp', 'a context is TCTX')
+        self.edit(src('views.cpp'), 'T("AGAIN")', 'T("AGAIN"), T("count\\004RESET")')
+        self.fails('views.cpp', 'a context is TCTX')
 
     def test_comment_is_no_key(self):  # a key only in a comment is not used: its entry is dead
-        self.edit(src('GameBlackjack.cpp'), 'T("AGAIN")', '/* T("AGAIN") */ "AGAIN"')
+        self.edit(src('views.cpp'), 'T("AGAIN")', '/* T("AGAIN") */ "AGAIN"')
         self.fails('LangTr.cpp', "'AGAIN' is used nowhere")
 
     # ---- keys and tables
