@@ -3,6 +3,7 @@
 #include "fener_segments.h"
 #include "../app/games/blackjack.h"
 #include "../app/games/fener.h"
+#include "../app/games/runner.h"
 #include "../app/lang/Lang.h"
 
 // Views built from app state (02 section 3). Each takes the state it shows and the time, so it runs on the host too.
@@ -254,5 +255,86 @@ void blackjackViewOf(Blackjack &game, BlackjackView &v, int64_t now)
 }  // namespace
 
 void blackjackView(Blackjack &game, int64_t now_ms, BlackjackView &v) { blackjackViewOf(game, v, now_ms); }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The endless runner: the texts over the world, and the world as its picture draws it
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+const char *zoneName(int z)
+{
+  switch (z) {
+    case 1: return T("DESERT");
+    case 2: return T("CITY");
+    case 3: return T("SNOW");
+    default: return T("MEADOW");
+  }
+}
+
+}  // namespace
+
+void runnerView(const app::games::Runner &game, int64_t now, bool world_moved, RunnerView &v)
+{
+  using Ph = app::games::Runner::Phase;
+  using runner::Sim;
+  char b[32];
+  snprintf(b, sizeof(b), "%05lu", (unsigned long)game.score());
+  v.score = b;
+  snprintf(b, sizeof(b), "%s %05lu", T("HI"), (unsigned long)game.hi());
+  v.hi = b;
+  if (game.zoneBanner(now)) v.zone = zoneName(Sim::zoneOf(game.sim().score()));
+  if (game.phase() == Ph::Ready) {
+    v.panel = RunnerView::Panel::Ready;
+    v.title = T("TAP TO RUN");
+    v.line1 = T("TOP: JUMP  HOLD: HIGHER");
+    v.line2 = T("BOTTOM: DUCK  HOLD: LOW");
+  } else if (game.phase() == Ph::Dead) {
+    v.panel = RunnerView::Panel::Dead;
+    v.title = T("GAME OVER");
+    snprintf(b, sizeof(b), "%s %lu", game.newHi() ? T("NEW BEST") : T("SCORE"), (unsigned long)game.score());
+    v.line1 = b;
+    if (game.retryOpen(now)) v.line2 = T("TAP TO RETRY");
+  }
+  v.world_moved = world_moved;
+}
+
+#define SAME_TYPE(t) static_assert((int)RunnerWorld::t == (int)runner::t, "RunnerWorld mirrors runner::" #t);
+SAME_TYPE(PUDDLE) SAME_TYPE(CRATE) SAME_TYPE(TALL) SAME_TYPE(BIRD) SAME_TYPE(BUG) SAME_TYPE(ARCHER) SAME_TYPE(BEAM)
+SAME_TYPE(SWARM) SAME_TYPE(PIT) SAME_TYPE(HOPPER) SAME_TYPE(WASP) SAME_TYPE(LEDGE) SAME_TYPE(ARROW) SAME_TYPE(TYPES)
+#undef SAME_TYPE
+static_assert(RunnerWorld::MAX_OBS == runner::MAX_OBS, "RunnerWorld holds every obstacle");
+
+void runnerWorld(const app::games::Runner &game, RunnerWorld &w)
+{
+  using Ph = app::games::Runner::Phase;
+  using runner::Sim;
+  const Sim &sim = game.sim();
+  for (int i = 0; i < RunnerWorld::MAX_OBS; i++) {
+    const runner::Ob &o = sim.obs[i];
+    RunnerWorld::Ob &d = w.obs[i];
+    d.x = o.x;
+    d.w = o.w;
+    d.y = o.y;
+    d.t = o.t;
+    d.type = o.type;
+    d.var = o.var;
+    d.alive = o.alive;
+    d.active = o.active;
+    d.fired = o.fired;
+  }
+  w.zone = Sim::zoneOf(sim.score());
+  w.dist = sim.dist;
+  w.view = sim.view;
+  w.y = sim.y;
+  w.on_ground = sim.on_ground;
+  w.ducking = sim.ducking;
+  w.ready = game.phase() == Ph::Ready;
+  w.dead = game.phase() == Ph::Dead;
+  w.ledge_ht = runner::DIMS[runner::LEDGE].ht;
+  w.beam_hb = runner::DIMS[runner::BEAM].hb;
+  w.run_x0 = runner::RUN_X0;
+  w.wasp_y = &Sim::waspY;
+}
 
 }  // namespace model

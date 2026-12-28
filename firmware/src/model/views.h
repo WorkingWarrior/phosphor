@@ -7,6 +7,7 @@
 namespace app::games {
 class Blackjack;
 class Fener;
+class Runner;
 }
 
 namespace model {
@@ -213,6 +214,31 @@ struct RunnerView {
   std::string title, line1, line2;  // the panel's lines (Dead: line2 empty until a tap may retry)
   bool world_moved = false;         // the world picture changed since the last view
 };
+// The score, the best, the zone banner and the panel for the game at now_ms; world_moved as the caller knows it
+// (views.cpp).
+void runnerView(const app::games::Runner &game, int64_t now_ms, bool world_moved, RunnerView &v);
+
+// The runner's world as its picture (ui/scenes/runner_world) draws it: the obstacles and the runner, in world cells
+// (the rules: app/games/runner_sim.h, whose obstacle types these mirror).
+struct RunnerWorld {
+  enum Type : uint8_t { PUDDLE, CRATE, TALL, BIRD, BUG, ARCHER, BEAM, SWARM, PIT, HOPPER, WASP, LEDGE, ARROW, TYPES };
+  static constexpr int MAX_OBS = 16;
+  struct Ob {
+    float x = 0, w = 0, y = 0, t = 0;  // world left edge, width, bottom height, seconds awake
+    uint8_t type = 0, var = 0;         // ARCHER/ARROW var: 0 = head height, 1 = foot height
+    bool alive = false, active = false, fired = false;
+  };
+  Ob obs[MAX_OBS];
+  int zone = 0;                       // scenery, 0..3: meadow, desert, city, snow
+  float dist = 0, view = 0;           // distance run, cells in sight
+  float y = 0;                        // the runner's height
+  bool on_ground = true, ducking = false;
+  bool ready = false, dead = false;   // the title / the game-over screen
+  float ledge_ht = 0, beam_hb = 0;    // a ledge's height, a beam's bottom
+  float run_x0 = 0;                   // the runner's hit box starts this far from its origin
+  float (*wasp_y)(float dxr) = nullptr;  // a wasp's height dxr cells ahead of the runner: its dive path
+};
+void runnerWorld(const app::games::Runner &game, RunnerWorld &w);
 
 // The system pages (batch 3e): the board's status in a page header, device information, a text message, a short
 // notice, the Wi-Fi setup steps. Texts translated.

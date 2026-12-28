@@ -65,7 +65,7 @@ class CheckNvsKeys(unittest.TestCase):
         self.fails('tools/lvx: accessed as')
 
     def test_changed_namespace(self):
-        self.edit(src('GameRunner.cpp'), 'begin("games"', 'begin("game")')
+        self.edit(src('runner_play.cpp'), 'begin("games"', 'begin("game")')
         self.fails('game/run_hi2: new key')
 
     def test_variable_key(self):
