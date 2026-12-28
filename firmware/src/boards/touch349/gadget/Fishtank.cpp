@@ -11,7 +11,8 @@
 #include "../../../app/motion/Motion.h"
 #include "Px.h"
 #include "RetroScene.h"
-#include "Vfd.h"
+#include "Surface.h"
+#include "Theme.h"
 
 using namespace px;
 
@@ -507,15 +508,15 @@ void Fishtank_Draw(const char *corner_text)
   if (art) {
     RetroScene_End(corner_text);
     if (night) {  // the machine's picture, half as bright
-      uint16_t *c = vfd::canvas();
-      for (int i = 0; i < vfd::W * vfd::H; i++) c[i] = (c[i] >> 1) & 0x7BEF;
+      uint16_t *c = surface::pixels();
+      for (int i = 0; i < surface::W * surface::H; i++) c[i] = (c[i] >> 1) & 0x7BEF;
     }
     return;
   }
   drawFront(t);
   present();
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 2, vfd::DIM);
+    px::corner(corner_text, 2, theme::def().pal.dim);
   }
 }
 

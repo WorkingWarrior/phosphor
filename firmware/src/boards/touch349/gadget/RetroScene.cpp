@@ -10,7 +10,7 @@
 #include "../../../app/motion/Motion.h"
 #include "Px.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 #include "../../../core/Assets.h"
 
 namespace art {
@@ -103,19 +103,19 @@ uint16_t mix(uint16_t a, uint16_t b, int t)  // t of 256 toward b
   return (r << 11) | (g << 5) | bl;
 }
 
-inline uint16_t *cv() { return vfd::canvas(); }
+inline uint16_t *cv() { return surface::pixels(); }
 
 void decode(const art::Image *img)
 {
-  if (!bg) bg = (uint16_t *)heap_caps_malloc(vfd::W * vfd::H * 2, MALLOC_CAP_SPIRAM);
+  if (!bg) bg = (uint16_t *)heap_caps_malloc(surface::W * surface::H * 2, MALLOC_CAP_SPIRAM);
   if (!bg) return;
   uint32_t p = 0, n = (uint32_t)img->w * img->h;
   for (uint32_t i = 0; i + 1 < img->rle_len && p < n; i += 2) {
     uint16_t c = img->pal[img->rle[i + 1]];
     for (int k = 0; k < img->rle[i] && p < n; k++, p++) {
       int x = (p % img->w) * img->sx, y = (p / img->w) * img->sy;
-      for (int yy = y; yy < y + img->sy && yy < vfd::H; yy++)
-        for (int xx = x; xx < x + img->sx && xx < vfd::W; xx++) bg[yy * vfd::W + xx] = c;
+      for (int yy = y; yy < y + img->sy && yy < surface::H; yy++)
+        for (int xx = x; xx < x + img->sx && xx < surface::W; xx++) bg[yy * surface::W + xx] = c;
     }
   }
   decoded = img;
@@ -125,20 +125,20 @@ void decode(const art::Image *img)
 void mpx(const art::Image *img, float x, float y, int n, uint16_t c)
 {
   int gx = (int)(x / img->sx) * img->sx, gy = (int)(y / img->sy) * img->sy;
-  vfd::rect(gx, gy, img->sx * n, img->sy * n, c);
+  ui::fx::canvasFill(surface::canvas(), gx, gy, img->sx * n, img->sy * n, c);
 }
 
 // Row band [y0, y1) shifted sideways by a slow sine, a machine row at a time: water that moves.
 void ripple(const art::Image *img, int y0, int y1, float amp, float speed)
 {
   float t = frame_no * 0.05f;
-  for (int y = y0; y < y1 && y < vfd::H; y += img->sy) {
+  for (int y = y0; y < y1 && y < surface::H; y += img->sy) {
     int d = lroundf(sinf(t * speed + y * 0.45f) * amp) * img->sx;
     if (!d) continue;
-    for (int yy = y; yy < y + img->sy && yy < vfd::H; yy++) {
-      uint16_t *dst = cv() + yy * vfd::W;
-      const uint16_t *src = bg + yy * vfd::W;
-      for (int x = 0; x < vfd::W; x++) dst[x] = src[std::min(vfd::W - 1, std::max(0, x - d))];
+    for (int yy = y; yy < y + img->sy && yy < surface::H; yy++) {
+      uint16_t *dst = cv() + yy * surface::W;
+      const uint16_t *src = bg + yy * surface::W;
+      for (int x = 0; x < surface::W; x++) dst[x] = src[std::min(surface::W - 1, std::max(0, x - d))];
     }
   }
 }
@@ -169,11 +169,11 @@ void snowPainted(const Entry &e)
     int y1 = p[3] + (e.id == theme::C64 ? 9 : 0);  // the C64 window's lower panes are below the measured box
     for (int y = p[1]; y < y1; y++)
       for (int x = p[0]; x < p[2]; x++)
-        if (lum(bg[y * vfd::W + x]) > p[4]) cv()[y * vfd::W + x] = dark;
+        if (lum(bg[y * surface::W + x]) > p[4]) cv()[y * surface::W + x] = dark;
   } else if (p[5] || flick) {
     for (int y = p[1]; y < p[3]; y++)
       for (int x = p[0]; x < p[2]; x++)
-        if (lum(bg[y * vfd::W + x]) > p[4]) cv()[y * vfd::W + x] = flick ? e.c[1] : e.c[0];
+        if (lum(bg[y * surface::W + x]) > p[4]) cv()[y * surface::W + x] = flick ? e.c[1] : e.c[0];
   }
   // chimney smoke, puff by puff on the machine's grid
   for (int i = 0; i < 8; i++) {
@@ -201,7 +201,7 @@ void snowPainted(const Entry &e)
     }
     if (f.y < 0) continue;
     int w = f.big ? 2 : 1;
-    vfd::rect((int)f.x * img->sx, (int)f.y * img->sy, img->sx * w, img->sy * w, f.near ? e.c[4] : e.c[5]);
+    ui::fx::canvasFill(surface::canvas(), (int)f.x * img->sx, (int)f.y * img->sy, img->sx * w, img->sy * w, f.near ? e.c[4] : e.c[5]);
   }
 }
 
@@ -216,8 +216,8 @@ void firePainted(const Entry &e)
   int amt = (int)(std::clamp(pulse, 0.0f, 1.0f) * 70);
   for (int y = p[7]; y < p[9]; y++)  // no rect (C64, 2600): blending would make colors the machine never had
     for (int x = p[6]; x < p[8]; x++) {
-      uint16_t b = bg[y * vfd::W + x];
-      if (lum(b) > 70) cv()[y * vfd::W + x] = mix(b, e.c[3], amt);
+      uint16_t b = bg[y * surface::W + x];
+      if (lum(b) > 70) cv()[y * surface::W + x] = mix(b, e.c[3], amt);
     }
   // flames: tongues rise from the logs, a hot core low and thin tips high
   int x0 = p[0], y0 = p[1], x1 = p[2], y1 = p[3];
@@ -257,7 +257,7 @@ void seaPainted(const Entry &e)
   for (int i = 0; i < 26; i++) {
     uint32_t h = hash32(i * 977 + frame_no / 4);
     if (h % 3) continue;
-    float x = (h >> 4) % vfd::W, y = p[2] + (h >> 14) % std::max(1, p[3] - p[2]);
+    float x = (h >> 4) % surface::W, y = p[2] + (h >> 14) % std::max(1, p[3] - p[2]);
     mpx(img, x, y, 1, e.c[1]);
   }
   // the lighthouse beam sweeps around: long when it points across the bay, short when it turns toward us or away
@@ -266,11 +266,11 @@ void seaPainted(const Entry &e)
   int strength = (int)(60 + 40 * fabsf(sinf(a * 0.5f)));
   for (int d = 2; d < len; d++) {
     int x = p[0] + dir * d;
-    if (x < 0 || x >= vfd::W) break;
+    if (x < 0 || x >= surface::W) break;
     int hw = 1 + d * 7 / 100, fade = strength * (len - d) / len;
     for (int y = p[1] - hw; y <= p[1] + hw; y++) {
-      if ((unsigned)y >= vfd::H) continue;
-      uint16_t &c = cv()[y * vfd::W + x];
+      if ((unsigned)y >= surface::H) continue;
+      uint16_t &c = cv()[y * surface::W + x];
       if (img->sx == 4) {  // C64 / 2600: no blending, a dither of the beam color that thins out with distance
         int mx = x / img->sx, my = y / img->sy;
         bool on = d < len / 2 ? ((mx + my) & 1) == 0 : ((mx & 1) == 0 && (my & 1) == 0);
@@ -293,11 +293,11 @@ void tankUnder(const Entry &e)
   float t = frame_no * 0.05f;
   for (int r = 0; r < 4; r++) {  // light shafts drifting through the water
     float x0 = 80 + r * 156 + sinf(t * 0.3f + r * 2) * 28;
-    for (int y = p[1]; y < vfd::H - 20; y++) {
+    for (int y = p[1]; y < surface::H - 20; y++) {
       int cx = lroundf(x0 + (y - p[1]) * 0.45f), w = 14 + r % 3 * 4;
       for (int x = cx; x < cx + w; x++) {
-        if ((unsigned)x >= vfd::W || ((x / imgOf(e)->sx + y / imgOf(e)->sy) & 1)) continue;
-        uint16_t &c = cv()[y * vfd::W + x];
+        if ((unsigned)x >= surface::W || ((x / imgOf(e)->sx + y / imgOf(e)->sy) & 1)) continue;
+        uint16_t &c = cv()[y * surface::W + x];
         c = mix(c, e.c[0], 40);
       }
     }
@@ -384,8 +384,8 @@ bool RetroScene_Begin(RetroArt scene)
   }
   burst *= 0.94f;
 
-  vfd::noClip();
-  memcpy(vfd::canvas(), bg, vfd::W * vfd::H * 2);
+  surface::noClip();
+  memcpy(surface::pixels(), bg, surface::W * surface::H * 2);
   if (scene == RetroArt::Aquarium) tankUnder(*e);
   px::clear(px::CLR);
   actors = true;
@@ -407,7 +407,7 @@ void RetroScene_End(const char *corner_text)
     case RetroArt::World: break;
   }
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 4, vfd::LIT);  // the picture is busy: the theme's brightest ink
+    px::corner(corner_text, 4, theme::def().pal.lit);  // the picture is busy: the theme's brightest ink
   }
 }
 
@@ -426,7 +426,7 @@ bool RetroPicture_Draw(const char *name)
     uint32_t size = 0;
     const uint8_t *b = assets::find(name, &size);
     art::Image next = {};
-    if (!parse(b, size, next) || next.w * next.sx != vfd::W || next.h * next.sy != vfd::H) return false;
+    if (!parse(b, size, next) || next.w * next.sx != surface::W || next.h * next.sy != surface::H) return false;
     uint32_t pixels = 0;
     for (uint32_t i = 0; i < next.rle_len; i += 2) {
       if (!next.rle[i] || next.rle[i + 1] >= next.ncolors) return false;
@@ -440,8 +440,8 @@ bool RetroPicture_Draw(const char *name)
   }
   if (decoded != &picture) decode(&picture);
   if (!bg || decoded != &picture) return false;
-  vfd::noClip();
-  memcpy(vfd::canvas(), bg, vfd::W * vfd::H * sizeof(uint16_t));
+  surface::noClip();
+  memcpy(surface::pixels(), bg, surface::W * surface::H * sizeof(uint16_t));
   return true;
 }
 
@@ -480,23 +480,23 @@ bool RetroSprite_Draw(const char *name, int x, int y, bool bottom_left)
 {
   const RetroSprite *sp = RetroSprite_Get(name);
   if (!sp) return false;
-  uint16_t *cv = vfd::canvas();
+  uint16_t *cv = surface::pixels();
   int sx = sp->sx ? sp->sx : 1, sy = sp->sy ? sp->sy : 1;
   if (bottom_left) y -= int(sp->h) * sy;
   for (int r = 0; r < sp->h; r++) {
     int y0 = y + r * sy;
-    if (y0 + sy <= 0 || y0 >= vfd::H) continue;
+    if (y0 + sy <= 0 || y0 >= surface::H) continue;
     const uint8_t *row = sp->idx + uint32_t(r) * sp->w;
     for (int c = 0; c < sp->w;) {
       uint8_t v = row[c];
       int e = c + 1;
       while (e < sp->w && row[e] == v) e++;
       if (!(sp->keyed && v == 0)) {
-        int xa = std::max(x + c * sx, 0), xb = std::min(x + e * sx, int(vfd::W));
-        int ya = std::max(y0, 0), yb = std::min(y0 + sy, int(vfd::H));
+        int xa = std::max(x + c * sx, 0), xb = std::min(x + e * sx, int(surface::W));
+        int ya = std::max(y0, 0), yb = std::min(y0 + sy, int(surface::H));
         uint16_t col = sp->pal[v];
         for (int yy = ya; yy < yb; yy++)
-          for (int xx = xa; xx < xb; xx++) cv[yy * vfd::W + xx] = col;
+          for (int xx = xa; xx < xb; xx++) cv[yy * surface::W + xx] = col;
       }
       c = e;
     }
@@ -510,7 +510,7 @@ bool RetroWorld_Draw()
   if (!find(RetroArt::World, &img)) return false;
   if (decoded != img) decode(img);
   if (!bg || decoded != img) return false;
-  memcpy(vfd::canvas(), bg, vfd::W * vfd::H * sizeof(uint16_t));
+  memcpy(surface::pixels(), bg, surface::W * surface::H * sizeof(uint16_t));
   return true;
 }
 

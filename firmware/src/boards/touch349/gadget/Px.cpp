@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <esp_heap_caps.h>
 #include <algorithm>
-#include "Vfd.h"
+#include "Surface.h"
 
 namespace px {
 
@@ -236,10 +236,10 @@ void present()
 {
   if (!pairs_ready) setTheme(cur);
   if (!buf) begin();
-  uint16_t *cv = vfd::canvas();
+  uint16_t *cv = surface::pixels();
   int wide = cur == Theme::C64 ? ~1 : ~0;  // C64 multicolor: every pixel twice as wide
   for (int y = 0; y < H; y++) {
-    uint16_t *r0 = cv + (2 * y) * vfd::W, *r1 = r0 + vfd::W;
+    uint16_t *r0 = cv + (2 * y) * surface::W, *r1 = r0 + surface::W;
     const uint8_t *src = buf[y];
     for (int x = 0; x < W; x++) {
       uint8_t i = src[x & wide];
@@ -253,11 +253,11 @@ void overlay(int bw, int bh, uint16_t solid)
 {
   if (!pairs_ready) setTheme(cur);
   if (!buf) begin();
-  uint16_t *cv = vfd::canvas();
+  uint16_t *cv = surface::pixels();
   int mx = ~(std::max(1, bw) - 1), my = ~(std::max(1, bh) - 1);
   bool flat = bw > 2;  // a 2600 block is one flat color: no checker between two
   for (int y = 0; y < H; y++) {
-    uint16_t *r0 = cv + (2 * y) * vfd::W, *r1 = r0 + vfd::W;
+    uint16_t *r0 = cv + (2 * y) * surface::W, *r1 = r0 + surface::W;
     const uint8_t *src = buf[y & my];
     for (int x = 0; x < W; x++) {
       uint8_t i = src[x & mx];

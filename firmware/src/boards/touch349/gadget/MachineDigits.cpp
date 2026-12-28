@@ -2,9 +2,9 @@
 #include "MachineDigits.h"
 #include <algorithm>
 #include "Theme.h"
-#include "ThemeFonts.h"
+#include "Surface.h"
+#include "../../../ui/fx/glyphs.h"
 
-using namespace vfd;
 using px::rgb;
 namespace {
 const uint8_t DIGITS[10][5] = {
@@ -26,13 +26,13 @@ uint8_t glyphRow(const uint8_t *rows, uint32_t ch, int r) { return ch == '0' && 
 void MachineDigits_Draw(const std::string &s, int x, int y, int cellWidth, int height, int gap, bool hot)
 {
   bool atari = theme::current() == theme::ATARI, c64 = theme::current() == theme::C64;
-  const Font &font = c64 ? C64_FONT : AMIGA_FONT;
+  const ui::fx::Face face = c64 ? ui::fx::Face::C64 : ui::fx::Face::Amiga;
   const uint16_t wash[] = {rgb(255,255,255),rgb(154,210,132),rgb(184,199,111),rgb(112,164,178)};
   for (int pass=0; pass<3; pass++) {
     int cx=x;
     for (unsigned i=0; i<s.length(); i++,cx+=cellWidth+gap) {
       char ch=s[i];
-      const uint8_t *rows=font.rows(ch);
+      const uint8_t *rows=ui::fx::glyphRows(face, (uint8_t)ch);
       int nr=atari ? 5 : 7, nc=atari ? 3 : 8;
       for (int r=0;r<nr;r++) for (int c=0;c<nc;c++) {
         bool on=atari ? (ch==':' ? c==1 && (r==1 || r==3) : ch=='-' ? r==2 :
@@ -41,15 +41,15 @@ void MachineDigits_Draw(const std::string &s, int x, int y, int cellWidth, int h
         if (!on) continue;
         int xx=cx+c*cellWidth/nc, yy=y+r*height/nr;
         int ww=(c+1)*cellWidth/nc-c*cellWidth/nc, hh=(r+1)*height/nr-r*height/nr;
-        if (pass==0) rect(xx+4,yy+4,ww,hh,0);
+        if (pass==0) ui::fx::canvasFill(surface::canvas(), xx+4,yy+4,ww,hh,0);
         else if (pass==1) {
-          rect(xx-2,yy-2,ww+4,hh+4,hot && c64 ? rgb(104,55,43) : 0);  // also on the 2600: its light digits sit on snow skies
+          ui::fx::canvasFill(surface::canvas(), xx-2,yy-2,ww+4,hh+4,hot && c64 ? rgb(104,55,43) : 0);  // also on the 2600: its light digits sit on snow skies
         } else if (c64 || atari) {
           uint16_t col=c64 ? (hot ? rgb(184,105,98) : wash[std::min(r/2,3)]) :
             hot ? (r<3 ? rgb(252,188,148) : rgb(208,128,92)) : rgb(236-r*24,236-r*16,236-r*9);
-          rect(xx,yy,ww,hh,col);
+          ui::fx::canvasFill(surface::canvas(), xx,yy,ww,hh,col);
         } else for (int j=0;j<hh;j+=2)
-          rect(xx,yy+j,ww,std::min(2,hh-j),hot ? rgb(255,153,0) : chrome((yy+j-y)*12/height));
+          ui::fx::canvasFill(surface::canvas(), xx,yy+j,ww,std::min(2,hh-j),hot ? rgb(255,153,0) : chrome((yy+j-y)*12/height));
       }
     }
   }

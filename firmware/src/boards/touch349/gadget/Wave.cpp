@@ -11,7 +11,7 @@
 #include "../../../app/radio/Radio.h"
 #include "RetroScene.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Simulation (all in full-resolution screen pixels, 640x172)
@@ -448,7 +448,7 @@ static void drawShipReal(float pxx, float pyy, float ang)
 
 static void drawReal(const char *corner_text)
 {
-  cv = vfd::canvas();
+  cv = surface::pixels();
   buildShafts();
   for (int y = 0; y < FH; y++) {
     uint16_t *row = cv + y * FW;
@@ -522,7 +522,7 @@ static void drawReal(const char *corner_text)
     blendPx(x, 1, 175, 208, 240, 36);
     blendPx(x, FH - 1, 175, 208, 240, 70);
   }
-  if (corner_text) px::corner(corner_text, 6, vfd::DIM);
+  if (corner_text) px::corner(corner_text, 6, theme::def().pal.dim);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -752,13 +752,13 @@ static bool drawMachine(const char *corner_text, int m)
   const MachLook &lk = LOOKS[m];
   const RetroSprite *sp = RetroSprite_Get(lk.ship);
   if (!sp || !RetroPicture_Draw(lk.sky)) return false;
-  cv = vfd::canvas();
+  cv = surface::pixels();
   buildShafts();
   drawMachineWater(m);
   drawMachineParticles(m, false);
   drawMachineShip(m, sp);
   drawMachineParticles(m, true);
-  if (corner_text && *corner_text) px::corner(corner_text, 6, vfd::LIT);  // the sky is busy: the brightest ink
+  if (corner_text && *corner_text) px::corner(corner_text, 6, theme::def().pal.lit);  // the sky is busy: the brightest ink
   return true;
 }
 
@@ -929,7 +929,7 @@ static void extrasDraw()
         int x = cx + xx, y = cy + yy;
         if (gw > 1 || gh > 1) x = x / gw * gw, y = y / gh * gh;
         if (p.age > 50 && (((x / (gw * 2)) + (y / (gh * 2))) & 1)) continue;  // thinning out: a checker
-        vfd::rect(x, y, gw, gh, c);
+        ui::fx::canvasFill(surface::canvas(), x, y, gw, gh, c);
       }
     }
   }
@@ -945,21 +945,21 @@ static void extrasDraw()
     if (fabsf(u + 0.45f * whale_dir) < 0.08f) h += 8 * hf * (1 - fabsf(u + 0.45f * whale_dir) / 0.08f);  // the dorsal fin
     int ix = std::clamp(x, 0, FW - 1), top = (int)(sy[ix] - h), n = (int)h + 1;
     if (n < 2) continue;
-    vfd::rect(x, top, 1, n, body);
-    vfd::rect(x, top, 1, 3, back);
-    vfd::rect(x, top, 1, 1, shine);
+    ui::fx::canvasFill(surface::canvas(), x, top, 1, n, body);
+    ui::fx::canvasFill(surface::canvas(), x, top, 1, 3, back);
+    ui::fx::canvasFill(surface::canvas(), x, top, 1, 1, shine);
     if (x == blow_x) blow_y = top;
   }
   int ex = (int)(whale_x + 0.72f * whale_dir * HW);
-  vfd::rect(ex, (int)(sy[std::clamp(ex, 0, FW - 1)] - HH * 0.6f), 2, 2, eye);
-  vfd::rect((int)(whale_x - HW) - 2, (int)sy[std::clamp((int)(whale_x - HW), 0, FW - 1)] - 1, 5, 2, foam);
-  vfd::rect((int)(whale_x + HW) - 2, (int)sy[std::clamp((int)(whale_x + HW), 0, FW - 1)] - 1, 5, 2, foam);
+  ui::fx::canvasFill(surface::canvas(), ex, (int)(sy[std::clamp(ex, 0, FW - 1)] - HH * 0.6f), 2, 2, eye);
+  ui::fx::canvasFill(surface::canvas(), (int)(whale_x - HW) - 2, (int)sy[std::clamp((int)(whale_x - HW), 0, FW - 1)] - 1, 5, 2, foam);
+  ui::fx::canvasFill(surface::canvas(), (int)(whale_x + HW) - 2, (int)sy[std::clamp((int)(whale_x + HW), 0, FW - 1)] - 1, 5, 2, foam);
   if (whale_t > 20 && whale_t < 85 && blow_y) {  // the spout: drops up and back down in a fan
     int n = whale_t < 40 ? (whale_t - 20) * 14 / 20 : whale_t > 70 ? (85 - whale_t) * 14 / 15 : 14;
     for (int i = 0; i < n; i++) {
       float tt = fmodf(whale_t * 0.9f + i * 3, 28.0f);
       int x = blow_x + (int)(((i % 5) - 2) * tt * 0.3f), y = blow_y - (int)(tt * (1.3f - tt * 0.024f));
-      vfd::rect(x, y, 2, 2, i % 3 ? foam : ink(W5));
+      ui::fx::canvasFill(surface::canvas(), x, y, 2, 2, i % 3 ? foam : ink(W5));
     }
   }
 }

@@ -37,12 +37,11 @@
 #include "Seaside.h"
 #include "Study.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 #include "Wave.h"
 #include "../../../app/weather/Weather.h"
 #include "../../../core/Weekday.h"
 
-using namespace vfd;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // State
@@ -264,7 +263,7 @@ void Gadget_ClockView(const DateTime &now, model::ClockView &v)
 const uint16_t *Gadget_ClockArt()
 {
   if (theme::current() == theme::VFD || theme::current() == theme::C64) return nullptr;
-  return RetroWorld_Draw() ? canvas() : nullptr;
+  return RetroWorld_Draw() ? surface::pixels() : nullptr;
 }
 
 void Gadget_Overlays(int &volume, std::string &banner_line)
@@ -334,9 +333,9 @@ void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art)
     art.picture_changed = fresh || last_theme != theme::AMIGA || world;
     if (art.picture_changed) {
       world = !RetroPicture_Draw("radio_amiga");
-      if (world && !RetroWorld_Draw()) clear();
+      if (world && !RetroWorld_Draw()) surface::clear(theme::def().pal.bg);
     }
-    art.picture = canvas();
+    art.picture = surface::pixels();
   }
   last_theme = theme::current();
   art.companion = RadioFace_Companion(cells, art.unlit, art.glow_key, art.glow) ? cells : nullptr;
@@ -406,8 +405,8 @@ static void cloudRow(uint32_t t, int n, int w, int h, int y, float speed, int se
 // A low, closed cloud deck for rain and snow: two layers, the front one lit.
 static void overcast(uint32_t t, bool flash)
 {
-  cloudRow(t, 4, 40, 16, -6, 0.5f, 11, GHOST, DIM);
-  cloudRow(t, 3, 48, 18, -2, 0.9f, 40, flash ? DIM : HALO, flash ? HOT : LIT);
+  cloudRow(t, 4, 40, 16, -6, 0.5f, 11, theme::def().pal.ghost, theme::def().pal.dim);
+  cloudRow(t, 3, 48, 18, -2, 0.9f, 40, flash ? theme::def().pal.dim : theme::def().pal.halo, flash ? theme::def().pal.hot : theme::def().pal.lit);
 }
 
 static void sun(int cx, int cy, int rad, uint32_t t)
@@ -415,13 +414,13 @@ static void sun(int cx, int cy, int rad, uint32_t t)
   for (int k = 0; k < 12; k++) {  // rays, turning slowly
     float a = k * M_PI / 6 + t * 0.00012f;
     int len = k % 2 ? 2 : 4;
-    for (int d = rad + 3; d < rad + 3 + len; d++) put(cx + lroundf(cosf(a) * d), cy + lroundf(sinf(a) * d), DIM);
+    for (int d = rad + 3; d < rad + 3 + len; d++) put(cx + lroundf(cosf(a) * d), cy + lroundf(sinf(a) * d), theme::def().pal.dim);
   }
   for (int r = -rad; r <= rad; r++) {
     // synthwave stripes, wider towards the bottom
     if (r > rad / 4 && ((r - rad / 4) % 3 == 1 || (r > rad / 2 && (r - rad / 4) % 3 == 2))) continue;
     for (int c = -rad; c <= rad; c++) {
-      if (c * c + r * r <= rad * rad + rad) put(cx + c, cy + r, HOT);
+      if (c * c + r * r <= rad * rad + rad) put(cx + c, cy + r, theme::def().pal.hot);
     }
   }
 }
@@ -432,7 +431,7 @@ static void stars(uint32_t t, int n)
     uint32_t h = hash32(i + 1);
     int c = h % SKY_C, r = (h >> 8) % SKY_R;
     uint32_t tw = (t / 400 + (h >> 16)) % 9;
-    if (tw < 7) put(c, r, tw == 0 ? LIT : (i % 3 ? GHOST : DIM));
+    if (tw < 7) put(c, r, tw == 0 ? theme::def().pal.lit : (i % 3 ? theme::def().pal.ghost : theme::def().pal.dim));
   }
   uint32_t ph = t % 11000;  // a shooting star every 11 s
   if (ph < 700) {
@@ -442,7 +441,7 @@ static void stars(uint32_t t, int n)
     for (int k = 0; k < 6; k++) {
       float q = p - k * 0.04f;
       if (q < 0) break;
-      put(c0 + lroundf(q * 40), r0 + lroundf(q * 14), k == 0 ? HOT : DIM);
+      put(c0 + lroundf(q * 40), r0 + lroundf(q * 14), k == 0 ? theme::def().pal.hot : theme::def().pal.dim);
     }
   }
 }
@@ -453,7 +452,7 @@ static void moon(int cx, int cy, int rad)
     for (int c = -rad; c <= rad; c++) {
       if (c * c + r * r > rad * rad + rad) continue;
       int bc = c - rad / 2 - 1, br = r + rad / 3;  // the bite that makes it a crescent
-      put(cx + c, cy + r, bc * bc + br * br <= rad * rad ? GHOST : LIT);
+      put(cx + c, cy + r, bc * bc + br * br <= rad * rad ? theme::def().pal.ghost : theme::def().pal.lit);
     }
   }
 }
@@ -465,8 +464,8 @@ static void rain(uint32_t t, int n, float rows_per_s, float slant, bool streak)
     float y = 8 + wrap((h >> 8) % 26 + t * rows_per_s / 1000.0f, 27);
     float x = (h % (SKY_C + 12)) - (y - 8) * slant;
     int c = lroundf(x), r = (int)y;
-    put(c, r, LIT);
-    if (streak) put(lroundf(x + slant), r - 1, DIM);
+    put(c, r, theme::def().pal.lit);
+    if (streak) put(lroundf(x + slant), r - 1, theme::def().pal.dim);
   }
 }
 
@@ -477,13 +476,13 @@ static void snow(uint32_t t)
     float y = 9 + wrap((h >> 8) % 25 + t * 3.2f / 1000.0f * (1 + (h >> 20) % 3 * 0.3f), 26);
     int c = lroundf((h % SKY_C) + sinf(t * 0.0012f + i) * 1.6f), r = (int)y;
     if (i % 3 == 0) {  // a big flake
-      put(c, r, LIT);
-      put(c - 1, r, DIM);
-      put(c + 1, r, DIM);
-      put(c, r - 1, DIM);
-      put(c, r + 1, DIM);
+      put(c, r, theme::def().pal.lit);
+      put(c - 1, r, theme::def().pal.dim);
+      put(c + 1, r, theme::def().pal.dim);
+      put(c, r - 1, theme::def().pal.dim);
+      put(c, r + 1, theme::def().pal.dim);
     } else {
-      put(c, r, i % 2 ? LIT : DIM);
+      put(c, r, i % 2 ? theme::def().pal.lit : theme::def().pal.dim);
     }
   }
 }
@@ -497,9 +496,9 @@ static bool bolt(uint32_t t)
   int c = 14 + hash32(seed) % 76;
   for (int r = 12; r < SKY_R; r++) {
     c += (int)(hash32(seed * 31 + r) % 3) - 1;
-    put(c, r, HOT);
+    put(c, r, theme::def().pal.hot);
     if (r == 20) {  // a short fork
-      for (int k = 1; k < 6; k++) put(c + k, r + k, HOT);
+      for (int k = 1; k < 6; k++) put(c + k, r + k, theme::def().pal.hot);
     }
   }
   return ph < 90;
@@ -512,7 +511,7 @@ static void fog(uint32_t t)
     float off = t * (0.8f + k * 0.25f) / 1000.0f * (k % 2 ? 1 : -1);
     int len = 9 + (k * 5) % 8;
     for (int c = 0; c < SKY_C; c++) {
-      if (wrap(c + off + k * 7, 24) < len) put(c, r, k % 2 ? DIM : HALO);
+      if (wrap(c + off + k * 7, 24) < len) put(c, r, k % 2 ? theme::def().pal.dim : theme::def().pal.halo);
     }
   }
 }
@@ -538,12 +537,12 @@ static void skyCells(Sky s, bool day)
         stars(t, 40);
         moon(34, 12, 8);
       }
-      cloudRow(t, 2, 40, 16, 13, 1.1f, 30, HALO, LIT);
+      cloudRow(t, 2, 40, 16, 13, 1.1f, 30, theme::def().pal.halo, theme::def().pal.lit);
       break;
     case Sky::Cloud:
-      cloudRow(t, 4, 40, 16, 0, 0.5f, 11, GHOST, DIM);
-      cloudRow(t, 3, 48, 18, 9, 0.9f, 40, HALO, LIT);
-      cloudRow(t, 2, 44, 17, 18, 1.4f, 77, HALO, LIT);
+      cloudRow(t, 4, 40, 16, 0, 0.5f, 11, theme::def().pal.ghost, theme::def().pal.dim);
+      cloudRow(t, 3, 48, 18, 9, 0.9f, 40, theme::def().pal.halo, theme::def().pal.lit);
+      cloudRow(t, 2, 44, 17, 18, 1.4f, 77, theme::def().pal.halo, theme::def().pal.lit);
       break;
     case Sky::Fog: fog(t); break;
     case Sky::Drizzle:
@@ -626,11 +625,11 @@ void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art)
   if (theme::current() == theme::VFD) {
     skyCells(s, day);
     art.sky = &sky[0][0];
-    art.sky_unlit = FAINT;
-    art.glow_key[0] = LIT;
-    art.glow_key[1] = HOT;
-    art.glow[0] = HALO;
-    art.glow[1] = HOTH;
+    art.sky_unlit = theme::def().pal.faint;
+    art.glow_key[0] = theme::def().pal.lit;
+    art.glow_key[1] = theme::def().pal.hot;
+    art.glow[0] = theme::def().pal.halo;
+    art.glow[1] = theme::def().pal.hoth;
     return;
   }
   art.picture = WeatherFaces_Art(s, day, fresh, art.picture_changed);
@@ -675,12 +674,12 @@ const uint16_t *Gadget_TimerArt(bool fresh, bool &changed)
   if (changed) {
     auto id = theme::current();
     const char *pic = id == theme::C64 ? "timer_c64" : id == theme::AMIGA ? "timer_amiga" : id == theme::ATARI ? "timer_atari" : nullptr;
-    if (!pic || !RetroPicture_Draw(pic)) clear();
+    if (!pic || !RetroPicture_Draw(pic)) surface::clear(theme::def().pal.bg);
     Rocket_Draw(done, launch);
     last_theme = theme::current();
     last_done = done;
   }
-  return canvas();
+  return surface::pixels();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -689,7 +688,7 @@ const uint16_t *Gadget_TimerArt(bool fresh, bool &changed)
 
 void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
 {
-  vfd::begin(canvas);
+  surface::set(canvas);
   assets::begin();
   settings::begin();
   prefs.begin("gadget", false);
@@ -814,7 +813,7 @@ bool Gadget_IsScene(Mode m)
          m == Mode::Wave || m == Mode::Lava || m == Mode::Hourglass;
 }
 
-// One frame of the current scene, simulation and drawing as before, into the canvas (whatever buffer vfd::canvas() is).
+// One frame of the current scene, simulation and drawing as before, into the canvas (whatever buffer surface::pixels() is).
 static DateTime scene_now;
 static bool scene_pending = false, canvas_has_scene = false;
 static uint32_t scene_raster_us = 0;
@@ -860,18 +859,18 @@ void Gadget_SceneView(const DateTime &now, model::SceneView &v)
 static void sceneRaster(void *, uint16_t *dst, int stride, int x0, int y0, int x1, int y1)
 {
   int64_t t0 = esp_timer_get_time();
-  uint16_t *cv = canvas();
-  if (scene_pending && stride == vfd::W && x0 == 0 && y0 == 0 && x1 == vfd::W - 1 && y1 == vfd::H - 1) {
-    vfd::begin(dst);
+  uint16_t *cv = surface::pixels();
+  if (scene_pending && stride == surface::W && x0 == 0 && y0 == 0 && x1 == surface::W - 1 && y1 == surface::H - 1) {
+    surface::set(dst);
     sceneDraw();
-    vfd::begin(cv);
+    surface::set(cv);
     scene_pending = canvas_has_scene = false;
   } else {
     if (scene_pending || !canvas_has_scene) sceneDraw();
     scene_pending = false;
     canvas_has_scene = true;
     for (int y = y0; y <= y1; y++)
-      memcpy(dst + (y - y0) * stride, cv + y * vfd::W + x0, (x1 - x0 + 1) * sizeof(uint16_t));
+      memcpy(dst + (y - y0) * stride, cv + y * surface::W + x0, (x1 - x0 + 1) * sizeof(uint16_t));
   }
   scene_raster_us += (uint32_t)(esp_timer_get_time() - t0);
 }

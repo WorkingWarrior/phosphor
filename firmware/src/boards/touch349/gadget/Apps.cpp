@@ -12,10 +12,9 @@
 #include "Theme.h"
 #include "GameFener.h"
 #include "ToolApps.h"
-#include "Vfd.h"
+#include "Surface.h"
 #include "../../../ui/screens/menu_screen.h"
 
-using namespace vfd;
 
 static const App *const TOOLS[] = { &APP_LEVEL, &APP_COIN, &APP_BREATHE, &APP_SCORE, &APP_LAMP };
 // The Play page joins the ring once this lists a game.
@@ -57,7 +56,7 @@ void Apps_Disc(int cx, int cy, int r, uint16_t color)
 {
   for (int dy = -r; dy <= r; dy++) {
     int dx = (int)sqrtf((float)(r * r - dy * dy) + 0.5f);
-    rect(cx - dx, cy + dy, 2 * dx + 1, 1, color);
+    ui::fx::canvasFill(surface::canvas(), cx - dx, cy + dy, 2 * dx + 1, 1, color);
   }
 }
 

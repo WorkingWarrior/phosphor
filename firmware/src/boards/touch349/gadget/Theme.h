@@ -1,12 +1,13 @@
 #pragma once
 
-// The gadget's look as one setting: palette, font and VFD effects of the drawing kit (Vfd.h), and the color mode of the
-// pixel scenes (Px.h), so every page looks as if it ran on that machine. Stored in NVS namespace "theme".
+// The gadget's look as one setting: palette and VFD effects of what the legacy scenes and pictures draw (Surface.h,
+// ui/fx/canvas), and the color mode of the pixel scenes (Px.h), so every page looks as if it ran on that machine.
+// Stored in NVS namespace "theme".
 
 #include <stdint.h>
 #include <string>
 #include "Px.h"
-#include "Vfd.h"
+#include "../../../ui/fx/canvas.h"
 
 namespace theme {
 
@@ -20,7 +21,7 @@ struct Def {
   const char *key;   // HTTP / settings name
   const char *name;  // shown on the device
   Palette pal;
-  vfd::Style style;
+  ui::fx::Effects effects;  // text always in the VFD face
   px::Theme scenes;  // scene colors when "natural scenes" is off
   uint16_t border;   // frame color drawn around every page, 0 = none
   uint8_t border_w;  // its width in px

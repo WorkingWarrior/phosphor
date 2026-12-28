@@ -13,9 +13,8 @@
 #include "../../../app/radio/Radio.h"
 #include "../../../app/settings/Settings.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 
-using namespace vfd;
 using namespace runner;
 
 // Endless runner. A small courier runs right over a scrolling ground. Touch the TOP half of the screen to jump (the press
@@ -96,7 +95,7 @@ uint32_t raster_us = 0;
 
 int64_t nowMs() { return esp_timer_get_time() / 1000; }
 int sc() { return theme::current() == theme::C64 ? 5 : 4; }
-float viewCells() { return (float)W / sc(); }
+float viewCells() { return (float)surface::W / sc(); }
 
 void openPrefs()
 {
@@ -119,7 +118,7 @@ struct Look {
 void drawSprite(const char *const *rows, int n, int x, int ybottom, int s, const Look &lk, bool flip = false)
 {
   int top = ybottom - n * s;
-  for (int pass = lk.outline && style().glow ? 0 : 1; pass < 2; pass++) {
+  for (int pass = lk.outline && theme::def().effects.glow ? 0 : 1; pass < 2; pass++) {
     for (int j = 0; j < n; j++) {
       int len = strlen(rows[j]);
       for (int i = 0; i < len; i++) {
@@ -132,10 +131,10 @@ void drawSprite(const char *const *rows, int n, int x, int ybottom, int s, const
           if (!edge) continue;
         }
         if (pass == 0) {
-          rect(x + ii * s - 1, top + j * s - 1, s + 2, s + 2, lk.halo);
+          ui::fx::canvasFill(surface::canvas(), x + ii * s - 1, top + j * s - 1, s + 2, s + 2, lk.halo);
         } else {
           uint16_t col = c == 'o' ? lk.accent : (lk.band && (j & 1)) ? lk.band : lk.body;
-          rect(x + ii * s, top + j * s, s, s, col);
+          ui::fx::canvasFill(surface::canvas(), x + ii * s, top + j * s, s, s, col);
         }
       }
     }
@@ -185,7 +184,7 @@ Scene sceneFor(int z)
   switch (theme::current()) {
     case theme::C64:  // flat sky, the 16 colors of the machine
       switch (z) {
-        case 0: s = { BG, BG, 0, rgb(108, 94, 181), 0xFFFF, 0xFFFF, rgb(88, 141, 67), rgb(111, 79, 37), rgb(67, 57, 0), 0 }; break;
+        case 0: s = { theme::def().pal.bg, theme::def().pal.bg, 0, rgb(108, 94, 181), 0xFFFF, 0xFFFF, rgb(88, 141, 67), rgb(111, 79, 37), rgb(67, 57, 0), 0 }; break;
         case 1: s = { rgb(112, 164, 178), 0, rgb(184, 199, 111), rgb(184, 105, 98), rgb(88, 141, 67), 0xFFFF, rgb(184, 199, 111), rgb(111, 79, 37), rgb(67, 57, 0), 0 }; break;
         case 2: s = { 0, 0, rgb(149, 149, 149), rgb(68, 68, 68), rgb(108, 94, 181), rgb(184, 199, 111), rgb(149, 149, 149), rgb(68, 68, 68), 0, 0 }; break;
         default: s = { rgb(108, 94, 181), 0, 0, 0xFFFF, rgb(88, 141, 67), 0xFFFF, 0xFFFF, rgb(112, 164, 178), rgb(149, 149, 149), 0 }; break;
@@ -212,12 +211,12 @@ Scene sceneFor(int z)
       break;
     default:  // VFD: dark glass, everything is unlit ghost except the horizon
       switch (z) {
-        case 1: s = { BG, BG, DIM, GHOST, GHOST, DIM, LIT, BG, GHOST, 0 }; break;
-        case 2: s = { BG, BG, DIM, GHOST, FAINT, DIM, LIT, BG, GHOST, 0 }; break;
-        case 3: s = { BG, BG, 0, GHOST, GHOST, DIM, LIT, BG, GHOST, 0 }; break;
-        default: s = { BG, BG, 0, GHOST, GHOST, DIM, LIT, BG, GHOST, 0 }; break;
+        case 1: s = { theme::def().pal.bg, theme::def().pal.bg, theme::def().pal.dim, theme::def().pal.ghost, theme::def().pal.ghost, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
+        case 2: s = { theme::def().pal.bg, theme::def().pal.bg, theme::def().pal.dim, theme::def().pal.ghost, theme::def().pal.faint, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
+        case 3: s = { theme::def().pal.bg, theme::def().pal.bg, 0, theme::def().pal.ghost, theme::def().pal.ghost, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
+        default: s = { theme::def().pal.bg, theme::def().pal.bg, 0, theme::def().pal.ghost, theme::def().pal.ghost, theme::def().pal.dim, theme::def().pal.lit, theme::def().pal.bg, theme::def().pal.ghost, 0 }; break;
       }
-      s.hole = BG;
+      s.hole = theme::def().pal.bg;
       break;
   }
   return s;
@@ -227,39 +226,39 @@ void tri(int cx, int base, int w, int h, uint16_t c)  // stepped triangle
 {
   for (int yy = 0; yy < h; yy += 4) {
     int ww = w * (yy + 4) / h;
-    rect(cx - ww / 2, base - h + yy, ww, 4, c);
+    ui::fx::canvasFill(surface::canvas(), cx - ww / 2, base - h + yy, ww, 4, c);
   }
 }
 
 void sunAt(int cx, int cy, int r, uint16_t c)  // the 2600 has no round shapes
 {
-  if (theme::current() == theme::ATARI) rect(cx - r, cy - r, 2 * r, 2 * r, c);
+  if (theme::current() == theme::ATARI) ui::fx::canvasFill(surface::canvas(), cx - r, cy - r, 2 * r, 2 * r, c);
   else Apps_Disc(cx, cy, r, c);
 }
 
 void cloud(int cx, int cy, uint16_t c)
 {
   if (theme::current() == theme::ATARI) {  // wide playfield blocks
-    rect(cx, cy, 64, 12, c);
-    rect(cx + 16, cy - 8, 32, 8, c);
+    ui::fx::canvasFill(surface::canvas(), cx, cy, 64, 12, c);
+    ui::fx::canvasFill(surface::canvas(), cx + 16, cy - 8, 32, 8, c);
     return;
   }
   // x and width of each row, top down: two puffs on a flat base (C64 double-wide pixels, Amiga finer rows)
   static const uint8_t PUFF[][2] = { { 28, 12 }, { 22, 24 }, { 18, 32 }, { 10, 44 }, { 6, 56 }, { 2, 64 }, { 0, 68 }, { 2, 64 }, { 8, 52 } };
   int rh = theme::current() == theme::C64 ? 4 : 3, y = cy - 12;
   for (auto &r : PUFF) {
-    rect(cx + r[0], y, r[1], rh, c);
+    ui::fx::canvasFill(surface::canvas(), cx + r[0], y, r[1], rh, c);
     y += rh;
   }
 }
 
 void building(int x, int base, int w, int h, uint16_t c, uint16_t win)
 {
-  rect(x, base - h, w, h, c);
+  ui::fx::canvasFill(surface::canvas(), x, base - h, w, h, c);
   if (!win) return;
   for (int yy = base - h + 8; yy < base - 8; yy += 12) {
     for (int xx = x + 6; xx < x + w - 8; xx += 10) {
-      if (((xx * 7 + yy * 3) >> 3) & 1) rect(xx, yy, 4, 5, win);
+      if (((xx * 7 + yy * 3) >> 3) & 1) ui::fx::canvasFill(surface::canvas(), xx, yy, 4, 5, win);
     }
   }
 }
@@ -267,17 +266,17 @@ void building(int x, int base, int w, int h, uint16_t c, uint16_t win)
 void pine(int cx, int base, int h, uint16_t c, uint16_t snow)
 {
   tri(cx, base - 6, h * 2 / 3, h - 6, c);
-  rect(cx - 2, base - 6, 4, 6, c);
-  if (snow) rect(cx - 2, base - h, 4, 4, snow);
+  ui::fx::canvasFill(surface::canvas(), cx - 2, base - 6, 4, 6, c);
+  if (snow) ui::fx::canvasFill(surface::canvas(), cx - 2, base - h, 4, 4, snow);
 }
 
 void cactus(int x, int base, uint16_t c)
 {
-  rect(x, base - 30, 6, 30, c);
-  rect(x - 8, base - 22, 8, 4, c);
-  rect(x - 8, base - 28, 4, 10, c);
-  rect(x + 6, base - 16, 8, 4, c);
-  rect(x + 10, base - 24, 4, 12, c);
+  ui::fx::canvasFill(surface::canvas(), x, base - 30, 6, 30, c);
+  ui::fx::canvasFill(surface::canvas(), x - 8, base - 22, 8, 4, c);
+  ui::fx::canvasFill(surface::canvas(), x - 8, base - 28, 4, 10, c);
+  ui::fx::canvasFill(surface::canvas(), x + 6, base - 16, 8, 4, c);
+  ui::fx::canvasFill(surface::canvas(), x + 10, base - 24, 4, 12, c);
 }
 
 // Backdrop props of a zone, two layers sliding at different speeds.
@@ -287,7 +286,7 @@ void drawProps(int z, int cell, const Scene &sn, bool vfd)
     case 0:  // hills and clouds (VFD: far stars)
       for (int k = 0; k < 4; k++) tri(pmod(k * 260 + 40 - cell / 8, 1040) - 200, GROUND_Y, 200, 34 + (k * 17) % 22, sn.far_c);
       if (vfd) {
-        for (int k = 0; k < 6; k++) rect(pmod(k * 131 - cell / 8, 760) - 60, 24 + (k * 37) % 70, 3, 3, sn.near_c);
+        for (int k = 0; k < 6; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 131 - cell / 8, 760) - 60, 24 + (k * 37) % 70, 3, 3, sn.near_c);
       } else {
         for (int k = 0; k < 3; k++) cloud(pmod(k * 230 + 60 - cell / 6, 760) - 100, 30 + k * 16, theme::current() == theme::C64 ? px::rgb(108, 94, 181) : sn.near_c);  // white would hide the score
       }
@@ -295,13 +294,13 @@ void drawProps(int z, int cell, const Scene &sn, bool vfd)
     case 1:  // desert: mesas, a few cacti, the sun
       if (sn.sun && !vfd) sunAt(470, 70, 26, sn.sun);
       if (vfd) {
-        Apps_Disc(480, 66, 20, GHOST);
-        Apps_Disc(480, 66, 16, BG);
+        Apps_Disc(480, 66, 20, theme::def().pal.ghost);
+        Apps_Disc(480, 66, 16, theme::def().pal.bg);
       }
       for (int k = 0; k < 3; k++) {
         int x = pmod(k * 330 - cell / 8, 990) - 150, h = 40 + (k * 13) % 20;
-        rect(x, GROUND_Y - h, 120, h, sn.far_c);
-        rect(x + 14, GROUND_Y - h - 8, 92, 8, sn.far_c);
+        ui::fx::canvasFill(surface::canvas(), x, GROUND_Y - h, 120, h, sn.far_c);
+        ui::fx::canvasFill(surface::canvas(), x + 14, GROUND_Y - h - 8, 92, 8, sn.far_c);
       }
       for (int k = 0; k < 3; k++) cactus(pmod(k * 250 + 90 - cell / 3, 750) - 60, GROUND_Y, sn.near_c);
       break;
@@ -323,7 +322,7 @@ void drawProps(int z, int cell, const Scene &sn, bool vfd)
       }
       for (int k = 0; k < 6; k++) pine(pmod(k * 150 + 30 - cell / 3, 900) - 40, GROUND_Y, 36 + (k * 7) % 12, sn.near_c, sn.win);
       int64_t t = (esp_timer_get_time() / 1000);
-      for (int k = 0; k < 18; k++) rect(pmod(k * 97 - cell / 3 + (int)(t / 30), 700) - 30, 6 + pmod(k * 41 + (int)(t / 22), 136), 2, 2, sn.win ? sn.win : 0xFFFF);
+      for (int k = 0; k < 18; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 97 - cell / 3 + (int)(t / 30), 700) - 30, 6 + pmod(k * 41 + (int)(t / 22), 136), 2, 2, sn.win ? sn.win : 0xFFFF);
       break;
     }
   }
@@ -336,11 +335,11 @@ void drawBackground(int z, int cell)
   bool vfd = theme::current() == theme::VFD;
   switch (theme::current()) {
     case theme::C64: {
-      clear(sn.sky);
+      surface::clear(sn.sky);
       drawProps(z, cell, sn, false);
-      rect(0, GROUND_Y, W, 8, sn.g_top);
-      rect(0, GROUND_Y + 8, W, H - GROUND_Y - 8, sn.g_body);
-      for (int k = 0; k < 14; k++) rect(pmod(k * 61 - cell, 700) - 30, GROUND_Y + 14 + (k % 3) * 6, 8, 4, sn.g_dot);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y, surface::W, 8, sn.g_top);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y + 8, surface::W, surface::H - GROUND_Y - 8, sn.g_body);
+      for (int k = 0; k < 14; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 61 - cell, 700) - 30, GROUND_Y + 14 + (k % 3) * 6, 8, 4, sn.g_dot);
       break;
     }
     case theme::AMIGA: {  // copper bars: the sky is a gradient written scanline by scanline, 12-bit colors
@@ -354,40 +353,40 @@ void drawBackground(int z, int cell)
           c = mix(sn.sky, sn.sky2, t);
           c = rgb12(((c >> 11) & 31) << 3, ((c >> 5) & 63) << 2, (c & 31) << 3);
         }
-        rect(0, yy, W, 4, c);
+        ui::fx::canvasFill(surface::canvas(), 0, yy, surface::W, 4, c);
       }
       if (z == 0) {
         Apps_Disc(470, GROUND_Y - 6, 30, sn.sun);
-        for (int k = 0; k < 4; k++) rect(430, GROUND_Y - 22 + k * 6, 80, 2 + k, sn.far_c);  // the sun is striped
+        for (int k = 0; k < 4; k++) ui::fx::canvasFill(surface::canvas(), 430, GROUND_Y - 22 + k * 6, 80, 2 + k, sn.far_c);  // the sun is striped
         for (int k = 0; k < 3; k++) tri(pmod(k * 300 + 40 - cell / 8, 900) - 150, GROUND_Y, 160, 26, rgb12(153, 51, 0));
       } else {
         drawProps(z, cell, sn, false);
       }
-      rect(0, GROUND_Y, W, H - GROUND_Y, sn.g_body);
-      rect(0, GROUND_Y, W, 3, sn.g_top);
-      for (int k = 0; k < 10; k++) rect(pmod(k * 77 - cell, 700) - 20, GROUND_Y + 10 + (k % 3) * 5, 14, 2, sn.g_dot);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y, surface::W, surface::H - GROUND_Y, sn.g_body);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y, surface::W, 3, sn.g_top);
+      for (int k = 0; k < 10; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 77 - cell, 700) - 20, GROUND_Y + 10 + (k % 3) * 5, 14, 2, sn.g_dot);
       break;
     }
     case theme::ATARI: {  // flat sky bands and a striped ground, nothing finer than a 2600 could do
-      clear(px::rgb(0, 0, 0));
-      for (int k = 0; k < 6; k++) rect(0, 24 + k * 14, W, 5, k < 3 ? sn.sky : sn.sky2);
+      surface::clear(px::rgb(0, 0, 0));
+      for (int k = 0; k < 6; k++) ui::fx::canvasFill(surface::canvas(), 0, 24 + k * 14, surface::W, 5, k < 3 ? sn.sky : sn.sky2);
       if (z == 0) {
-        rect(300, 30, 54, 54, sn.sun);
-        for (int k = 0; k < 5; k++) rect(300, 42 + k * 10, 54, 3, px::rgb(0, 0, 0));
+        ui::fx::canvasFill(surface::canvas(), 300, 30, 54, 54, sn.sun);
+        for (int k = 0; k < 5; k++) ui::fx::canvasFill(surface::canvas(), 300, 42 + k * 10, 54, 3, px::rgb(0, 0, 0));
       } else {
         drawProps(z, cell, sn, false);
       }
-      for (int yy = GROUND_Y; yy < H; yy += 6) rect(0, yy, W, 6, ((yy - GROUND_Y) / 6) & 1 ? sn.g_body : sn.g_top);
-      for (int k = 0; k < 9; k++) rect(pmod(k * 83 - cell, 700) - 20, GROUND_Y + 6, 24, 6, sn.g_dot);
+      for (int yy = GROUND_Y; yy < surface::H; yy += 6) ui::fx::canvasFill(surface::canvas(), 0, yy, surface::W, 6, ((yy - GROUND_Y) / 6) & 1 ? sn.g_body : sn.g_top);
+      for (int k = 0; k < 9; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 83 - cell, 700) - 20, GROUND_Y + 6, 24, 6, sn.g_dot);
       break;
     }
     default: {  // VFD: dark glass, a glowing horizon, dim ticks that slide by
-      clear();
+      surface::clear(theme::def().pal.bg);
       drawProps(z, cell, sn, true);
-      rect(0, GROUND_Y - 1, W, 4, HALO);
-      rect(0, GROUND_Y, W, 1, LIT);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y - 1, surface::W, 4, theme::def().pal.halo);
+      ui::fx::canvasFill(surface::canvas(), 0, GROUND_Y, surface::W, 1, theme::def().pal.lit);
       int tw = z == 1 ? 6 : z == 2 ? 26 : z == 3 ? 3 : 18;  // the ticks differ by zone
-      for (int k = 0; k < 12; k++) rect(pmod(k * 58 - cell, 700) - 30, GROUND_Y + 7 + (k % 3) * 6, tw, z == 3 ? 3 : 2, GHOST);
+      for (int k = 0; k < 12; k++) ui::fx::canvasFill(surface::canvas(), pmod(k * 58 - cell, 700) - 30, GROUND_Y + 7 + (k % 3) * 6, tw, z == 3 ? 3 : 2, theme::def().pal.ghost);
       break;
     }
   }
@@ -401,7 +400,7 @@ Look runnerLook()
     case theme::C64: return { 0xFFFF, rgb(184, 105, 98), 0, false, 0 };
     case theme::AMIGA: return { 0xFFFF, rgb12(255, 136, 0), 0, false, 0 };
     case theme::ATARI: return { rgb(252, 188, 116), rgb(236, 236, 236), rgb(208, 128, 92), false, 0 };
-    default: return { LIT, HOT, 0, true, HALO };
+    default: return { theme::def().pal.lit, theme::def().pal.hot, 0, true, theme::def().pal.halo };
   }
 }
 
@@ -452,8 +451,8 @@ Look obstacleLook(int type)
         default: return { rgb(200, 72, 48), rgb(252, 188, 116), rgb(160, 52, 36), false, 0 };
       }
     default:
-      if (type == PUDDLE) return { LIT, DIM, 0, true, HALO };
-      return { HOT, LIT, 0, true, HOTH };
+      if (type == PUDDLE) return { theme::def().pal.lit, theme::def().pal.dim, 0, true, theme::def().pal.halo };
+      return { theme::def().pal.hot, theme::def().pal.lit, 0, true, theme::def().pal.hoth };
   }
 }
 
@@ -470,27 +469,27 @@ void drawObstacles(float d, int s)
   for (const Ob &o : sim.obs) {
     if (!o.alive || (o.type != PIT && o.type != LEDGE)) continue;
     int x = RUNNER_SX + (int)((o.x - d) * s), w = (int)(o.w * s);
-    if (x > W || x + w < 0) continue;
+    if (x > surface::W || x + w < 0) continue;
     if (o.type == PIT) {
-      rect(x, gy, w, H - gy, sn.hole);
-      rect(x - 2, gy, 2, 10, sn.g_top);  // the rims
-      rect(x + w, gy, 2, 10, sn.g_top);
+      ui::fx::canvasFill(surface::canvas(), x, gy, w, surface::H - gy, sn.hole);
+      ui::fx::canvasFill(surface::canvas(), x - 2, gy, 2, 10, sn.g_top);  // the rims
+      ui::fx::canvasFill(surface::canvas(), x + w, gy, 2, 10, sn.g_top);
       if (theme::current() == theme::VFD) {
-        rect(x, gy - 1, w, 4, BG);
-        rect(x - 1, gy - 1, 2, 8, LIT);
-        rect(x + w - 1, gy - 1, 2, 8, LIT);
+        ui::fx::canvasFill(surface::canvas(), x, gy - 1, w, 4, theme::def().pal.bg);
+        ui::fx::canvasFill(surface::canvas(), x - 1, gy - 1, 2, 8, theme::def().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x + w - 1, gy - 1, 2, 8, theme::def().pal.lit);
       } else {
-        for (int k = 0; k < w / 16; k++) rect(x + 6 + k * 16, H - 8, 8, 4, obstacleLook(BEAM).accent);  // spikes' tips at the bottom
+        for (int k = 0; k < w / 16; k++) ui::fx::canvasFill(surface::canvas(), x + 6 + k * 16, surface::H - 8, 8, 4, obstacleLook(BEAM).accent);  // spikes' tips at the bottom
       }
     } else {
       int h = (int)(DIMS[LEDGE].ht * s);
-      rect(x, gy - h, w, h, sn.g_body);
-      rect(x, gy - h, w, 4, sn.g_top);
+      ui::fx::canvasFill(surface::canvas(), x, gy - h, w, h, sn.g_body);
+      ui::fx::canvasFill(surface::canvas(), x, gy - h, w, 4, sn.g_top);
       if (theme::current() == theme::VFD) {
-        rect(x, gy - h - 1, w, 4, HALO);
-        rect(x, gy - h, w, 1, LIT);
-        rect(x, gy - h, 1, h, LIT);
-        rect(x + w - 1, gy - h, 1, h, LIT);
+        ui::fx::canvasFill(surface::canvas(), x, gy - h - 1, w, 4, theme::def().pal.halo);
+        ui::fx::canvasFill(surface::canvas(), x, gy - h, w, 1, theme::def().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x, gy - h, 1, h, theme::def().pal.lit);
+        ui::fx::canvasFill(surface::canvas(), x + w - 1, gy - h, 1, h, theme::def().pal.lit);
       }
     }
   }
@@ -498,7 +497,7 @@ void drawObstacles(float d, int s)
     if (!o.alive || o.type == PIT || o.type == LEDGE) continue;
     int x = RUNNER_SX + (int)((o.x - d) * s);
     int w = (int)(o.w * s);
-    if (x > W + 20 || x + w < -20) continue;
+    if (x > surface::W + 20 || x + w < -20) continue;
     Look lk = obstacleLook(o.type);
     switch (o.type) {
       case PUDDLE: drawSprite(Spr SPR(PUDDLE_S), x, gy, s, lk); break;
@@ -513,7 +512,7 @@ void drawObstacles(float d, int s)
         float dxr = o.x - (sim.dist + RUN_X0);
         for (float p = dxr - 8; p > 4; p -= 9) {
           int px_ = RUNNER_SX + (int)((p + RUN_X0 + 4) * s), py_ = gy - (int)((Sim::waspY(p) + 2.2f) * s);
-          if (px_ < W) rect(px_, py_, 3, 3, guide());
+          if (px_ < surface::W) ui::fx::canvasFill(surface::canvas(), px_, py_, 3, 3, guide());
         }
         drawSprite(wing ? Spr SPR(WASP_B) : Spr SPR(WASP_A), x, gy - (int)(o.y * s), s, lk);
         break;
@@ -521,7 +520,7 @@ void drawObstacles(float d, int s)
       case BEAM: {
         int top = gy - (int)(DIMS[BEAM].hb * s) - 4 * s;  // the beam hangs from two chains
         for (int cx : { x + 3 * s, x + (int)o.w * s - 4 * s }) {
-          for (int yy = 0; yy < top; yy += 3 * s) rect(cx, yy, s, 2 * s, lk.accent);
+          for (int yy = 0; yy < top; yy += 3 * s) ui::fx::canvasFill(surface::canvas(), cx, yy, s, 2 * s, lk.accent);
         }
         drawSprite(Spr SPR(BEAM_S), x, gy - (int)(DIMS[BEAM].hb * s), s, lk);
         break;
@@ -533,7 +532,7 @@ void drawObstacles(float d, int s)
           bool show = o.t < 0.35f || ((now / 70) & 1);
           int ly = gy - (int)((low ? 2.5f : 8.5f) * s);
           if (show) {
-            for (int px_ = x - 4 * s; px_ > RUNNER_SX + 10 * s; px_ -= 7 * s) rect(px_, ly, 2 * s, 2, guide());
+            for (int px_ = x - 4 * s; px_ > RUNNER_SX + 10 * s; px_ -= 7 * s) ui::fx::canvasFill(surface::canvas(), px_, ly, 2 * s, 2, guide());
           }
         }
         const Spr &sp = low ? (drawing ? Spr SPR(ARCHER_LO_D) : Spr SPR(ARCHER_LO_I)) : (drawing ? Spr SPR(ARCHER_HI_D) : Spr SPR(ARCHER_HI_I));
@@ -578,17 +577,17 @@ void worldDraw()
 void worldRaster(void *, uint16_t *dst, int stride, int x0, int y0, int x1, int y1)
 {
   int64_t t0 = esp_timer_get_time();
-  uint16_t *cv = canvas();
-  if (stride == W && x0 == 0 && y0 == 0 && x1 == W - 1 && y1 == H - 1) {
-    vfd::begin(dst);
+  uint16_t *cv = surface::pixels();
+  if (stride == surface::W && x0 == 0 && y0 == 0 && x1 == surface::W - 1 && y1 == surface::H - 1) {
+    surface::set(dst);
     worldDraw();
-    vfd::begin(cv);
+    surface::set(cv);
     world_pending = canvas_has_world = false;
   } else {
     if (world_pending || !canvas_has_world) worldDraw();
     world_pending = false;
     canvas_has_world = true;
-    for (int y = y0; y <= y1; y++) memcpy(dst + (y - y0) * stride, cv + y * W + x0, (x1 - x0 + 1) * sizeof(uint16_t));
+    for (int y = y0; y <= y1; y++) memcpy(dst + (y - y0) * stride, cv + y * surface::W + x0, (x1 - x0 + 1) * sizeof(uint16_t));
   }
   raster_us += (uint32_t)(esp_timer_get_time() - t0);
 }
@@ -631,7 +630,7 @@ void runnerExit()
 
 // The finger edges, from the touch driver the moment it lands / lifts. In play the upper half jumps and the lower half
 // ducks right now; on the title and game-over screens a tap (the gesture below) starts a run.
-void runnerTouch(bool down, int, int y) { game.touch(down, y, H); }
+void runnerTouch(bool down, int, int y) { game.touch(down, y, surface::H); }
 
 // In play the touch is used up at touch-down, so it makes no tap or swipe on release.
 bool runnerTouchDown(int, int) { return game.touchDown(); }

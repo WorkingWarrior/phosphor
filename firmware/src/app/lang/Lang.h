@@ -5,7 +5,7 @@
 // the table shows in English. tools/check_i18n.py checks the tables against the code (build.sh runs it).
 //
 // Adding a language: a LangXx.cpp in the shape of LangPl.cpp, its Id below, its DATA_XX in ALL (Lang.cpp), the glyphs
-// its letters need (Vfd.cpp resolve(), design/themes/src/fonts.js), and the /settings page (SettingsPage.cpp).
+// its letters need (ui/fx/glyphs.cpp vfdMap(), design/themes/src/fonts.js), and the /settings page (SettingsPage.cpp).
 //
 // This header needs no Arduino and no settings: the language on screen comes from lang::current(), which the settings
 // define (Settings.cpp). The host tests (firmware/test/lang_test.cpp) define it themselves.

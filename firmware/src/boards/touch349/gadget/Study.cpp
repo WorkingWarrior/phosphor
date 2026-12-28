@@ -10,7 +10,7 @@
 #include "MachineDigits.h"
 #include "RetroScene.h"
 #include "../../../app/radio/Radio.h"
-#include "Vfd.h"
+#include "Surface.h"
 #include "../../../app/weather/Weather.h"
 #include "Theme.h"
 
@@ -358,10 +358,10 @@ uint16_t C(int r, int g, int b) { return px::rgb(r, g, b); }
 // Halves every channel: Amiga extra-half-brite, the picture dimmed inside the window.
 void halve(int x0, int y0, int x1, int y1)
 {
-  uint16_t *cv = vfd::canvas();
+  uint16_t *cv = surface::pixels();
   for (int y = y0; y < y1; y++)
     for (int x = x0; x < x1; x++) {
-      uint16_t &p = cv[y * vfd::W + x];
+      uint16_t &p = cv[y * surface::W + x];
       p = (p >> 1) & 0x7BEF;
     }
 }
@@ -387,7 +387,7 @@ void steam(const MachineStudy &m, theme::Id id)
       c = C(236, 236, 236);  // one flat block
       w = m.cw, h = m.ch;
     }
-    vfd::rect(x, y, w, h, c);
+    ui::fx::canvasFill(surface::canvas(), x, y, w, h, c);
   }
 }
 
@@ -408,36 +408,36 @@ const char *phaseLabel() { return on_break ? (done_count % 4 == 0 ? T("LONG BREA
 
 void hints(int x)
 {
-  vfd::text(T("TAP: START / PAUSE"), x, 148, 1, vfd::Ink{ vfd::DIM });
-  vfd::text(T("HOLD: RESET"), x, 158, 1, vfd::Ink{ vfd::DIM });
+  ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, T("TAP: START / PAUSE"), x, 148, 1, ui::fx::Ink{ theme::def().pal.dim });
+  ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, T("HOLD: RESET"), x, 158, 1, ui::fx::Ink{ theme::def().pal.dim });
 }
 
 void cornerText(const char *s, int right, int y, uint16_t color)
 {
-  if (s && *s) vfd::text(s, right - vfd::textWidth(s, 2), y, 2, vfd::Ink{ color });
+  if (s && *s) ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, s, right - ui::fx::textWidth(ui::fx::Face::Vfd, s, 2), y, 2, ui::fx::Ink{ color });
 }
 
 // C64: black panel, wash-blocks digits, two greens and a grey.
 void panelC64(const char *corner)
 {
   const uint16_t green = C(154, 210, 132), cyan = C(112, 164, 178), grey = C(68, 68, 68);
-  vfd::rect(MPX, 0, vfd::W - MPX, vfd::H, 0);
+  ui::fx::canvasFill(surface::canvas(), MPX, 0, surface::W - MPX, surface::H, 0);
   uint16_t pc = on_break ? cyan : green;
-  int lx = vfd::text(phaseLabel(), 448, 10, 2, vfd::Ink{ pc });
+  int lx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, phaseLabel(), 448, 10, 2, ui::fx::Ink{ pc });
   if (running) {
-    for (int k = 0; k < 7; k++) vfd::rect(lx + 10 + k, 10 + k, 1, 14 - 2 * k, C(255, 255, 255));
+    for (int k = 0; k < 7; k++) ui::fx::canvasFill(surface::canvas(), lx + 10 + k, 10 + k, 1, 14 - 2 * k, C(255, 255, 255));
   } else {
-    vfd::rect(lx + 10, 10, 4, 14, C(149, 149, 149)), vfd::rect(lx + 18, 10, 4, 14, C(149, 149, 149));
+    ui::fx::canvasFill(surface::canvas(), lx + 10, 10, 4, 14, C(149, 149, 149)), ui::fx::canvasFill(surface::canvas(), lx + 18, 10, 4, 14, C(149, 149, 149));
   }
   cornerText(corner, 630, 10, C(149, 149, 149));
   char digits[24];
   clockText(digits, sizeof(digits));
   MachineDigits_Draw(digits, 448, 36, 34, 56, 3);
   const int pw = 184, fill = progressFill(pw) / 4 * 4;
-  vfd::rect(448, 104, pw, 6, grey);
-  vfd::rect(448, 104, fill, 6, green);
-  int tx = vfd::text(T("ROUND"), 448, 122, 2, vfd::Ink{ pc });
-  for (int i = 0; i < 4; i++) vfd::rect(tx + 12 + i * 24, 122, 16, 14, roundDone(i) ? green : grey);
+  ui::fx::canvasFill(surface::canvas(), 448, 104, pw, 6, grey);
+  ui::fx::canvasFill(surface::canvas(), 448, 104, fill, 6, green);
+  int tx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, T("ROUND"), 448, 122, 2, ui::fx::Ink{ pc });
+  for (int i = 0; i < 4; i++) ui::fx::canvasFill(surface::canvas(), tx + 12 + i * 24, 122, 16, 14, roundDone(i) ? green : grey);
   hints(448);
 }
 
@@ -447,16 +447,16 @@ void panelAmiga(const char *corner)
   const uint16_t light = C(238, 238, 255), white = C(255, 255, 255);
   const int x0 = 438, y0 = 2, x1 = 634, y1 = 170;
   halve(x0, y0, x1, y1);
-  vfd::rect(x0, y0, x1 - x0, 1, light), vfd::rect(x0, y0, 1, y1 - y0, light);
-  vfd::rect(x0, y1 - 1, x1 - x0, 1, 0), vfd::rect(x1 - 1, y0, 1, y1 - y0, 0);
+  ui::fx::canvasFill(surface::canvas(), x0, y0, x1 - x0, 1, light), ui::fx::canvasFill(surface::canvas(), x0, y0, 1, y1 - y0, light);
+  ui::fx::canvasFill(surface::canvas(), x0, y1 - 1, x1 - x0, 1, 0), ui::fx::canvasFill(surface::canvas(), x1 - 1, y0, 1, y1 - y0, 0);
   // title strip: orange while focusing, cyan on a break, a light line under it
-  vfd::rect(x0 + 1, y0 + 1, x1 - x0 - 2, 22, on_break ? C(0, 119, 153) : C(204, 102, 0));
-  vfd::rect(x0 + 1, y0 + 23, x1 - x0 - 2, 1, light);
-  int lx = vfd::text(phaseLabel(), 446, 6, 2, vfd::Ink{ white });
+  ui::fx::canvasFill(surface::canvas(), x0 + 1, y0 + 1, x1 - x0 - 2, 22, on_break ? C(0, 119, 153) : C(204, 102, 0));
+  ui::fx::canvasFill(surface::canvas(), x0 + 1, y0 + 23, x1 - x0 - 2, 1, light);
+  int lx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, phaseLabel(), 446, 6, 2, ui::fx::Ink{ white });
   if (running) {
-    for (int k = 0; k < 7; k++) vfd::rect(lx + 10 + k, 6 + k, 1, 14 - 2 * k, white);
+    for (int k = 0; k < 7; k++) ui::fx::canvasFill(surface::canvas(), lx + 10 + k, 6 + k, 1, 14 - 2 * k, white);
   } else {
-    vfd::rect(lx + 10, 6, 4, 14, white), vfd::rect(lx + 18, 6, 4, 14, white);
+    ui::fx::canvasFill(surface::canvas(), lx + 10, 6, 4, 14, white), ui::fx::canvasFill(surface::canvas(), lx + 18, 6, 4, 14, white);
   }
   cornerText(corner, 626, 6, white);
   char digits[24];
@@ -464,21 +464,21 @@ void panelAmiga(const char *corner)
   MachineDigits_Draw(digits, 450, 36, 32, 56, 4);
   // progress: a sunken trough with a copper gradient (orange to yellow, 12-bit steps)
   const int bx = 448, bw = 180, by = 100, bh = 12;
-  vfd::rect(bx, by, bw, bh, 0);
-  vfd::rect(bx, by, bw, 1, C(34, 34, 51)), vfd::rect(bx, by, 1, bh, C(34, 34, 51));
-  vfd::rect(bx, by + bh - 1, bw, 1, light), vfd::rect(bx + bw - 1, by, 1, bh, light);
+  ui::fx::canvasFill(surface::canvas(), bx, by, bw, bh, 0);
+  ui::fx::canvasFill(surface::canvas(), bx, by, bw, 1, C(34, 34, 51)), ui::fx::canvasFill(surface::canvas(), bx, by, 1, bh, C(34, 34, 51));
+  ui::fx::canvasFill(surface::canvas(), bx, by + bh - 1, bw, 1, light), ui::fx::canvasFill(surface::canvas(), bx + bw - 1, by, 1, bh, light);
   const int in = bw - 4, fill = progressFill(in) & ~1;
   for (int x = 0; x < fill; x += 2) {
     int g = 136 + 85 * x / in;
-    vfd::rect(bx + 2 + x, by + 2, 2, bh - 4, C(255, (g & 0xF0) | (g >> 4), 0));
+    ui::fx::canvasFill(surface::canvas(), bx + 2 + x, by + 2, 2, bh - 4, C(255, (g & 0xF0) | (g >> 4), 0));
   }
-  int tx = vfd::text(T("ROUND"), 446, 122, 2, vfd::Ink{ light });
+  int tx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, T("ROUND"), 446, 122, 2, ui::fx::Ink{ light });
   for (int i = 0; i < 4; i++) {
     int x = tx + 12 + i * 24, y = 121;
     bool on = roundDone(i);
-    vfd::rect(x, y, 18, 16, on ? C(255, 153, 0) : C(102, 102, 119));
-    vfd::rect(x, y, 18, 1, on ? C(255, 221, 136) : C(34, 34, 51)), vfd::rect(x, y, 1, 16, on ? C(255, 221, 136) : C(34, 34, 51));
-    vfd::rect(x, y + 15, 18, 1, on ? C(153, 68, 0) : C(170, 170, 187)), vfd::rect(x + 17, y, 1, 16, on ? C(153, 68, 0) : C(170, 170, 187));
+    ui::fx::canvasFill(surface::canvas(), x, y, 18, 16, on ? C(255, 153, 0) : C(102, 102, 119));
+    ui::fx::canvasFill(surface::canvas(), x, y, 18, 1, on ? C(255, 221, 136) : C(34, 34, 51)), ui::fx::canvasFill(surface::canvas(), x, y, 1, 16, on ? C(255, 221, 136) : C(34, 34, 51));
+    ui::fx::canvasFill(surface::canvas(), x, y + 15, 18, 1, on ? C(153, 68, 0) : C(170, 170, 187)), ui::fx::canvasFill(surface::canvas(), x + 17, y, 1, 16, on ? C(153, 68, 0) : C(170, 170, 187));
   }
   hints(446);
 }
@@ -487,24 +487,24 @@ void panelAmiga(const char *corner)
 void panelAtari(const char *corner)
 {
   const uint16_t warm = C(252, 188, 148), mint = C(184, 252, 184), grey = C(68, 68, 68);
-  vfd::rect(MPX, 0, vfd::W - MPX, vfd::H, 0);
+  ui::fx::canvasFill(surface::canvas(), MPX, 0, surface::W - MPX, surface::H, 0);
   uint16_t pc = on_break ? mint : warm;
-  int lx = vfd::text(phaseLabel(), 448, 10, 2, vfd::Ink{ pc });
+  int lx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, phaseLabel(), 448, 10, 2, ui::fx::Ink{ pc });
   if (running) {  // stepped play triangle
     static const int8_t TW[4] = { 8, 16, 16, 8 };
-    for (int j = 0; j < 4; j++) vfd::rect(lx + 8, 8 + j * 4, TW[j], 4, warm);
+    for (int j = 0; j < 4; j++) ui::fx::canvasFill(surface::canvas(), lx + 8, 8 + j * 4, TW[j], 4, warm);
   } else {
-    vfd::rect(lx + 8, 8, 8, 16, grey), vfd::rect(lx + 24, 8, 8, 16, grey);
+    ui::fx::canvasFill(surface::canvas(), lx + 8, 8, 8, 16, grey), ui::fx::canvasFill(surface::canvas(), lx + 24, 8, 8, 16, grey);
   }
   cornerText(corner, 632, 10, warm);
   char digits[24];
   clockText(digits, sizeof(digits));
   MachineDigits_Draw(digits, 456, 36, 24, 60, 8);
   const int pw = 176, fill = progressFill(pw) / 8 * 8;
-  vfd::rect(448, 104, pw, 8, grey);
-  vfd::rect(448, 104, fill, 8, warm);
-  int tx = vfd::text(T("ROUND"), 448, 122, 2, vfd::Ink{ pc });
-  for (int i = 0; i < 4; i++) vfd::rect(tx + 8 + i * 24, 122, 16, 12, roundDone(i) ? warm : grey);
+  ui::fx::canvasFill(surface::canvas(), 448, 104, pw, 8, grey);
+  ui::fx::canvasFill(surface::canvas(), 448, 104, fill, 8, warm);
+  int tx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, T("ROUND"), 448, 122, 2, ui::fx::Ink{ pc });
+  for (int i = 0; i < 4; i++) ui::fx::canvasFill(surface::canvas(), tx + 8 + i * 24, 122, 16, 12, roundDone(i) ? warm : grey);
   hints(448);
 }
 
@@ -539,27 +539,26 @@ void Study_Draw(const char *corner_text)
   present();
 
   // the pomodoro panel on the right, VFD style: phase + state, big time, phase progress, round, how to use it
-  using namespace vfd;
-  const int px0 = PANEL_X * 2 + 14, pw = vfd::W - px0 - 12;
-  uint16_t phase_c = on_break ? px::ink(C3) : HOT;
-  uint16_t phase_h = on_break ? HALO : HOTH;
+  const int px0 = PANEL_X * 2 + 14, pw = surface::W - px0 - 12;
+  uint16_t phase_c = on_break ? px::ink(C3) : theme::def().pal.hot;
+  uint16_t phase_h = on_break ? theme::def().pal.halo : theme::def().pal.hoth;
   const bool machine = id != theme::VFD;
   if (machine) phase_c = id == theme::C64 ? rgb(184, 199, 111) : rgb(236, 236, 236);
-  int lx = text(phaseLabel(), px0, 10, 2, Ink{ phase_c, phase_h });
+  int lx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, phaseLabel(), px0, 10, 2, ui::fx::Ink{ phase_c, phase_h });
   if (running) {  // play triangle
-    for (int k = 0; k < 7; k++) rect(lx + 10 + k, 10 + k, 1, 14 - 2 * k, LIT);
+    for (int k = 0; k < 7; k++) ui::fx::canvasFill(surface::canvas(), lx + 10 + k, 10 + k, 1, 14 - 2 * k, theme::def().pal.lit);
   } else {  // pause bars
-    rect(lx + 10, 10, 4, 14, DIM), rect(lx + 18, 10, 4, 14, DIM);
+    ui::fx::canvasFill(surface::canvas(), lx + 10, 10, 4, 14, theme::def().pal.dim), ui::fx::canvasFill(surface::canvas(), lx + 18, 10, 4, 14, theme::def().pal.dim);
   }
-  cornerText(corner_text, vfd::W - 12, 10, DIM);
+  cornerText(corner_text, surface::W - 12, 10, theme::def().pal.dim);
   char digits[24];
   clockText(digits, sizeof(digits));
-  Ink big = running ? Ink{ LIT, HALO, GHOST } : Ink{ LIT, NONE, GHOST };
-  seg(digits, px0 + 2, 36, 32, 56, 7, 7, big);
-  rect(px0, 104, pw, 6, GHOST);
-  rect(px0, 104, progressFill(pw), 6, phase_c);
-  int tx = text(T("ROUND"), px0, 122, 2, Ink{ machine ? phase_c : DIM });
-  for (int i = 0; i < 4; i++) rect(tx + 10 + i * 22, 122, 16, 14, roundDone(i) ? HOT : GHOST);
+  ui::fx::Ink big = running ? ui::fx::Ink{ theme::def().pal.lit, theme::def().pal.halo, theme::def().pal.ghost } : ui::fx::Ink{ theme::def().pal.lit, 0, theme::def().pal.ghost };
+  ui::fx::canvasSeg(surface::canvas(), theme::def().effects, digits, px0 + 2, 36, 32, 56, 7, 7, big);
+  ui::fx::canvasFill(surface::canvas(), px0, 104, pw, 6, theme::def().pal.ghost);
+  ui::fx::canvasFill(surface::canvas(), px0, 104, progressFill(pw), 6, phase_c);
+  int tx = ui::fx::canvasText(surface::canvas(), theme::def().effects, ui::fx::Face::Vfd, T("ROUND"), px0, 122, 2, ui::fx::Ink{ machine ? phase_c : theme::def().pal.dim });
+  for (int i = 0; i < 4; i++) ui::fx::canvasFill(surface::canvas(), tx + 10 + i * 22, 122, 16, 14, roundDone(i) ? theme::def().pal.hot : theme::def().pal.ghost);
   hints(px0);
 }
 

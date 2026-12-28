@@ -12,6 +12,7 @@
 #include "../../../app/settings/Settings.h"
 #include "../../../app/radio/Radio.h"
 #include "Theme.h"
+#include "Surface.h"
 
 using namespace px;
 
@@ -142,18 +143,18 @@ static void text(const char *s, int y, uint8_t c)
 static void portraitRect(int x, int y, int w, int h, uint16_t color)
 {
   int x0 = std::max(0, x), y0 = std::max(0, y);
-  int x1 = std::min(vfd::H, x + w), y1 = std::min(vfd::W, y + h);
-  if (x1 > x0 && y1 > y0) vfd::rect(vfd::W - y1, x0, y1 - y0, x1 - x0, color);
+  int x1 = std::min(surface::H, x + w), y1 = std::min(surface::W, y + h);
+  if (x1 > x0 && y1 > y0) ui::fx::canvasFill(surface::canvas(), surface::W - y1, x0, y1 - y0, x1 - x0, color);
 }
 
 static void portraitText(const char *s, int y, uint16_t color)
 {
-  const vfd::Font &font = *vfd::style().font;
+  const ui::fx::GlyphSet &font = ui::fx::glyphSet(ui::fx::Face::Vfd);
   const int p = 2;
-  int x = (vfd::H - vfd::textWidth(s, p)) / 2;
+  int x = (surface::H - ui::fx::textWidth(ui::fx::Face::Vfd, s, p)) / 2;
   // These labels contain only digits, colon and MIN/DK, all native font glyphs.
   for (; *s; s++, x += font.adv * p) {
-    const uint8_t *rows = font.rows((uint8_t)*s);
+    const uint8_t *rows = ui::fx::glyphRows(ui::fx::Face::Vfd, (uint8_t)*s);
     if (!rows) continue;
     for (int pass = 0; pass < 2; pass++)
       for (int r = 0; r < font.h; r++)
@@ -202,7 +203,7 @@ static void labels(uint32_t secs, bool flowing, uint16_t flow, uint16_t idle, ui
 static void c64Glass(uint32_t secs, bool flowing)
 {
   const uint16_t light = rgb(184, 199, 111), dark = rgb(111, 79, 37), glass = rgb(149, 149, 149);
-  vfd::clear(0);
+  surface::clear(0);
   for (int y = 0; y < CH; y++) {
     int left = CW / 2 - half[y] - 1, right = CW / 2 + half[y] + 1;
     portraitRect((OX + left * S) * 2, (OY + y * S) * 2, S * 2, S * 2, glass);
@@ -226,7 +227,7 @@ static void amigaGlass(uint32_t secs, bool flowing)
   const uint16_t stream = c12(15, 14, 9), streamGrain = c12(13, 12, 6);
   const uint16_t rimOut = c12(4, 6, 8), rim[3] = { c12(6, 8, 11), c12(9, 11, 14), c12(11, 13, 15) };
   const uint16_t tint1 = c12(1, 3, 6), tint2 = c12(0, 1, 3), shine = c12(15, 15, 15);
-  vfd::clear(0);
+  surface::clear(0);
   for (int y = 0; y < CH; y++) {
     int xl = OX + (CW / 2 - half[y]) * S, xr = OX + (CW / 2 + half[y] + 1) * S;
     for (int r = 0; r < S; r++) {
@@ -290,7 +291,7 @@ static void atariGlass(uint32_t secs, bool flowing)
 {
   const uint16_t band[3] = { rgb(252, 224, 140), rgb(236, 200, 120), rgb(212, 176, 96) };
   const uint16_t stream = rgb(252, 244, 188), glass = rgb(236, 236, 236);
-  vfd::clear(0);
+  surface::clear(0);
   const int c = S * 2;  // one sim cell in units; a column is 8 units wide, 8 long (two 8x4 blocks)
   for (int by = 0; by < CH / 2; by++)
     for (int bx = 0; bx < (CW + 1) / 2; bx++) {

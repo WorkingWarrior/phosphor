@@ -11,9 +11,8 @@
 #include <math.h>
 #include "../../../app/radio/Radio.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 
-using namespace vfd;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Choices
@@ -235,8 +234,8 @@ static Cells cells;
 // waiting figures on the Amiga picture take a light grey instead.
 static void colors(uint16_t *out)
 {
-  const uint16_t waiting = theme::current() == theme::AMIGA ? px::rgb(153, 153, 170) : DIM;
-  const uint16_t ink[4] = { 0, LIT, waiting, HOT };
+  const uint16_t waiting = theme::current() == theme::AMIGA ? px::rgb(153, 153, 170) : theme::def().pal.dim;
+  const uint16_t ink[4] = { 0, theme::def().pal.lit, waiting, theme::def().pal.hot };
   for (int j = 0; j < CH; j++)
     for (int i = 0; i < CW; i++) out[j * CW + i] = ink[cells.v[j][i] & 3];
 }
@@ -346,11 +345,11 @@ bool RadioFace_Companion(uint16_t *out, uint16_t &unlit, uint16_t glow_key[2], u
   else if (slot == CASSETTE) cassette();
   else return false;
   colors(out);
-  unlit = FAINT;
-  glow_key[0] = LIT;
-  glow_key[1] = HOT;
-  glow[0] = HALO;
-  glow[1] = HOTH;
+  unlit = theme::def().pal.faint;
+  glow_key[0] = theme::def().pal.lit;
+  glow_key[1] = theme::def().pal.hot;
+  glow[0] = theme::def().pal.halo;
+  glow[1] = theme::def().pal.hoth;
   return true;
 }
 

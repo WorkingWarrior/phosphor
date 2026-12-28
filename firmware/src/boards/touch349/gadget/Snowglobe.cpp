@@ -14,7 +14,7 @@
 #include "RetroScene.h"
 #include "SettingsUi.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 
 using namespace px;
 
@@ -785,7 +785,7 @@ static void drawGlobe(const char *corner_text)
   glassShine();
   present();
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 4, vfd::DIM);
+    px::corner(corner_text, 4, theme::def().pal.dim);
   }
 }
 
@@ -868,7 +868,7 @@ void Snowglobe_Draw(const char *corner_text)
 
   present();
   if (corner_text && *corner_text) {
-    px::corner(corner_text, 4, vfd::DIM);
+    px::corner(corner_text, 4, theme::def().pal.dim);
   }
 }
 

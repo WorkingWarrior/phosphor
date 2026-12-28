@@ -9,8 +9,8 @@ build.sh runs it before compiling; any error stops the build (exit 1). Checked:
 - calls: T()/TCTX()/N_() with one string literal; a name like T..., Tc or N_ that is not one of them (a typo such as
   TC("x", "y") would not compile, or would not be a key); the old L("en", "tr") and settings::tr();
 - printf conversions: a translation has the same % conversions in the same order as its key;
-- characters: valid UTF-8, no control characters, and every letter can be drawn: by the VFD font (after Vfd.cpp
-  resolve(): upper case, accents as dots) and by the C64 and Amiga fonts (glyph data in ui/fx/glyphs_vfd.h and
+- characters: valid UTF-8, no control characters, and every letter can be drawn: by the VFD font (after ui/fx/glyphs.cpp
+  vfdMap(): upper case, accents as dots) and by the C64 and Amiga fonts (glyph data in ui/fx/glyphs_vfd.h and
   glyphs_machine.h);
 - the /settings page (SettingsPage.cpp): its language buttons and its tables are the languages of the registry.
 Warnings (no failure): translations much longer than the English, page names of the web page that differ from the screen.
@@ -210,11 +210,11 @@ class Check:
         for font in ('c64', 'amiga'):
             body = re.search(r'Glyph ' + font + r'_glyphs\[\] = \{(.*?)^\};', tf, re.M | re.S)
             self.machine[font] = {int(x, 16) for x in re.findall(r'\{ 0x([0-9A-Fa-f]+),', body[1])} if body else set()
-        vfd = self.read(self.find('Vfd.cpp'))
-        res = re.search(r'static Resolved resolve\(uint32_t cp\)\n\{(.*?)^\}', vfd, re.M | re.S)
+        vfd = self.read(fx / 'glyphs.cpp')
+        res = re.search(r'^Glyph vfdMap\(uint32_t cp, uint32_t &base\)\n\{(.*?)^\}', vfd, re.M | re.S)
         self.resolve = {}
         for line in (res[1] if res else '').split('\n'):
-            r = re.search(r"return \{ (?:'(\\?.)'|(0x[0-9A-Fa-f]+))", line)
+            r = re.search(r"base = (?:'(\\?.)'|(0x[0-9A-Fa-f]+))", line)
             if not r: continue
             base = ord(r[1][-1]) if r[1] else int(r[2], 16)
             for c in re.findall(r'case (0x[0-9A-Fa-f]+|\'.\'):', line):
@@ -222,7 +222,7 @@ class Check:
         latin = re.search(r'LATIN1\[\] = "([^"]*)"', vfd)
         self.latin1 = latin[1] if latin else ''
         if not res or not self.vfd or not all(self.machine.values()) or len(self.latin1) != 64:
-            self.error('Vfd.cpp/glyphs_vfd.h/glyphs_machine.h: the glyph tables or resolve() did not parse')
+            self.error('ui/fx glyphs.cpp/glyphs_vfd.h/glyphs_machine.h: the glyph tables or vfdMap() did not parse')
 
     def vfd_base(self, cp):
         if ord('a') <= cp <= ord('z'): cp -= 32

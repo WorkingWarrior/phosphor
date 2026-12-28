@@ -10,10 +10,10 @@ namespace theme {
 
 using px::rgb;
 
-// Palettes per role (Vfd.h): bg, ghost, faint, halo, lit, dim, hot, hoth, kelp. The retro ones take their colors from
+// Palettes per role (Theme.h): bg, ghost, faint, halo, lit, dim, hot, hoth, kelp. The retro ones take their colors from
 // the machine's own palette; final values come from design/themes (mockups) and may still move.
-static const vfd::Style VFD_STYLE = { &vfd::VFD_FONT, true, true, true };
-static const vfd::Style FLAT = { &vfd::VFD_FONT, false, false, false };
+static const ui::fx::Effects VFD_STYLE = { true, true, true };
+static const ui::fx::Effects FLAT = { false, false, false };
 
 static const Def DEFS[COUNT] = {
   { "vfd", "VFD",
@@ -40,20 +40,6 @@ static bool natural = false;
 static void apply()
 {
   const Def &d = DEFS[cur];
-  vfd::BG = d.pal.bg;
-  vfd::GHOST = d.pal.ghost;
-  vfd::FAINT = d.pal.faint;
-  vfd::HALO = d.pal.halo;
-  vfd::LIT = d.pal.lit;
-  vfd::DIM = d.pal.dim;
-  vfd::HOT = d.pal.hot;
-  vfd::HOTH = d.pal.hoth;
-  vfd::KELP = d.pal.kelp;
-  vfd::LIT_INK = { vfd::LIT, vfd::HALO };
-  vfd::HOT_INK = { vfd::HOT, vfd::HOTH };
-  vfd::DIM_INK = { vfd::DIM };
-  vfd::GHOST_INK = { vfd::GHOST };
-  vfd::setStyle(d.style);
   px::setTheme(natural && cur == VFD ? px::Theme::Natural : d.scenes);  // the machines draw their own art
 }
 

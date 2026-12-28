@@ -5,11 +5,10 @@
 #include <algorithm>
 #include <esp_timer.h>
 #include "Theme.h"
-#include "ThemeFonts.h"
+#include "Surface.h"
 #include "../../../app/settings/Settings.h"
 #include "RetroScene.h"
 
-using namespace vfd;
 using px::rgb;
 
 namespace {
@@ -31,27 +30,27 @@ const char *pictureSky(Sky sky, bool day)
 void weatherLayer(Sky sky, bool amiga)
 {
   int grid = amiga ? 2 : 4;
-  clip(0, 0, W, 132);
+  surface::clip(0, 0, surface::W, 132);
   int64_t now = (esp_timer_get_time() / 1000);
   uint32_t tick = (uint32_t)(now / 100);  // animation phase, wraps like the 32-bit ms counter did
   bool rain = sky == Sky::Rain || sky == Sky::Drizzle || sky == Sky::Shower || sky == Sky::Storm;
   if (rain || sky == Sky::Snow) {
     for (int i = 0; i < 28; i++) {
-      int x = ((i * 83 + tick * (rain ? 2 : 1)) % (W / grid)) * grid;
+      int x = ((i * 83 + tick * (rain ? 2 : 1)) % (surface::W / grid)) * grid;
       int y = ((i * 37 + tick * (rain ? 4 : 1)) % 66) * 2;
       if (rain) {
-        rect(x, y, grid, 6, BLUE);
-        rect(x - grid, y + 6, grid, 2, BLUE);
+        ui::fx::canvasFill(surface::canvas(), x, y, grid, 6, BLUE);
+        ui::fx::canvasFill(surface::canvas(), x - grid, y + 6, grid, 2, BLUE);
       } else {
-        rect(x, y, grid, 6, WHITE);
-        rect(x - grid, y + 2, grid * 3, 2, WHITE);
+        ui::fx::canvasFill(surface::canvas(), x, y, grid, 6, WHITE);
+        ui::fx::canvasFill(surface::canvas(), x - grid, y + 2, grid * 3, 2, WHITE);
       }
     }
   } else if (sky == Sky::Fog) {
     uint16_t grey = amiga ? rgb(187, 187, 204) : rgb(149, 149, 149);
     for (int i = 0; i < 5; i++) {
-      int x = ((i * 53 + tick / 8) % (W / grid + 40)) * grid - 40 * grid;
-      rect(x, 26 + i * 18, grid * (30 + i * 3), 2, grey);
+      int x = ((i * 53 + tick / 8) % (surface::W / grid + 40)) * grid - 40 * grid;
+      ui::fx::canvasFill(surface::canvas(), x, 26 + i * 18, grid * (30 + i * 3), 2, grey);
     }
   }
   // A frame counter keeps the flash to two redraws, independent of the refresh interval.
@@ -65,14 +64,14 @@ void weatherLayer(Sky sky, bool amiga)
     }
     if (flashFrames) {
       flashFrames--;
-      for (int y = 8; y < 80; y += 18) rect(8, y, W - 16, 2, WHITE);
+      for (int y = 8; y < 80; y += 18) ui::fx::canvasFill(surface::canvas(), 8, y, surface::W - 16, 2, WHITE);
       for (int i = 0; i < 10; i++) {
         int x = (520 / grid + (i < 5 ? -i : i - 10)) * grid;
-        rect(x, 10 + i * 6, grid * 3, 8, WHITE);
+        ui::fx::canvasFill(surface::canvas(), x, 10 + i * 6, grid * 3, 8, WHITE);
       }
     }
   } else { nextFlash = 0; flashFrames = 0; }
-  noClip();
+  surface::noClip();
 }
 }  // namespace
 
@@ -92,9 +91,9 @@ const uint16_t *WeatherFaces_Art(Sky sky, bool day, bool fresh, bool &changed)
     bool amiga = theme::current() == theme::AMIGA;
     char picture[32];
     snprintf(picture, sizeof(picture), "sky_%s_%s", pictureSky(sky, day), amiga ? "amiga" : theme::current() == theme::ATARI ? "atari" : "c64");
-    if (!RetroPicture_Draw(picture)) clear();
+    if (!RetroPicture_Draw(picture)) surface::clear(theme::def().pal.bg);
     weatherLayer(sky, amiga);
   }
-  return canvas();
+  return surface::pixels();
 }
 #endif

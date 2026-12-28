@@ -8,7 +8,7 @@
 #include "../../../app/motion/Motion.h"
 #include "Px.h"
 #include "Theme.h"
-#include "Vfd.h"
+#include "Surface.h"
 
 using namespace px;
 
@@ -124,8 +124,8 @@ static void coarseRows(int j)
 
 static void cell(int x, int y, int cw, int ch, uint16_t c)
 {
-  if (left_down) vfd::rect(vfd::W - 2 * (y + ch), 2 * x, 2 * ch, 2 * cw, c);
-  else vfd::rect(2 * y, vfd::H - 2 * (x + cw), 2 * ch, 2 * cw, c);
+  if (left_down) ui::fx::canvasFill(surface::canvas(), surface::W - 2 * (y + ch), 2 * x, 2 * ch, 2 * cw, c);
+  else ui::fx::canvasFill(surface::canvas(), 2 * y, surface::H - 2 * (x + cw), 2 * ch, 2 * cw, c);
 }
 
 static uint16_t c12(int r, int g, int b) { return rgb(r * 17, g * 17, b * 17); }

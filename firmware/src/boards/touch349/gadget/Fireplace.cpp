@@ -10,7 +10,7 @@
 #include "../../../app/motion/Motion.h"
 #include "Px.h"
 #include "RetroScene.h"
-#include "Vfd.h"
+#include "Surface.h"
 
 using namespace px;
 
