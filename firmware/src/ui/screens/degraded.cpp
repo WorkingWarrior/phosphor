@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "../fx/canvas_text.h"
+#include "../fx/canvas.h"
 #include "../fx/text_fit.h"
 
 namespace ui::screens {

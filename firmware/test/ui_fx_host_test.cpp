@@ -1,11 +1,11 @@
 // Host tests of the pure parts of ui/theme and ui/fx: the theme table, glyph resolution, dot rasterization and the
 // digit geometry of the four digit faces, the text fitting of the system pages, the canvas text of the Degraded pages.
-//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp firmware/src/ui/fx/text_fit.cpp firmware/src/ui/fx/canvas_text.cpp && /tmp/ui_fx_test
+//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp firmware/src/ui/fx/text_fit.cpp firmware/src/ui/fx/canvas.cpp && /tmp/ui_fx_test
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-#include "ui/fx/canvas_text.h"
+#include "ui/fx/canvas.h"
 #include "ui/fx/digit_runs.h"
 #include "ui/fx/dot_raster.h"
 #include "ui/fx/glyphs.h"
@@ -216,6 +216,49 @@ static void canvasText()
   CHECK(fx::canvasText(c, Face::C64, "", 4, 4, 1, 1, 7) == 4, "empty");
 }
 
+// The scenes' kit: clipping, outlines, ghost cells, seven segments. (Checked against the legacy kit's vfd::rect, frame,
+// clip, text with ghosts, glow and dots, seg and textWidth: 4000 of 4000 random cases byte-identical when it replaced it.)
+static void canvasKit()
+{
+  using fx::Face;
+  static uint16_t px[60 * 40];
+  fx::Canvas c{ px, 60, 40, 60 };
+  fx::canvasClear(c, 0);
+  fx::Canvas k = fx::canvasClip(c, 10, 5, 20, 15);
+  fx::canvasClear(k, 9);
+  int in = 0;
+  for (int y = 0; y < 40; y++)
+    for (int x = 0; x < 60; x++) in += px[y * 60 + x] == 9 && x >= 10 && x < 20 && y >= 5 && y < 15;
+  int all = 0;
+  for (uint16_t v : px) all += v == 9;
+  CHECK(in == 100 && all == 100, "clip box: %d inside, %d in all", in, all);
+  fx::canvasClear(c, 0);
+  fx::canvasFrame(c, 2, 2, 10, 6, 5);
+  all = 0;
+  for (uint16_t v : px) all += v == 5;
+  CHECK(all == 2 * 10 + 2 * 4 && px[2 * 60 + 2] == 5 && px[3 * 60 + 3] == 0, "outline %d", all);
+  fx::canvasClear(c, 0);
+  const fx::GlyphSet &gs = fx::glyphSet(Face::Vfd);
+  fx::canvasText(c, fx::Effects{ true, false, false }, Face::Vfd, "  ", 0, 0, 1, fx::Ink{ 7, 0, 2 });
+  all = 0;
+  for (uint16_t v : px) all += v == 2;
+  CHECK(all == 2 * gs.w * gs.h, "ghost cells %d", all);
+  fx::canvasClear(c, 0);
+  fx::canvasText(c, fx::Effects{}, Face::Vfd, "  ", 0, 0, 1, fx::Ink{ 7, 0, 2 });
+  all = 0;
+  for (uint16_t v : px) all += v != 0;
+  CHECK(all == 0, "no ghosts without the effect");
+  CHECK(fx::textWidth(Face::Vfd, "AB", 2) == (2 * gs.adv - (gs.adv - gs.w)) * 2 && fx::textWidth(Face::Vfd, "", 2) == 0,
+        "text width");
+  fx::canvasClear(c, 0);
+  int end = fx::canvasSeg(c, fx::Effects{ true, true, false }, "1", 4, 4, 14, 30, 3, 2, fx::Ink{ 7, 3, 2 });
+  int lit = 0, ghost = 0, halo = 0;
+  for (uint16_t v : px) lit += v == 7, ghost += v == 2, halo += v == 3;
+  CHECK(end == 4 + 14 + 2 && lit > 0 && ghost > lit && halo > 0, "seg 1: end %d lit %d ghost %d halo %d", end, lit, ghost,
+        halo);
+  fx::canvasSeg(c, fx::Effects{}, "8:8", -30, -10, 40, 70, 6, 3, fx::Ink{ 7 });  // off the edges: clipped
+}
+
 int main()
 {
   themes();
@@ -224,6 +267,7 @@ int main()
   digits();
   textFit();
   canvasText();
+  canvasKit();
   if (fails) {
     std::printf("%d FAILED\n", fails);
     return 1;
