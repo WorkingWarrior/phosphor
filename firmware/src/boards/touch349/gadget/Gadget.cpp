@@ -31,7 +31,8 @@
 #include "../../../ui/scenes/px.h"
 #include "../../../ui/scenes/snowglobe.h"
 #include "../../../app/radio/Radio.h"
-#include "RadioFace.h"
+#include "../../../app/radio/RadioLooks.h"
+#include "../../../ui/scenes/radio_art.h"
 #include "../../../app/settings/Settings.h"
 #include "SettingsUi.h"
 #include "../../../ui/scenes/seaside.h"
@@ -321,8 +322,22 @@ void Gadget_RadioView(const DateTime &now, model::RadioView &v)
       v.line_narrow = v.line;
       break;
   }
-  v.companion = RadioFace_Slot();
-  v.eq = (model::RadioView::Eq)RadioFace_Spectrum(v.level, v.peak, v.needle, v.trace);
+  // the equalizer's next frame (one step a call)
+  int eq = radio_looks::eq();
+  uint8_t bands[RADIO_BANDS];
+  Radio_Levels(bands);
+  v.companion = radio_looks::slot() != radio_looks::NO_SLOT;
+  scenes::radioSpectrum(bands, v.level, v.peak);
+  if (eq == radio_looks::VU) {
+    float rms[2];
+    Radio_Vu(rms[0], rms[1]);
+    scenes::radioVu(rms, v.needle);
+  } else {
+    scenes::radioNeedles(v.needle);
+  }
+  if (eq == radio_looks::SCOPE) Radio_Trace(v.trace);
+  else memset(v.trace, 0, RADIO_TRACE);
+  v.eq = (model::RadioView::Eq)eq;
 }
 
 void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art)
@@ -340,7 +355,13 @@ void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art)
     art.picture = surface::pixels();
   }
   last_theme = theme::current();
-  art.companion = RadioFace_Companion(cells, art.unlit, art.glow_key, art.glow) ? cells : nullptr;
+  RadioBeat b = Radio_Beat();
+  scenes::RadioBeat beat = { b.on, b.bpm, b.phase, b.count };
+  bool playing = Radio_State() == RadioState::Playing;
+  art.companion = scenes::radioCompanion(radio_looks::slot(), playing, beat, esp_timer_get_time() / 1000, cells, art.unlit,
+                                         art.glow_key, art.glow)
+                      ? cells
+                      : nullptr;
 }
 
 static uint16_t sky[scenes::SKY_ROWS][scenes::SKY_COLS];  // the VFD's sky cells (ui/scenes/sky.h)
@@ -706,6 +727,16 @@ static void changeVolume(int delta)
   state.dirty = true;
 }
 
+// A hold on the radio page: on the equalizer its next look, on the companion slot the next companion (the empty slot
+// brings the dancers back). The page's layout: the slot from x 343, the equalizer from x 426, both above y 130.
+static void radioHold(int x, int y)
+{
+  constexpr int EQ_X = 426, SLOT_X = 343;
+  if (y >= 130) return;
+  if (x >= EQ_X - 4) radio_looks::nextEq();
+  else if (x >= SLOT_X - 4) radio_looks::nextSlot();
+}
+
 static void tapClock(int x, int y)
 {
   if (x < 480) return;
@@ -833,7 +864,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
       } else if (state.mode == Mode::Wave) {
         Wave_Hold();
       } else if (state.mode == Mode::Radio) {
-        RadioFace_Hold(x, y);
+        radioHold(x, y);
       } else if (state.mode == Mode::Settings) {
         SettingsUi_Hold();
       }
@@ -955,7 +986,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
     state.mode = Mode::Snow;
   } else if (name == "radioface") {
     // radio page looks: "eq" | "comp" = next equalizer / companion, "eq<n>" | "comp<n>" = that one
-    RadioFace_Command(arg);
+    radio_looks::command(arg);
     state.mode = Mode::Radio;
   } else if (name == "sky") {
     // preview: Sky index (1 clear .. 9 storm), "n" after it for night; empty or -1 = the real sky
@@ -976,7 +1007,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
            "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"volume\":%d,"
            "\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,\"accel\":[%.2f,%.2f,%.2f],%s}",
            theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), Radio_Volume(), clock_alarm.hour,
-           clock_alarm.minute, clock_alarm.on ? "true" : "false", clock_alarm.ringing() ? "true" : "false", mss((eggLeftMs() + 999) / 1000).c_str(), (int)egg.phase(), ax, ay, az, RadioFace_Status().c_str());
+           clock_alarm.minute, clock_alarm.on ? "true" : "false", clock_alarm.ringing() ? "true" : "false", mss((eggLeftMs() + 999) / 1000).c_str(), (int)egg.phase(), ax, ay, az, radio_looks::status().c_str());
   return json;
 }
 

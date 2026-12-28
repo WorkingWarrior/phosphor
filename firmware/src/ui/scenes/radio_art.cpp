@@ -1,55 +1,13 @@
-#ifdef BOARD_TOUCH349
-
-#include "RadioFace.h"
-#include <string.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include "../../../core/Str.h"
-#include <algorithm>
-#include <esp_timer.h>
-#include "../../../core/Prefs.h"
+#include "radio_art.h"
 #include <math.h>
-#include "../../../app/radio/Radio.h"
-#include "Theme.h"
-#include "../../../ui/scenes/px.h"
-#include "../../../ui/scenes/look.h"
-#include "../../../ui/scenes/surface.h"
+#include <string.h>
+#include <algorithm>
+#include "look.h"
+#include "px.h"
 
+namespace scenes {
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Choices
-// ---------------------------------------------------------------------------------------------------------------------
-
-enum Slot : uint8_t { DANCERS, CASSETTE, NO_SLOT, SLOT_COUNT };
-enum Eq : uint8_t { BARS, PEAKS, MIRROR, VU, SCOPE, EQ_COUNT };
-static const char *const SLOT_KEYS[SLOT_COUNT] = { "dancers", "cassette", "none" };
-static const char *const EQ_KEYS[EQ_COUNT] = { "bars", "peaks", "mirror", "vu", "scope" };
-
-static Prefs prefs;
-static int slot = -1, eq = -1;  // -1 = not read yet
-
-static void load()
-{
-  if (slot >= 0) return;
-  prefs.begin("radio", true);
-  slot = prefs.getUChar("slot", DANCERS) % SLOT_COUNT;
-  eq = prefs.getUChar("eq", BARS) % EQ_COUNT;
-  prefs.end();
-}
-
-static void save()
-{
-  prefs.begin("radio", false);
-  prefs.putUChar("slot", slot);
-  prefs.putUChar("eq", eq);
-  prefs.end();
-}
-
-bool RadioFace_Slot()
-{
-  load();
-  return slot != NO_SLOT;
-}
+static constexpr int BANDS = RADIO_ART_BANDS;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Companion slot: a 26 x 32 dot matrix, 3 px pitch (the page draws it: ui/screens/radio_screen)
@@ -236,22 +194,20 @@ static Cells cells;
 // waiting figures on the Amiga picture take a light grey instead.
 static void colors(uint16_t *out)
 {
-  const uint16_t waiting = theme::current() == theme::AMIGA ? px::rgb(153, 153, 170) : scenes::look().pal.dim;
-  const uint16_t ink[4] = { 0, scenes::look().pal.lit, waiting, scenes::look().pal.hot };
+  const uint16_t waiting = look().id == AMIGA ? px::rgb(153, 153, 170) : look().pal.dim;
+  const uint16_t ink[4] = { 0, look().pal.lit, waiting, look().pal.hot };
   for (int j = 0; j < CH; j++)
     for (int i = 0; i < CW; i++) out[j * CW + i] = ink[cells.v[j][i] & 3];
 }
 
 static int tempo_set = 1;  // 0 slow, 1 steps, 2 fast; with a little hysteresis
 
-static void dancers()
+static void dancers(bool playing, const RadioBeat &b, int64_t now_ms)
 {
   if (!poses_built) buildPoses();
-  RadioBeat b = Radio_Beat();
-  bool playing = Radio_State() == RadioState::Playing;
   static int64_t on_ms = 0;  // a beat lost for a moment (a break in the song) does not stop the dance at once
-  if (b.on) on_ms = (esp_timer_get_time() / 1000);
-  bool dancing = playing && on_ms && (esp_timer_get_time() / 1000) - on_ms < 2000;
+  if (b.on) on_ms = now_ms;
+  bool dancing = playing && on_ms && now_ms - on_ms < 2000;
   Pose p = STILL;
   int hop = 0;
   if (dancing) {
@@ -293,10 +249,8 @@ static void miniDigit(int d, int x, int y, uint8_t k)
 static uint32_t tape_ms = 0;
 static int64_t tape_last = 0;  // how long the tape has been playing
 
-static void cassette()
+static void cassette(bool playing, int64_t now)
 {
-  bool playing = Radio_State() == RadioState::Playing;
-  int64_t now = (esp_timer_get_time() / 1000);
   if (playing && tape_last) tape_ms += (uint32_t)(now - tape_last);
   tape_last = now;
 
@@ -340,18 +294,18 @@ static void cassette()
   miniDigit(n % 10, 15, T + 21, 2);
 }
 
-bool RadioFace_Companion(uint16_t *out, uint16_t &unlit, uint16_t glow_key[2], uint16_t glow[2])
+bool radioCompanion(int slot, bool playing, const RadioBeat &beat, int64_t now_ms, uint16_t *out, uint16_t &unlit,
+                    uint16_t glow_key[2], uint16_t glow[2])
 {
-  load();
-  if (slot == DANCERS) dancers();
-  else if (slot == CASSETTE) cassette();
+  if (slot == 0) dancers(playing, beat, now_ms);
+  else if (slot == 1) cassette(playing, now_ms);
   else return false;
   colors(out);
-  unlit = scenes::look().pal.faint;
-  glow_key[0] = scenes::look().pal.lit;
-  glow_key[1] = scenes::look().pal.hot;
-  glow[0] = scenes::look().pal.halo;
-  glow[1] = scenes::look().pal.hoth;
+  unlit = look().pal.faint;
+  glow_key[0] = look().pal.lit;
+  glow_key[1] = look().pal.hot;
+  glow[0] = look().pal.halo;
+  glow[1] = look().pal.hoth;
   return true;
 }
 
@@ -359,13 +313,11 @@ bool RadioFace_Companion(uint16_t *out, uint16_t &unlit, uint16_t glow_key[2], u
 // Equalizer: 14 bands, their levels and falling peaks
 // ---------------------------------------------------------------------------------------------------------------------
 
-static uint8_t spec_level[RADIO_BANDS], spec_peak[RADIO_BANDS], spec_hold[RADIO_BANDS];
+static uint8_t spec_level[BANDS], spec_peak[BANDS], spec_hold[BANDS];
 
-static void specStep()
+void radioSpectrum(const uint8_t lv[BANDS], uint8_t level[BANDS], uint8_t peak[BANDS])
 {
-  uint8_t lv[RADIO_BANDS];
-  Radio_Levels(lv);
-  for (int i = 0; i < RADIO_BANDS; i++) {
+  for (int i = 0; i < BANDS; i++) {
     spec_level[i] = lv[i] >= spec_level[i] ? lv[i] : spec_level[i] - 1;
     if (spec_level[i] >= spec_peak[i]) {
       spec_peak[i] = spec_level[i];
@@ -377,76 +329,28 @@ static void specStep()
       spec_hold[i] = 2;
     }
   }
+  memcpy(level, spec_level, BANDS);
+  memcpy(peak, spec_peak, BANDS);
 }
 
 // Two analog VU meters' needles, left and right channel, with their ballistics (quick up, slow down).
 static float needle[2];
 
-static void vuStep()
+void radioVu(const float lv[2], float vu[2])
 {
-  float lv[2];
-  Radio_Vu(lv[0], lv[1]);
   for (int c = 0; c < 2; c++) {
     float db = 20 * log10f(fmaxf(lv[c], 0.001f));
     float target = std::clamp((db + 20) / 23, 0.0f, 1.0f);
     needle[c] += (target - needle[c]) * (target > needle[c] ? 0.35f : 0.12f);
   }
-}
-
-int RadioFace_Spectrum(uint8_t level[RADIO_BANDS], uint8_t peak[RADIO_BANDS], float vu[2], int8_t trace[RADIO_TRACE])
-{
-  load();
-  specStep();
-  memcpy(level, spec_level, RADIO_BANDS);
-  memcpy(peak, spec_peak, RADIO_BANDS);
-  if (eq == VU) vuStep();
   vu[0] = needle[0];
   vu[1] = needle[1];
-  if (eq == SCOPE) Radio_Trace(trace);
-  else memset(trace, 0, RADIO_TRACE);
-  return eq;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Changing them
-// ---------------------------------------------------------------------------------------------------------------------
-
-bool RadioFace_Hold(int x, int y)
+void radioNeedles(float vu[2])
 {
-  load();
-  if (y >= 130) return false;
-  if (x >= RADIO_EQ_X - 4) {
-    eq = (eq + 1) % EQ_COUNT;
-  } else if (x >= RADIO_SLOT_X - 4 && slot != NO_SLOT) {
-    slot = (slot + 1) % SLOT_COUNT;
-  } else if (slot == NO_SLOT && x >= RADIO_SLOT_X - 4) {  // the empty slot area brings the dancers back
-    slot = DANCERS;
-  } else {
-    return false;
-  }
-  save();
-  return true;
+  vu[0] = needle[0];
+  vu[1] = needle[1];
 }
 
-void RadioFace_Command(const std::string &arg)
-{
-  load();
-  if (arg == "eq") eq = (eq + 1) % EQ_COUNT;
-  else if (arg == "comp") slot = (slot + 1) % SLOT_COUNT;
-  else if (arg.starts_with("eq")) eq = std::clamp<long>(atol(str::sub(arg, 2).c_str()), 0, EQ_COUNT - 1);
-  else if (arg.starts_with("comp")) slot = std::clamp<long>(atol(str::sub(arg, 4).c_str()), 0, SLOT_COUNT - 1);
-  else return;
-  save();
-}
-
-std::string RadioFace_Status()
-{
-  load();
-  RadioBeat b = Radio_Beat();
-  char s[120];
-  snprintf(s, sizeof(s), "\"companion\":\"%s\",\"eq\":\"%s\",\"beat\":%s,\"bpm\":%.0f,\"beat_sure\":%.2f", SLOT_KEYS[slot],
-           EQ_KEYS[eq], b.on ? "true" : "false", b.bpm, b.strength);
-  return s;
-}
-
-#endif
+}  // namespace scenes
