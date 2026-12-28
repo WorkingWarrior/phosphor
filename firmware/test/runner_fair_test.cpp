@@ -1,7 +1,7 @@
 // Host test for the endless runner: is every obstacle the generator makes solvable with the action it asks for?
 //   g++ -std=c++11 -O2 -Wall -o /tmp/runner_fair_test firmware/test/runner_fair_test.cpp && /tmp/runner_fair_test [-v]
 //
-// It runs the real game rules (RunnerSim.h, the same file the device runs) with a bot as the player:
+// It runs the real game rules (app/games/runner_sim.h, the same file the device runs) with a bot as the player:
 //   * "sees" a bot notices an obstacle only 0.25 s after it is on screen (a moving enemy 0.25 s after it wakes, an archer's
 //     arrow 0.25 s after the bow starts to draw), then picks the action the obstacle asks for: a short hop, a held jump or a
 //     duck, centres it on the obstacle, and needs 0.06 s to move its finger between the two halves of the screen;
@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <map>
 #include <vector>
-#include "../src/boards/touch349/gadget/RunnerSim.h"
+#include "../src/app/games/runner_sim.h"
 #include "runner_bot.h"
 
 using namespace runner;

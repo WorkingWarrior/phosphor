@@ -49,6 +49,16 @@ void gradient(int y0, int y1, const uint8_t *cols, int n);
 void sprite(const char *const *rows, int n, int x, int y, const char *key, const uint8_t *vals, bool flip = false);
 // Puts the scene on the canvas (2x2 per pixel), through the current theme.
 void present();
+// The scene's corner text (the time, the temperature), for the native page to show: its top on the 640x172 screen
+// and its ink (RGB565). Replaces the text the scenes drew into the canvas.
+struct Corner {
+  char text[24];
+  int y;
+  uint16_t ink;
+};
+void corner(const char *text, int y, uint16_t ink);
+void cornerReset();  // before each frame of a scene: a scene without corner text sets none
+const Corner &cornerNow();
 // Like present() but skips CLR pixels, for actors drawn over a picture (RetroScene). A machine pixel is bw x bh Px
 // pixels, the one at its top left decides (1x1 Amiga, 2x1 C64, 4x2 2600: those are drawn flat, without the checker);
 // solid != 0 = every pixel in that one color (LCD figures).

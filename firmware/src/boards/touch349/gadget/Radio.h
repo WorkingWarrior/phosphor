@@ -55,5 +55,19 @@ static constexpr int RADIO_TRACE = 128;
 void Radio_Vu(float &left, float &right);
 void Radio_Trace(int8_t out[RADIO_TRACE]);
 
+// All of the above from one analysis block, taken together (one copy; the getters above are built on it).
+// Zero levels, VU and wave unless a stream plays; live = playing and the last block is under 300 ms old.
+struct RadioAnalysis {
+  uint8_t levels[RADIO_BANDS];
+  int8_t trace[RADIO_TRACE];
+  float vu[2];
+  float beat_bpm, beat_phase, beat_strength;
+  uint32_t beat_count;
+  int64_t block_ms;  // when the block was analysed (esp_timer ms)
+  bool beat_on;
+  bool live;
+};
+RadioAnalysis Radio_Analysis();
+
 // count beeps of hz for ms each, gap_ms apart; mixed into the radio, or played alone.
 void Radio_Beep(int hz, int ms, int count = 1, int gap_ms = 120);

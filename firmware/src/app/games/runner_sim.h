@@ -1,6 +1,6 @@
 #pragma once
 
-// Rules of the endless runner (GameRunner.cpp draws and handles touch; this file is the game): physics, the obstacle
+// The world of the endless runner (app/games/runner.h runs a game around it): physics, the obstacle
 // generator and its spacing rule. No Arduino, no drawing, no clock of its own beyond the time it is stepped with, so the
 // host test (firmware/test/runner_fair_test.cpp) runs exactly the code the device runs.
 //

@@ -1,6 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "Settings.h"
+#include "../../../core/Snapshot.h"
+#include "../../../core/PortLocks.h"
+#include <atomic>
+#include <memory>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -27,30 +31,17 @@ namespace settings {
 static const char *PATH = "/fs/settings.txt";
 static const char *TMP_PATH = "/fs/settings.tmp";
 
-struct Values {
-  std::string city = "Istanbul";
-  float lat = 41.01f, lon = 28.98f;
-  lang::Id language = lang::Id::EN;
-  bool h24 = true;
-  bool fahr = false;
-  int focus = 25, short_b = 5, long_b = 15;
-  int night = 0;  // night dim window, index into NIGHTS (0 = off)
-  int night_from = 22 * 60, night_to = 7 * 60;  // the custom window (night = 4), minutes of the day
-  int night_dim = 15;
-  int sleep = 1, sleep_after = 60;
-  int lowbatt = 20, lowbatt_dim = 20;
-  std::string hide;    // comma list of hidden page keys
-  std::string tz;      // POSIX TZ that replaces the automatic zone; empty = automatic
-  RadioGroup groups[MAX_GROUPS];
-  int n_groups = 0;
-  RadioStation stations[MAX_STATIONS];
-  int n_stations = 0;
-};
+using Values = Data;
 
 // About 3.5 KB (60 stations of std::string): every other Values lives on the heap, not on a task's stack.
 static Values cur;
 static bool fs_ok = false;
-static uint32_t ver = 1;
+static std::atomic<uint32_t> ver{ 1 };
+// What other tasks read (F-04): an immutable copy of cur, published after every change. cur itself is read and
+// written by the main loop and by HTTP handlers, which run with the loop parked under http::lock (transitional, 4.4).
+static SharedSnapshot<Data, RtosMutex> shared;
+
+static void publish() { shared.publish(std::make_shared<const Data>(cur)); }
 // The zone the weather service reported (its fetch runs in another task), handed to tick() in the main loop
 // (core/ZoneMailbox.h), and the TZ string set from it last (main loop only).
 struct ZoneLock {
@@ -272,7 +263,7 @@ static std::string rescueOldSettings()
   return body;
 }
 
-void begin()
+static void load()
 {
   defaults(cur);
   std::string rescued = rescueOldSettings();  // before the new "ffat" is mounted (and maybe formatted)
@@ -309,6 +300,14 @@ void begin()
   else ESP_LOGW("settings", "bad file (%s), using defaults", err.c_str());
 }
 
+void begin()
+{
+  load();
+  publish();
+}
+
+std::shared_ptr<const Data> snapshot() { return shared.get(); }
+
 std::string text() { return serialize(cur); }
 
 bool apply(const std::string &body, std::string &err)
@@ -320,12 +319,13 @@ bool apply(const std::string &body, std::string &err)
     err = "could not write the settings file";
     return false;
   }
+  publish();
   zone.invalidate();  // new city or a new tz override: work the TZ string out again
-  ver++;
+  ver.fetch_add(1, std::memory_order_release);  // after publish: a task that sees the new version gets the new snapshot
   return true;
 }
 
-uint32_t version() { return ver; }
+uint32_t version() { return ver.load(std::memory_order_acquire); }
 lang::Id language() { return cur.language; }
 bool h24() { return cur.h24; }
 bool fahrenheit() { return cur.fahr; }

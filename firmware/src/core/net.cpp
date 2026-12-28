@@ -215,7 +215,7 @@ static void sendStatus(http::Req &r)
            "\"model\":\"%s\",\"width\":%d,\"height\":%d,\"format\":\"%s\",\"speaker\":%s,\"volume\":%d,\"inverted\":%s,\"display\":%d,\"brightness\":%d,\"dim\":%d,\"reset\":\"%s\",\"board_rev\":\"%s\"%s}",
            state.name.c_str(), FW_VERSION, Net_Ip().c_str(), Net_Rssi(), mode,
            isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
-           (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
+           (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer().c_str(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
            volume >= 0 ? "true" : "false", volume >= 0 ? volume : 70, "false", board().displayOn(), board().brightness(), board().dimLevel(),
            Watchdog_ResetReason(), board().boardRevision(), extra.c_str());

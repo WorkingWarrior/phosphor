@@ -4,11 +4,13 @@
 #include <string.h>
 #include <stdio.h>
 #include <esp_timer.h>
-#include "../../../core/Prefs.h"
 #include <esp_random.h>
+#include "../../../app/games/runner.h"
+#include "../../../core/Prefs.h"
 #include "../../../core/state.h"
+#include "../../../ui/screens/runner_screen.h"
+#include "../../../ui/screens/screens.h"
 #include "Radio.h"
-#include "RunnerSim.h"
 #include "Settings.h"
 #include "Theme.h"
 #include "Vfd.h"
@@ -18,8 +20,11 @@ using namespace runner;
 
 // Endless runner. A small courier runs right over a scrolling ground. Touch the TOP half of the screen to jump (the press
 // length sets the height: a tap is a hop, a hold goes high), the BOTTOM half to duck and slide for as long as the finger
-// stays (at least 0.25 s). Both act on touch-down. Score = metres (5 cells = 1 m). The rules live in RunnerSim.h (the same
-// file firmware/test/runner_fair_test.cpp runs against a bot); this file draws and reads the touch.
+// stays (at least 0.25 s). Both act on touch-down. Score = metres (5 cells = 1 m). The world's rules live in
+// app/games/runner_sim.h (the same file firmware/test/runner_fair_test.cpp runs against a bot), the game around it in
+// app/games/runner (host-tested), the screen in ui/screens/runner_screen. This file is the glue: the clock, the seed, the
+// stored best score, the speaker, the texts, and the world's pixels, which it rasterises into the screen's pixel
+// surface (02-target-architecture.md 6.2).
 //
 // World units: everything is in sprite cells, drawn sc pixels per cell (4, the C64 theme 5), so it plays the same in
 // every theme.
@@ -49,7 +54,8 @@ namespace {
 constexpr int GROUND_Y = 146;  // feet, in pixels
 constexpr int RUNNER_SX = 44;  // the runner's left edge, in pixels
 
-enum class Rs : uint8_t { Ready, Run, Dead };
+using app::games::Runner;
+using Ph = Runner::Phase;
 
 // Sprites: '#' main color, 'o' detail color, '.' empty.
 const char *const RUN_A[] = { "...####..", "..######.", "..#####o.", "..######.", "...####..", "oo.####..", ".o#####.#", "..#####.#", "..#####..", "..##.##..", ".##...##.", "##.....##" };
@@ -83,20 +89,12 @@ struct Spr {
 
 Prefs prefs;
 bool prefs_open = false;
-Sim sim;
-Rs rs = Rs::Ready;
-#ifdef PHOSPHOR_FRAME_DEBUG  // developer build flag (-DPHOSPHOR_FRAME_DEBUG): draws the frame times; off for everyone else
-bool show_fps = true;
-#else
-constexpr bool show_fps = false;
-#endif
+Runner game(esp_random);
+uint32_t saved_hi = 0;
+bool world_pending = true, canvas_has_world = false;  // the world moved since it was drawn / the canvas holds it
+uint32_t raster_us = 0;
 
-int64_t last_ms = 0, dead_ms = 0, zone_until = 0;
-uint32_t score_hi = 0;
-bool new_hi = false;
-float ema_gap = 33, ema_draw = 10;
-int64_t last_draw_ms = 0;
-
+int64_t nowMs() { return esp_timer_get_time() / 1000; }
 int sc() { return theme::current() == theme::C64 ? 5 : 4; }
 float viewCells() { return (float)W / sc(); }
 
@@ -106,33 +104,6 @@ void openPrefs()
   prefs.begin("games", false);
   prefs_open = true;
 }
-
-void startRun()
-{
-  sim.reset(esp_random(), viewCells());
-  new_hi = false;
-  rs = Rs::Run;
-  last_ms = (esp_timer_get_time() / 1000);
-  zone_until = 0;
-  state.dirty = true;
-}
-
-void die()
-{
-  rs = Rs::Dead;
-  dead_ms = (esp_timer_get_time() / 1000);
-  openPrefs();
-  uint32_t score = (uint32_t)sim.score();
-  if (score > score_hi) {
-    score_hi = score;
-    new_hi = true;
-    prefs.putUInt("run_hi2", score_hi);  // new key: the old, easier game's scores (rn_hi) do not stand
-  }
-  Radio_Beep(150, 220);
-  state.dirty = true;
-}
-
-
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Drawing
@@ -490,6 +461,7 @@ uint16_t guide() { return obstacleLook(ARROW).body; }  // color of the dotted te
 
 void drawObstacles(float d, int s)
 {
+  const Sim &sim = game.sim();
   int64_t now = (esp_timer_get_time() / 1000);
   bool wing = (now / 150) & 1;
   int gy = GROUND_Y;
@@ -575,186 +547,171 @@ void drawObstacles(float d, int s)
 
 void drawRunner(int s)
 {
+  const Sim &sim = game.sim();
   bool duck = sim.ducking;
   const char *const *rows = !sim.on_ground ? RUN_J : (((int)(sim.dist / 6.0f)) & 1) ? RUN_B : RUN_A;
   int n = 12;
   if (duck) rows = RUN_D, n = 6;
-  if (rs == Rs::Ready) rows = RUN_B, n = 12;
+  if (game.phase() == Ph::Ready) rows = RUN_B, n = 12;
   int yb = GROUND_Y - (int)(sim.y * s);
   Look lk = runnerLook();
-  if (rs == Rs::Dead) {  // the runner flashes the accent color
+  if (game.phase() == Ph::Dead) {  // the runner flashes the accent color
     lk.body = lk.accent;
     lk.band = 0;
   }
   drawSprite(rows, n, RUNNER_SX, yb, s, lk);
 }
 
-void drawHud()
+// The world: scenery, obstacles, the runner. Everything over it (score, panels, the C64 frame) is the screen's.
+void worldDraw()
 {
-  char b[24];
-  Ink score_ink = LIT_INK, dim = DIM_INK;
-  if (theme::current() != theme::VFD) {
-    score_ink = Ink{ 0xFFFF };
-    dim = theme::current() == theme::ATARI ? Ink{ px::rgb(236, 236, 236) } : Ink{ 0xFFFF };
-  }
-  // top left: nothing that comes at the runner ever flies there
-  snprintf(b, sizeof(b), "%05lu", (unsigned long)sim.score());
-  text(b, 20, 14, 4, score_ink);
-  snprintf(b, sizeof(b), "%s %05lu", T("HI"), (unsigned long)score_hi);
-  text(b, 20, 46, 2, dim);
-  if (rs == Rs::Run && (zone_until - (esp_timer_get_time() / 1000)) > 0) {
-    snprintf(b, sizeof(b), "%s", zoneName(Sim::zoneOf(sim.score())));
-    text(b, 20, 66, 2, dim);
-  }
-  if (show_fps) {
-    snprintf(b, sizeof(b), "%dMS %dMS", (int)ema_gap, (int)ema_draw);
-    text(b, W - 140, 14, 2, dim);
-  }
-}
-
-// A dark box behind the messages, so they read over the copper sky and the clouds.
-void panel(int y0, int y1)
-{
-  uint16_t fill = BG, edge = DIM;
-  switch (theme::current()) {
-    case theme::C64: edge = HALO; break;
-    case theme::AMIGA: fill = px::rgb(0, 0, 34), edge = 0xFFFF; break;
-    case theme::ATARI: fill = 0, edge = px::rgb(160, 160, 200); break;
-    default: break;
-  }
-  // x 156..484: clears the score and "REKOR 00000" at the top left (they end at x 152), still fits "TAP TO RUN" at size 5
-  rect(156, y0, 328, y1 - y0, fill);
-  frame(156, y0, 328, y1 - y0, edge);
-  frame(157, y0 + 1, 326, y1 - y0 - 2, edge);
-}
-
-void centered(const char *s, int p, int yy, const Ink &ink) { text(s, (W - textWidth(s, p)) / 2, yy, p, ink); }
-
-void runnerDraw(const DateTime &)
-{
-  int64_t t0 = (esp_timer_get_time() / 1000);
+  const Sim &sim = game.sim();
   int s = sc();
   drawBackground(Sim::zoneOf(sim.score()), (int)(sim.dist * s));
   drawObstacles(sim.dist, s);
   drawRunner(s);
-  drawHud();
-  Ink hot = HOT_INK, lit = LIT_INK;
-  if (theme::current() != theme::VFD) {
-    hot = Ink{ (uint16_t)(theme::current() == theme::ATARI ? px::rgb(252, 188, 116) : theme::current() == theme::AMIGA ? rgb12(255, 136, 0) : px::rgb(184, 199, 111)) };
-    lit = Ink{ 0xFFFF };
+}
+
+// The world's pixels, called from LVGL's draw (02 6.2). A whole-screen area with the screen's stride (each frame: the
+// page invalidates the surface) is the frame buffer itself: the world draws straight into it with no copy. Any other
+// area takes the world from the canvas.
+void worldRaster(void *, uint16_t *dst, int stride, int x0, int y0, int x1, int y1)
+{
+  int64_t t0 = esp_timer_get_time();
+  uint16_t *cv = canvas();
+  if (stride == W && x0 == 0 && y0 == 0 && x1 == W - 1 && y1 == H - 1) {
+    vfd::begin(dst);
+    worldDraw();
+    vfd::begin(cv);
+    world_pending = canvas_has_world = false;
+  } else {
+    if (world_pending || !canvas_has_world) worldDraw();
+    world_pending = false;
+    canvas_has_world = true;
+    for (int y = y0; y <= y1; y++) memcpy(dst + (y - y0) * stride, cv + y * W + x0, (x1 - x0 + 1) * sizeof(uint16_t));
   }
-  if (rs == Rs::Ready) {
-    panel(28, 138);
-    centered(T("TAP TO RUN"), 5, 40, lit);
-    centered(T("TOP: JUMP  HOLD: HIGHER"), 2, 86, hot);
-    centered(T("BOTTOM: DUCK  HOLD: LOW"), 2, 108, hot);
-  } else if (rs == Rs::Dead) {
-    panel(24, 136);
-    centered(T("GAME OVER"), 5, 36, hot);
-    char b[32];
-    snprintf(b, sizeof(b), "%s %lu", new_hi ? T("NEW BEST") : T("SCORE"), (unsigned long)sim.score());
-    centered(b, 3, 82, lit);
-    if ((esp_timer_get_time() / 1000) - dead_ms > 600) centered(T("TAP TO RETRY"), 2, 112, hot);
-  }
-  if (theme::current() == theme::C64) {
-    const theme::Def &d = theme::def();
-    rect(0, 0, W, d.border_w, d.border);
-    rect(0, H - d.border_w, W, d.border_w, d.border);
-    rect(0, 0, d.border_w, H, d.border);
-    rect(W - d.border_w, 0, d.border_w, H, d.border);
-  }
-  int64_t now = (esp_timer_get_time() / 1000);
-  ema_draw += ((float)(now - t0) - ema_draw) * 0.1f;
-  if (last_draw_ms) ema_gap += ((float)(now - last_draw_ms) - ema_gap) * 0.1f;
-  last_draw_ms = now;
+  raster_us += (uint32_t)(esp_timer_get_time() - t0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Input and loop
 // ---------------------------------------------------------------------------------------------------------------------
 
+void savePrefs()
+{
+  if (game.hi() == saved_hi) return;
+  openPrefs();
+  prefs.putUInt("run_hi2", game.hi());  // new key: the old, easier game's scores (rn_hi) do not stand
+  saved_hi = game.hi();
+}
+
+void playTones()
+{
+  Runner::Tone t;
+  while (game.takeTone(t)) Radio_Beep(t.hz, t.ms);
+}
+
 void runnerEnter()
 {
   openPrefs();
-  score_hi = prefs.getUInt("run_hi2", 0);
-  sim.reset(esp_random(), viewCells());
-  rs = Rs::Ready;
-  last_draw_ms = 0;
+  saved_hi = prefs.getUInt("run_hi2", 0);
+  game.enter(saved_hi, viewCells(), nowMs());
+  world_pending = true;
+  canvas_has_world = false;
+  state.dirty = true;
+}
+
+void runnerExit()
+{
+  if (prefs_open) {
+    prefs.end();
+    prefs_open = false;
+  }
 }
 
 // The finger edges, from the touch driver the moment it lands / lifts. In play the upper half jumps and the lower half
 // ducks right now; on the title and game-over screens a tap (the gesture below) starts a run.
-void runnerTouch(bool down, int, int y)
-{
-  if (rs != Rs::Run) return;
-  if (!down) sim.release();
-  else if (y < H / 2) sim.touchTop();
-  else sim.touchBottom();
-}
+void runnerTouch(bool down, int, int y) { game.touch(down, y, H); }
 
 // In play the touch is used up at touch-down, so it makes no tap or swipe on release.
-bool runnerTouchDown(int, int) { return rs == Rs::Run; }
+bool runnerTouchDown(int, int) { return game.touchDown(); }
 
-bool runnerSwipesLocked() { return rs == Rs::Run; }
+bool runnerSwipesLocked() { return game.swipesLocked(); }
 
 bool runnerGesture(Gesture g, int, int)
 {
-  int64_t now = (esp_timer_get_time() / 1000);
-  if (g == Gesture::Tap && (rs == Rs::Ready || (rs == Rs::Dead && now - dead_ms > 600))) {
-    startRun();
-    return true;
+  Runner::Input in = g == Gesture::Tap ? Runner::Input::Tap
+                     : g == Gesture::LongPress ? Runner::Input::Hold
+                     : (g == Gesture::SwipeUp || g == Gesture::SwipeDown) ? Runner::Input::SwipeVertical
+                                                                          : Runner::Input::Other;
+  Ph before = game.phase();
+  bool taken = game.gesture(in, nowMs());
+  if (game.phase() != before) {
+    world_pending = true;
+    state.dirty = true;
   }
-  if (g == Gesture::LongPress) return true;
-  // taps and up/down swipes (a sloppy tap) were already used as the touch edge; they must not reach the volume control
-  return g == Gesture::Tap || g == Gesture::SwipeUp || g == Gesture::SwipeDown;
+  return taken;
+}
+
+bool animatedInSight()
+{
+  const Sim &sim = game.sim();
+  if (Sim::zoneOf(sim.score()) == 3) return true;
+  for (const Ob &o : sim.obs) {  // the ones drawObstacles animates by the clock
+    bool flaps = o.type == BIRD || o.type == BUG || o.type == SWARM || o.type == WASP || o.type == ARCHER;
+    if (o.alive && flaps && o.x < sim.dist + sim.view) return true;
+  }
+  return false;
 }
 
 void runnerTick()
 {
-  int64_t now = (esp_timer_get_time() / 1000);
-  float dt = (float)(now - last_ms) / 1000.0f;
-  last_ms = now;
-  if (dt > 0.1f) dt = 0.1f;
-  if (rs == Rs::Run) {
-    sim.view = viewCells();
-    float left = dt;
-    while (left > 0 && !sim.dead) {  // small steps keep the jump arc and the collision test honest
-      float h = rmin(left, 0.008f);
-      sim.step(h);
-      left -= h;
-    }
-    uint32_t ev = sim.ev;
-    sim.ev = 0;
-    if (ev & EV_ZONE) zone_until = now + 2200;
-    if (sim.dead) {
-      die();
-    } else if (ev & EV_ARROW) {
-      Radio_Beep(1500, 10);
-    } else if (ev & EV_MILE) {
-      Radio_Beep(1318, 22);
-    } else if (ev & EV_JUMP) {
-      Radio_Beep(740, 18);
-    } else if (ev & EV_DUCK) {
-      Radio_Beep(420, 14);
-    }
-  } else if (rs == Rs::Dead && sim.fell && sim.y > -20) {
-    sim.y -= 70.0f * dt;  // it falls into the pit
-  }
+  int64_t now = nowMs();
+  Ph before = game.phase();
+  if (game.tick(now, viewCells()) || game.phase() != before) world_pending = true;
+  // on the game-over screen the flakes keep falling and the flyers in sight keep flapping (at the 80 ms period);
+  // the title shows a still world
+  if (game.phase() == Ph::Dead && animatedInSight()) world_pending = true;
+  if (world_pending || game.phase() != before) state.dirty = true;
+  savePrefs();
+  playTones();
 }
 
-uint32_t runnerFrameMs() { return rs == Rs::Run ? 1 : 80; }
+uint32_t runnerFrameMs() { return game.phase() == Ph::Run ? 1 : 80; }
 
-void iconRunner(int x, int yy, uint16_t c)
+bool runnerShow()
 {
-  for (int j = 0; j < 12; j++) {
-    for (int i = 0; i < 9; i++) {
-      if (RUN_A[j][i] != '.') rect(x + 6 + i * 4, yy + j * 4, 4, 4, c);
-    }
+  int64_t now = nowMs();
+  char b[32];
+  model::RunnerView v;
+  snprintf(b, sizeof(b), "%05lu", (unsigned long)game.score());
+  v.score = b;
+  snprintf(b, sizeof(b), "%s %05lu", T("HI"), (unsigned long)game.hi());
+  v.hi = b;
+  if (game.zoneBanner(now)) v.zone = zoneName(Sim::zoneOf(game.sim().score()));
+  if (game.phase() == Ph::Ready) {
+    v.panel = model::RunnerView::Panel::Ready;
+    v.title = T("TAP TO RUN");
+    v.line1 = T("TOP: JUMP  HOLD: HIGHER");
+    v.line2 = T("BOTTOM: DUCK  HOLD: LOW");
+  } else if (game.phase() == Ph::Dead) {
+    v.panel = model::RunnerView::Panel::Dead;
+    v.title = T("GAME OVER");
+    snprintf(b, sizeof(b), "%s %lu", game.newHi() ? T("NEW BEST") : T("SCORE"), (unsigned long)game.score());
+    v.line1 = b;
+    if (game.retryOpen(now)) v.line2 = T("TAP TO RETRY");
   }
+  v.world_moved = world_pending;
+  return ui::screens::runner(v, { worldRaster, nullptr });
 }
+
+// The menu icon: the runner's first frame, every part in one color.
+const char *const ICON_RUN[] = { "...####..", "..######.", "..######.", "..######.", "...####..", "##.####..",
+                                 ".######.#", "..#####.#", "..#####..", "..##.##..", ".##...##.", "##.....##" };
 
 }  // namespace
 
-const App APP_RUNNER = { "runner", N_("RUNNER"), iconRunner, true, true, runnerEnter, nullptr, runnerDraw, runnerGesture, runnerTick, runnerFrameMs, runnerTouchDown, runnerSwipesLocked, runnerTouch };
+const App APP_RUNNER = { "runner", N_("RUNNER"), ICON_RUN, 12, true, true, runnerEnter, runnerExit, nullptr, runnerGesture, runnerTick, runnerFrameMs,
+                         runnerTouchDown, runnerSwipesLocked, runnerTouch, nullptr, runnerShow };
 
 #endif

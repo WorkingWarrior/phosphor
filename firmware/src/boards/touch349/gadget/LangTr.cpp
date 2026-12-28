@@ -221,6 +221,7 @@ static const lang::Entry LANG_TR[] = {
   { "SWIPE SIDEWAYS: MENU", "YANA KAYDIR: MENÜ" },
   { "SWIPE UP/DOWN: PICK AN ITEM", "YUKARI/AŞAĞI KAYDIR: SEÇ" },
   { "SWIPE UP/DOWN: VOLUME", "YUKARI/AŞAĞI KAYDIR: SES" },
+  { "SYSTEM", "SİSTEM" },
   { "Shuffled by hand. Mine.", "Elle karıştırdım. Hem de benim elimle." },
   { "Stop it. I'm ticklish.", "Yapma. Gıdığım var." },
   { "T", "T" },

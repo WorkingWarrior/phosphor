@@ -1,4 +1,8 @@
 #pragma once
+#include "../../../model/views.h"
+#include "../../../ui/screens/radio_screen.h"
+#include "../../../ui/screens/scene_screen.h"
+#include "../../../ui/screens/weather_screen.h"
 
 // The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
 // the VFD look: clock + alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
@@ -18,8 +22,37 @@ void Gadget_Tick(const DateTime &now);
 // Pages the gadget draws itself (into the canvas given to Gadget_Begin).
 bool Gadget_Draws(Mode m);
 void Gadget_Render(const DateTime &now);
+// The clock page as a native screen (GUI refactor batch 3a): its view, and the picture behind it (the machine themes'
+// scene, drawn into the canvas; nullptr when the theme has none).
+void Gadget_ClockView(const DateTime &now, model::ClockView &v);
+const uint16_t *Gadget_ClockArt();
+void Gadget_TimerView(model::TimerView &v);
+// The timer's legacy picture and rocket in the canvas. fresh: the canvas may hold something else (redraw it);
+// changed: set when the pixels changed.
+const uint16_t *Gadget_TimerArt(bool fresh, bool &changed);
+// The weather page shows the next days (a tap on it, for a while): ui::screens::forecast instead of the sky.
+bool Gadget_ForecastOn();
+void Gadget_WeatherView(model::WeatherView &v);
+// The sky under the native page: the VFD's matrix cells, or the machines' picture (redrawn when fresh, on a change, or
+// while it moves).
+void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art);
+// The radio page: its view (this also steps the equalizer's levels, peaks and needles: one call a frame), and what the
+// legacy code still makes for it, the Amiga's backdrop (drawn into the canvas when fresh) and the companion's cells.
+void Gadget_RadioView(const DateTime &now, model::RadioView &v);
+void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art);
+// The ambient scenes (batch 3b): which pages are scenes; what the page shows around the current scene; the raster that draws
+// its frame (simulation and drawing, as before) onto the page's surface.
+bool Gadget_IsScene(Mode m);
+void Gadget_SceneView(const DateTime &now, model::SceneView &v);
+ui::screens::SceneArt Gadget_SceneArt();
+// Time the scenes drew inside LVGL refreshes since the last call (us): content, counted as render, not compose.
+uint32_t Gadget_TakeSceneUs();
+// What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
+void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.
 uint32_t Gadget_FrameMs(Mode m);
+// The development gallery (CONFIG_PHOSPHOR_UI_GALLERY): 0 off, 1 on, 2 with the overlays. Always 0 without it.
+int Gadget_Gallery();
 void Gadget_Gesture(Gesture g, int x, int y);
 // A finger just touched down (before any gesture is known). True = an open app (a game) acts on it right now: the board
 // then sends no tap, swipe or vertical swipe for this touch, only a LongPress if the finger stays.

@@ -1,142 +1,63 @@
 #ifdef BOARD_TOUCH349
 
-// Pages drawn on the 640x172 strip itself with U8g2: clock, system info, text message, setup, notices, and the
-// brightness overlay. Pushed images are full RGB565 pictures and go to the panel untouched (the overlay
-// is drawn over a copy).
+// The system pages (batch 3e): information, message, pushed image, setup and notices are native screens
+// (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from gadget/SettingsUi) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
+// drawn with the legacy kit instead (transitional: it goes with the legacy renderer). The brightness, volume and banner
+// overlays follow the board's state (syncOverlays).
 
-#include <qrcode.h>
 #include <stdio.h>
 #include <algorithm>
-#include "../../core/Str.h"
 #include <esp_heap_caps.h>
 #include <esp_chip_info.h>
 #include <esp_clk_tree.h>
 #include <esp_timer.h>
 #include "Touch349Board.h"
+#include "../../ui/components/banner.h"
+#include "../../ui/components/brightness_overlay.h"
+#include "../../ui/components/volume_overlay.h"
+#include "../../ui/fx/text_fit.h"
+#include "../../ui/screens/screens.h"
+#include "../../ui/runtime/runtime.h"
+#include "../../ui/theme/styles.h"
 #include "../../core/net.h"
 
+#include "gadget/Apps.h"
 #include "gadget/Settings.h"
+#include "gadget/SettingsUi.h"
+#include "gadget/Theme.h"
+#include "gadget/Vfd.h"
 #include "../../core/Weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
 static constexpr int H = Touch349Board::HEIGHT;
-static constexpr int MARGIN = 20;
 
-// Set by each public entry point; the drawing helpers below share it.
-static u8g2_t *u8g2 = nullptr;
+// ---------------------------------------------------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------------------------------------------------
 
-
-// Largest first; the message page picks the biggest one that fits.
-static const uint8_t *MESSAGE_FONTS[] = { u8g2_font_helvB24_te, u8g2_font_helvB18_te, u8g2_font_helvB14_te,
-                                          u8g2_font_helvB12_te, u8g2_font_helvR10_te };
-#define MAX_LINES 8
-
-static void drawCentered(int y, const char *text)
+static model::StatusView statusView()
 {
-  int x = (W - u8g2_GetUTF8Width(u8g2, text)) / 2;
-  u8g2_DrawUTF8(u8g2, x < 0 ? 0 : x, y, text);
-}
-
-static void drawBattery(int x, int y)
-{
-  int level = std::max(state.batt_pct, 0);
-  u8g2_DrawFrame(u8g2, x, y, 34, 16);
-  u8g2_DrawBox(u8g2, x + 34, y + 4, 3, 8);
-  u8g2_DrawBox(u8g2, x + 2, y + 2, (30 * level) / 100, 12);
-  char text[16];
-  snprintf(text, sizeof(text), "%d%%", level);
-  u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
-  u8g2_DrawUTF8(u8g2, x - u8g2_GetUTF8Width(u8g2, text) - 6, y + 14, text);
-  if (state.charging) {  // a small bolt over the cell, in the background colour so it cuts out of the fill
-    u8g2_SetDrawColor(u8g2, 2);
-    u8g2_DrawTriangle(u8g2, x + 18, y + 2, x + 12, y + 9, x + 18, y + 9);
-    u8g2_DrawTriangle(u8g2, x + 16, y + 7, x + 22, y + 7, x + 16, y + 14);
-    u8g2_SetDrawColor(u8g2, 1);
+  model::StatusView v;
+  v.batt_pct = std::clamp(state.batt_pct, 0, 100);
+  v.charging = state.charging;
+  if (Net_Connected()) {
+    int rssi = Net_Rssi();
+    v.wifi_bars = rssi > -60 ? 3 : rssi > -70 ? 2 : 1;
   }
+  return v;
 }
 
-// Three bars by signal strength; a crossed box when offline. Returns the left edge.
-static int drawWifi(int right, int y)
-{
-  int x = right - 20;
-  if (!Net_Connected()) {
-    u8g2_DrawFrame(u8g2, x, y + 2, 14, 14);
-    u8g2_DrawLine(u8g2, x, y + 2, x + 13, y + 15);
-    u8g2_DrawLine(u8g2, x, y + 15, x + 13, y + 2);
-    return x;
-  }
-  int rssi = Net_Rssi();
-  int bars = rssi > -60 ? 3 : rssi > -70 ? 2 : 1;
-  for (int i = 0; i < 3; i++) {
-    int h = 6 + i * 5;
-    int bx = x + i * 7;
-    if (i < bars) {
-      u8g2_DrawBox(u8g2, bx, y + 16 - h, 5, h);
-    } else {
-      u8g2_DrawFrame(u8g2, bx, y + 16 - h, 5, h);
-    }
-  }
-  return x;
-}
-
-// Battery and Wi-Fi status at the right edge, starting at y.
-static void drawStatus(int y)
-{
-  drawBattery(W - MARGIN - 38, y);
-  u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
-  char pct[16];
-  snprintf(pct, sizeof(pct), "%d%%", std::max(state.batt_pct, 0));
-  int battery_left = W - MARGIN - 38 - u8g2_GetUTF8Width(u8g2, pct) - 6;
-  drawWifi(battery_left - 12, y - 1);
-}
-
-static void drawHeader(const char *title)
-{
-  u8g2_SetFont(u8g2, u8g2_font_helvB14_te);
-  u8g2_DrawUTF8(u8g2, MARGIN, 28, title);
-  drawStatus(12);
-  u8g2_DrawHLine(u8g2, MARGIN, 38, W - 2 * MARGIN);
-}
-
-static void drawClockPage(const DateTime &now)
-{
-  char text[48];
-
-  u8g2_SetFont(u8g2, u8g2_font_logisoso92_tn);
-  snprintf(text, sizeof(text), "%02d:%02d", now.hour, now.minute);
-  u8g2_DrawStr(u8g2, MARGIN, 128, text);
-  int right_x = MARGIN + u8g2_GetStrWidth(u8g2, text) + 44;
-
-  drawStatus(12);
-
-  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
-  u8g2_DrawUTF8(u8g2, right_x, 86, Lang().weekday_long[weekday(now.year, now.month, now.day)]);
-  u8g2_SetFont(u8g2, u8g2_font_helvB18_te);
-  snprintf(text, sizeof(text), "%d %s %d", now.day, Lang().month_long[now.month - 1], now.year);
-  u8g2_DrawUTF8(u8g2, right_x, 116, text);
-
-  int bar_w = W - 2 * MARGIN;
-  u8g2_DrawFrame(u8g2, MARGIN, 150, bar_w, 6);
-  u8g2_DrawBox(u8g2, MARGIN, 150, (bar_w * now.second) / 59, 6);
-}
-
-static void drawInfoPage(const DateTime &now)
+static void infoView(const DateTime &now, model::InfoView &v)
 {
   char text[80];
-
-  drawHeader("Sistem");
-  u8g2_SetFont(u8g2, u8g2_font_6x13_te);
-
-  int y = 62;
-  int x = MARGIN;
-  const int step = 20;
-  const int value_dx = 82;
+  int n = 0;
   auto row = [&](const char *label, const char *value) {
-    u8g2_DrawUTF8(u8g2, x, y, label);
-    u8g2_DrawUTF8(u8g2, x + value_dx, y, value);
-    y += step;
+    v.label[n] = label;
+    v.value[n] = value;
+    n++;
   };
-
+  v.title = T("SYSTEM");
+  v.status = statusView();
   snprintf(text, sizeof(text), "%s.local", state.name.c_str());
   row(T("Name"), text);
   if (Net_Connected()) {
@@ -154,245 +75,282 @@ static void drawInfoPage(const DateTime &now)
   row(T("Chip"), text);
   snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", now.year, now.month, now.day, now.hour, now.minute, now.second);
   row(T("Time"), text);
-
-  y = 62;
-  x = W / 2 + 10;
+  v.left_rows = n;
   snprintf(text, sizeof(text), T("%u / %u KB free"), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
   row("PSRAM", text);
   snprintf(text, sizeof(text), T("%u KB free"), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
   row("Heap", text);
-  snprintf(text, sizeof(text), "%.2f V (%%%d)", state.batt_v, state.batt_pct);
+  snprintf(text, sizeof(text), "%.2f V (%d%%)", state.batt_v, state.batt_pct);
   row(T("Battery"), text);
   snprintf(text, sizeof(text), T("%lu min"), (unsigned long)((esp_timer_get_time() / 1000) / 60000));
   row(T("Uptime"), text);
-
-  u8g2_DrawUTF8(u8g2, MARGIN, 160, T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi"));
+  v.rows = n;
+  v.hint = T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi");
 }
 
-// Word-wraps text for the current font. Returns the line count, or -1 if it needs more than max_lines.
-static int wrapText(const std::string &text, int max_w, std::string *lines, int max_lines)
+static void messageView(model::MessageView &v)
 {
-  int count = 0;
-  std::string line;
-  int n = text.length();
-  int i = 0;
-  while (true) {
-    int j = i;
-    while (j < n && text[j] != ' ' && text[j] != '\n') {
-      j++;
-    }
-    std::string word = str::sub(text, i, j);
-    std::string candidate = line.length() ? line + " " + word : word;
-    if (!line.length() || u8g2_GetUTF8Width(u8g2, candidate.c_str()) <= max_w) {
-      line = candidate;
-    } else {
-      if (count >= max_lines) {
-        return -1;
-      }
-      lines[count++] = line;
-      line = word;
-    }
-    if (j >= n || text[j] == '\n') {
-      if (count >= max_lines) {
-        return -1;
-      }
-      lines[count++] = line;
-      line = "";
-      if (j >= n) {
-        break;
-      }
-    }
-    i = j + 1;
+  v.title = state.message_title;
+  v.status = statusView();
+  v.text = state.message;
+  v.hint = T("Tap: back to the clock");
+}
+
+static void setupView(const char *ap_name, model::SetupView &v)
+{
+  v.title = T("Wi-Fi setup");
+  v.steps[0] = T("1. Join this network with your phone, or scan the QR code:");
+  v.steps[1] = T("2. On the page that opens: Configure WiFi, pick your network, enter its password");
+  v.steps[2] = T("3. Device name, e.g. desk (then open desk.local/settings)");
+  v.steps[3] = T("4. Save");
+  v.network = ap_name;
+  v.footer = T("If no page opens, go to 192.168.4.1 in a browser");
+  v.qr = std::string("WIFI:T:nopass;S:") + ap_name + ";;";
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Degraded (no LVGL): plain text pages in the legacy kit, into the board's canvas (transitional)
+// ---------------------------------------------------------------------------------------------------------------------
+
+static void degradedLines(const std::string &text, int y0, int y1, int max_p)
+{
+  ui::fx::Face face = (ui::fx::Face)ui::theme::current().text;
+  ui::fx::TextFit fit = ui::fx::fitText(face, text.c_str(), W - 40, y1 - y0, max_p, 1);
+  int lh = (ui::fx::glyphSet(face).h + 4) * fit.p;
+  int y = y0;
+  for (const std::string &line : fit.lines) {
+    vfd::text(line.c_str(), 20, y + 2 * fit.p, fit.p, vfd::LIT_INK);
+    y += lh;
   }
-  return count;
 }
 
-static void drawMessagePage()
+static void degradedPage(uint16_t *cv, const std::string &title, const std::string &text, const std::string &hint)
 {
+  vfd::begin(cv);
+  vfd::clear();
   int top = 14;
-  if (state.message_title.length()) {
-    drawHeader(state.message_title.c_str());
+  if (!title.empty()) {
+    vfd::text(title.c_str(), 20, 12, 2, vfd::HOT_INK);
+    vfd::rect(20, 36, W - 40, 1, vfd::DIM);
     top = 46;
   }
-  const int bottom = 148;
-  const int max_w = W - 2 * MARGIN;
+  degradedLines(text, top, 148, 4);
+  if (!hint.empty()) vfd::text(hint.c_str(), 20, 156, 1, vfd::DIM_INK);
+}
 
-  std::string lines[MAX_LINES];
-  int count = 0;
-  int line_h = 0;
-  const int font_count = sizeof(MESSAGE_FONTS) / sizeof(MESSAGE_FONTS[0]);
-  for (int f = 0; f < font_count; f++) {
-    u8g2_SetFont(u8g2, MESSAGE_FONTS[f]);
-    line_h = u8g2_GetAscent(u8g2) - u8g2_GetDescent(u8g2) + 6;
-    int max_lines = std::min((bottom - top) / line_h, MAX_LINES);
-    count = wrapText(state.message, max_w, lines, max_lines);
-    bool fits = count > 0;
-    for (int k = 0; fits && k < count; k++) {
-      fits = u8g2_GetUTF8Width(u8g2, lines[k].c_str()) <= max_w;
-    }
-    if (fits || f == font_count - 1) {
-      if (count < 0) {
-        count = max_lines;  // smallest font still too long: show what fits
-      }
-      break;
-    }
-  }
+static void degradedClock(uint16_t *cv, const DateTime &now)
+{
+  char text[48];
+  vfd::begin(cv);
+  vfd::clear();
+  snprintf(text, sizeof(text), "%02d:%02d", now.hour, now.minute);
+  vfd::text(text, 20, 40, 8, vfd::LIT_INK);
+  snprintf(text, sizeof(text), "%s %d %s %d", Lang().weekday_long[weekday(now.year, now.month, now.day)], now.day,
+           Lang().month_long[now.month - 1], now.year);
+  vfd::text(text, 20, 130, 2, vfd::DIM_INK);
+}
 
-  int block_h = count * line_h;
-  int y = top + ((bottom - top) - block_h) / 2 + u8g2_GetAscent(u8g2);
-  for (int k = 0; k < count; k++) {
-    if (count <= 2) {
-      drawCentered(y, lines[k].c_str());
-    } else {
-      u8g2_DrawUTF8(u8g2, MARGIN, y, lines[k].c_str());
-    }
-    y += line_h;
-  }
+static void degradedInfo(uint16_t *cv, const DateTime &now)
+{
+  model::InfoView v;
+  infoView(now, v);
+  std::string text;
+  for (int i = 0; i < v.rows; i++) text += v.label[i] + ": " + v.value[i] + "\n";
+  degradedPage(cv, v.title, text, v.hint);
+}
 
-  u8g2_SetFont(u8g2, u8g2_font_6x13_te);
-  drawCentered(166, T("Tap: back to the clock"));
+static void degradedSettings(uint16_t *cv)
+{
+  model::SettingsView v;
+  SettingsUi_View(v);
+  std::string text = v.panel == model::SettingsView::Panel::Value ? v.what + "\n" + v.value + "\n" + v.note
+                                                                   : v.lines[0] + "\n" + v.lines[1] + "\n" + v.lines[2] + "\n" + v.lines[3];
+  degradedPage(cv, v.panel == model::SettingsView::Panel::Value ? v.rows[v.sel - v.top] : v.title, text, std::string());
 }
 
 void Touch349Board::render(const DateTime &now)
 {
-  if (Gadget_Draws(state.mode)) {
+  if (Gadget_Draws(state.mode) && !nativeMode(state.mode)) {  // a legacy app page (none is left)
     Gadget_Render(now);
     pushCanvas();
     return;
   }
+  if (!ui::isOwner()) {  // an HTTP handler: LVGL is the main loop's, which redraws on its next pass
+    state.dirty = true;
+    return;
+  }
+  if (renderNative(now)) return;
+  // Degraded (no LVGL): a plain page in the legacy kit (transitional, goes with the legacy renderer)
   if (state.mode == Mode::Image) {
     show((const uint16_t *)state.image);
     return;
   }
-  u8g2 = page_.u8g2();
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetDrawColor(u8g2, 1);
-  switch (state.mode) {
-    case Mode::Clock: drawClockPage(now); break;
-    case Mode::Info: drawInfoPage(now); break;
-    case Mode::Message: drawMessagePage(); break;
-    default: break;
+  if (state.mode == Mode::Info) {
+    degradedInfo(canvas_, now);
+  } else if (state.mode == Mode::Message) {
+    model::MessageView v;
+    messageView(v);
+    degradedPage(canvas_, v.title, v.text, v.hint);
+  } else if (state.mode == Mode::Settings) {
+    degradedSettings(canvas_);
+  } else {
+    degradedClock(canvas_, now);
   }
-  u8g2_SendBuffer(u8g2);
   pushCanvas();
 }
 
-// Brightness overlay, in a lamp language: the picture sinks into the bar's ground (a trace of it stays),
-// then one line across the middle: the label, five segments (lit ones amber up to the level, the rest dark slots) and
-// the level. Each color is a U8g2 layer painted onto the copy.
-void Touch349Board::drawLevelOverlay(const uint16_t *under)
+// The pages with a native screen: every page but a legacy app page (Gadget_Render; no app has one now).
+bool Touch349Board::nativeMode(Mode m)
 {
-  const int n = W * H;
-  for (int i = 0; i < n; i++) {
-    scratch_[i] = mix565(under[i], BG, 236);
-  }
-
-  const int seg_w = 60, seg_h = 26, gap = 8, value_gap = 28;
-  const int meter_w = LEVEL_COUNT * seg_w + (LEVEL_COUNT - 1) * gap;
-  u8g2 = page_.u8g2();
-  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
-  const int value_w = u8g2_GetUTF8Width(u8g2, "%100");  // a fixed slot, so the meter never shifts between levels
-  const int left = (W - (meter_w + value_gap + value_w)) / 2;
-  const int top = 84;
-  int lit = 0;
-  for (int v : LEVELS) {
-    lit += brightness_pct_ >= v;
-  }
-  lit = std::max(lit, 1);
-
-  u8g2_ClearBuffer(u8g2);
-  for (int k = lit; k < LEVEL_COUNT; k++) {
-    u8g2_DrawRFrame(u8g2, left + k * (seg_w + gap), top, seg_w, seg_h, 3);
-  }
-  page_.paint(scratch_, RULE);
-
-  u8g2_ClearBuffer(u8g2);
-  for (int k = 0; k < lit; k++) {
-    u8g2_DrawRBox(u8g2, left + k * (seg_w + gap), top, seg_w, seg_h, 3);
-  }
-  page_.paint(scratch_, AMBER);
-
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetFont(u8g2, u8g2_font_helvB10_te);
-  u8g2_DrawUTF8(u8g2, left, top - 14, T("BRIGHTNESS"));
-  page_.paint(scratch_, DIM);
-
-  char value[8];
-  snprintf(value, sizeof(value), "%%%d", brightness_pct_);
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
-  u8g2_DrawUTF8(u8g2, left + meter_w + value_gap, top + seg_h - 1, value);  // baseline on the segments' bottom edge
-  page_.paint(scratch_, INK);
+  return m == Mode::Clock || m == Mode::Timer || m == Mode::Radio || Gadget_IsScene(m) ||
+         m == Mode::Weather || m == Mode::Tools || m == Mode::Play ||
+         (m == Mode::App && Apps_Native()) || m == Mode::Info || m == Mode::Message || m == Mode::Image ||
+         m == Mode::Settings;
 }
 
-static int qr_x, qr_y, qr_box;
-
-static void drawQr(esp_qrcode_handle_t qrcode)
+// The native pages (ui/screens): clock, timer, weather, radio (batch 3a), the scenes (3b), the Tools and Play menus and
+// the tools (3c), the games (3d), information, message, pushed image, settings and the forecast (3e). False in Degraded.
+bool Touch349Board::renderNative(const DateTime &now)
 {
-  int size = esp_qrcode_get_size(qrcode);
-  int scale = qr_box / (size + 2);
-  int offset = (qr_box - size * scale) / 2;
-  for (int my = 0; my < size; my++) {
-    for (int mx = 0; mx < size; mx++) {
-      if (esp_qrcode_get_module(qrcode, mx, my)) {
-        u8g2_DrawBox(u8g2, qr_x + offset + mx * scale, qr_y + offset + my * scale, scale, scale);
-      }
+  ui::screens::setTheme((ui::theme::Id)theme::current());
+  if (int g = Gadget_Gallery()) {
+    if (!ui::screens::gallery(g == 2)) return false;
+    ui::showNative(true);
+    if (display_on_) ui::commit();
+    return true;
+  }
+  if (!ui::nativeLayer()) return false;
+  bool overlays = true;
+  if (state.mode == Mode::Info) {
+    model::InfoView v;
+    infoView(now, v);
+    ui::screens::info(v);
+  } else if (state.mode == Mode::Message) {
+    model::MessageView v;
+    messageView(v);
+    ui::screens::message(v);
+  } else if (state.mode == Mode::Image) {
+    ui::screens::image((const uint16_t *)state.image);
+    overlays = false;  // a picture as it was sent (the brightness overlay still shows over it)
+  } else if (state.mode == Mode::Settings) {
+    model::SettingsView v;
+    SettingsUi_View(v);
+    ui::screens::settings(v);
+  } else if (state.mode == Mode::Timer) {
+    model::TimerView v;
+    Gadget_TimerView(v);
+    bool changed = false;
+    const uint16_t *art = Gadget_TimerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
+    ui::screens::timer(v, art, changed);
+  } else if (state.mode == Mode::Weather) {
+    model::WeatherView v;
+    Gadget_WeatherView(v);
+    if (Gadget_ForecastOn()) {
+      ui::screens::forecast(v);
+    } else {
+      ui::screens::WeatherArt art;
+      Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
+      ui::screens::weather(v, art);
     }
+  } else if (state.mode == Mode::Tools || state.mode == Mode::Play) {
+    if (Apps_Count(state.mode) == 0) {  // /page play while no game is listed
+      state.mode = Mode::Clock;
+      state.dirty = true;
+      return true;
+    }
+    model::MenuView v;
+    Apps_MenuView(state.mode, v);
+    ui::screens::menu(v);
+  } else if (state.mode == Mode::App) {
+    model::ToolView v;
+    if (Apps_ToolView(v)) ui::screens::tool(v);
+    else if (!Apps_Show()) return false;
+  } else if (Gadget_IsScene(state.mode)) {
+    model::SceneView v;
+    Gadget_SceneView(now, v);
+    ui::screens::scene(v, Gadget_SceneArt());
+  } else if (state.mode == Mode::Radio) {
+    model::RadioView v;
+    Gadget_RadioView(now, v);
+    ui::screens::RadioArt art;
+    Gadget_RadioArt(ui::screens::current() != ui::screens::Kind::Radio, art);
+    ui::screens::radio(v, art);
+  } else {
+    model::ClockView v;
+    Gadget_ClockView(now, v);
+    ui::screens::clock(v, Gadget_ClockArt());
   }
+  presentNative(overlays);
+  return true;
 }
 
+// The native screen just built goes to the panel now (also from setup and notices, which block the loop after).
+void Touch349Board::presentNative(bool overlays)
+{
+  ui::showNative(true);
+  syncOverlays(overlays);
+  if (!display_on_) return;
+  if (unfold_next_) setDuty(lightPct());  // the unfold transition is the bridge's (a frame copy); a native page just lights
+  unfold_next_ = false;
+  ui::commit();
+}
+
+// The overlays (ui/components) follow the board's state; the theme follows the saved legacy theme (same order) until
+// the screens own it. A theme switch deletes what uses the old styles first (02 5.5). The volume and banner overlays
+// are the native pages' (the legacy pages draw their own).
+void Touch349Board::syncOverlays(bool native)
+{
+  ui::screens::setTheme((ui::theme::Id)theme::current());
+  if (level_until_ms_ && display_on_) {
+    ui::components::brightnessShow(light_.brightness(), LEVELS, LEVEL_COUNT, T("BRIGHTNESS"));
+  } else {
+    ui::components::brightnessHide();
+  }
+  int volume = -1;
+  std::string banner;
+  if (native) Gadget_Overlays(volume, banner);
+  if (volume >= 0) ui::components::volumeShow(volume, T("VOL"));
+  else ui::components::volumeHide();
+  if (!banner.empty()) ui::components::bannerShow(banner.c_str());
+  else ui::components::bannerHide();
+}
+
+// Setup and notices are shown by the code that then blocks the loop (the portal, a restart, a cut-off), so they go to
+// the panel at once. From another task (none today) the page is only marked for a redraw, as show() does.
 void Touch349Board::showSetup(const char *ap_name)
 {
   setDisplayOn(true);  // the portal needs someone to read it
-  u8g2 = page_.u8g2();
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetDrawColor(u8g2, 1);
-  u8g2_SetFont(u8g2, u8g2_font_helvB18_te);
-  u8g2_DrawUTF8(u8g2, MARGIN, 30, T("Wi-Fi setup"));
-  u8g2_DrawHLine(u8g2, MARGIN, 40, W - 2 * MARGIN);
-
-  u8g2_SetFont(u8g2, u8g2_font_helvR10_te);
-  int y = 64;
-  u8g2_DrawUTF8(u8g2, MARGIN, y, T("1. Join this network with your phone, or scan the QR code:"));
-  y += 20;
-  u8g2_SetFont(u8g2, u8g2_font_helvB12_te);
-  u8g2_DrawUTF8(u8g2, MARGIN + 14, y, ap_name);
-  y += 22;
-  u8g2_SetFont(u8g2, u8g2_font_helvR10_te);
-  u8g2_DrawUTF8(u8g2, MARGIN, y, T("2. On the page that opens: Configure WiFi, pick your network, enter its password"));
-  y += 20;
-  u8g2_DrawUTF8(u8g2, MARGIN, y, T("3. Device name, e.g. desk (then open desk.local/settings)"));
-  y += 20;
-  u8g2_DrawUTF8(u8g2, MARGIN, y, T("4. Save"));
-
-  u8g2_SetFont(u8g2, u8g2_font_6x13_te);
-  u8g2_DrawUTF8(u8g2, MARGIN, 162, T("If no page opens, go to 192.168.4.1 in a browser"));
-
-  qr_box = 116;
-  qr_x = W - qr_box - MARGIN;
-  qr_y = 48;
-  char payload[64];
-  snprintf(payload, sizeof(payload), "WIFI:T:nopass;S:%s;;", ap_name);
-  esp_qrcode_config_t cfg = {};
-  cfg.display_func = drawQr;
-  cfg.max_qrcode_version = 6;
-  cfg.qrcode_ecc_level = ESP_QRCODE_ECC_LOW;
-  esp_qrcode_generate(&cfg, payload);
-
-  u8g2_SendBuffer(u8g2);
+  model::SetupView v;
+  setupView(ap_name, v);
+  if (!ui::isOwner()) {
+    state.dirty = true;
+    return;
+  }
+  ui::screens::setTheme((ui::theme::Id)theme::current());
+  if (ui::screens::setup(v)) {
+    presentNative(false);
+    return;
+  }
+  std::string text = v.steps[0] + "\n  " + v.network + "\n" + v.steps[1] + "\n" + v.steps[2] + "\n" + v.steps[3];
+  degradedPage(canvas_, v.title, text, v.footer);  // Degraded: the steps without the QR code
   pushCanvas();
 }
 
 void Touch349Board::showNotice(const char *title, const char *line)
 {
-  u8g2 = page_.u8g2();
-  u8g2_ClearBuffer(u8g2);
-  u8g2_SetDrawColor(u8g2, 1);
-  u8g2_SetFont(u8g2, u8g2_font_helvB24_te);
-  drawCentered(84, title);
-  u8g2_SetFont(u8g2, u8g2_font_helvR12_te);
-  drawCentered(118, line);
-  u8g2_SendBuffer(u8g2);
+  if (!ui::isOwner()) {
+    state.dirty = true;
+    return;
+  }
+  model::NoticeView v;
+  v.title = title;
+  v.line = line;
+  ui::screens::setTheme((ui::theme::Id)theme::current());
+  if (ui::screens::notice(v)) {
+    presentNative(false);
+    return;
+  }
+  degradedPage(canvas_, std::string(), v.title + "\n" + v.line, std::string());
   pushCanvas();
 }
 

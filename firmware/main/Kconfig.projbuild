@@ -1,0 +1,11 @@
+menu "Phosphor"
+
+config PHOSPHOR_UI_GALLERY
+    bool "UI gallery (development only)"
+    default n
+    help
+        Adds the "gallery" command (POST /cmd name=gallery arg=on|overlays|off): a native screen on the clock page
+        showing the digit faces, the text inks and the overlays in the current theme. For reviewing themes; leave off
+        in releases.
+
+endmenu

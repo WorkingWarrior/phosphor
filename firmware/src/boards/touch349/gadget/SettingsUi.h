@@ -7,7 +7,12 @@
 
 #include <stdint.h>
 
-void SettingsUi_Draw();
+namespace model {
+struct SettingsView;
+}
+
+void SettingsUi_View(model::SettingsView &v);  // what the page shows (ui/screens/settings_screen draws it)
+const char *SettingsUi_Alert();  // the banner over the page (the Wi-Fi hold asking for a second hold), or nullptr
 void SettingsUi_Tap(int x, int y);
 void SettingsUi_Step(int dir);  // +1 = next item, -1 = previous
 void SettingsUi_Select(int item, int help_page = 0);  // HTTP /cmd menu: for screenshots

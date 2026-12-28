@@ -211,7 +211,7 @@ void Touch349Board::setDisplayOn(bool on)
   if (ui::frame() && anim_) {
     collapse(ui::frame());  // from what the panel shows
   }
-  fadeBacklight(lightPct(), 0, 100);
+  fadeBacklight(lightPct(), 0, 100, true);
   setDuty(0);
   backlightPower(false);
   display_on_ = false;

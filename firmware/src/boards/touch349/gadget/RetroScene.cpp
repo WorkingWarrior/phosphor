@@ -397,8 +397,7 @@ void RetroScene_End(const char *corner_text)
     case RetroArt::World: break;
   }
   if (corner_text && *corner_text) {
-    int w = vfd::textWidth(corner_text, 2);
-    vfd::text(corner_text, vfd::W - 12 - w, 4, 2, vfd::LIT_INK);  // the picture is busy: the theme's brightest ink
+    px::corner(corner_text, 4, vfd::LIT);  // the picture is busy: the theme's brightest ink
   }
 }
 

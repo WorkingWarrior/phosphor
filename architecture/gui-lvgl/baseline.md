@@ -120,13 +120,8 @@ Build warnings: 0 (`./build.sh`).
 
 ## Stage 2 tasks carried over
 
-- **Attribute the 348 048 B of PSRAM** missing after stage 1 beyond the frame buffer: per-allocation accounting
-  (LVGL allocator, `heap_caps` by caps, before/after `lv_init` and the first refresh) and a check across a long run
-  with repeated page and theme cycling. Report it as a leak or not only on that evidence. (Observation, not analysed:
-  in the Degraded run above, without LVGL, free PSRAM read 6 928 332 B at 40 s uptime, against 7 149 520 B at stage 0.)
-- **Measure render, composition and transfer separately**: legacy render (into the canvas), LVGL composition (refresh,
-  draw into the frame buffer), panel transfer (`push_frame`), each timed on its own span so no cost is counted twice
-  (today `render_us` includes `present()`, so it includes the LVGL refresh and the push).
+- **Attribute the 348 048 B of PSRAM** — done in stage 2, see "Stage 2 results" below.
+- **Measure render, composition and transfer separately** — done in stage 2, see "Stage 2 results" below.
 
 ## Deviations from the design in stages 0-1
 
@@ -142,3 +137,477 @@ Build warnings: 0 (`./build.sh`).
 | NVS: `cycle` and `xmas` are in the `ui` namespace | the roadmap's contract table was wrong; the freeze test follows the code | `03` stage 0 table |
 | `menu-05` (CITY) of every theme not in `reference/` | it shows the owner's location | `reference/index.json` |
 | The bridge costs ~9-10 ms per frame (lava and wave lose 3-5 fps) | full-frame PSRAM copy by LVGL; removed by the stage 2-3 screens | findings above |
+
+## Stage 2 results
+
+### PSRAM: the 348 048 B are not a stage 1 cost [HW] V2
+
+The stage 1 table compared two different histories: stage 0 was read 54 s after boot, stage 1 at 615 s, after
+`capture_screens.py` and the touch tests had run. Measured again, both firmwares from a fresh boot with the same steps
+(`app-flash`, clock page, no radio):
+
+| step | stage 0 (95b407e) | stage 2 branch (LVGL bridge) | difference |
+|---|---|---|---|
+| 40 s after boot | 7 149 520 | 6 924 656 | 224 864 |
+| after the first `GET /screen` | 6 928 332 (−221 188) | 6 703 468 (−221 188) | 224 864 |
+| each theme on clock, radio, weather, aquarium | 6 928 332 | 6 703 468 | 224 864 |
+| after a full `capture_screens.py` run | 6 806 176 (−122 156) | **6 581 312** (−122 156) | 224 864 |
+
+- The constant difference, 224 864 B, is the LVGL frame buffer (220 164 B with the allocator header, boot log) plus
+  LVGL's own heap (4 524 B in 44 blocks, counted by the allocator; peak since boot 4 904 B) plus 176 B.
+- The rest of the stage 1 figure is the same on stage 0: the `/screen` snapshot buffer, allocated on the first request
+  and kept (221 188 B, the existing contract, `02` 5.3), and 122 156 B kept after the capture run's history (pages,
+  apps, settings items, skies and system pages in every theme). The stage 2 branch reproduces the stage 1 reading to the
+  byte (6 581 312) after the same history.
+- Not a leak on this evidence: the theme loop changes nothing on either firmware, and the totals match after identical
+  histories. What the 122 156 B are (scene state, decoded pictures, pushed-image buffer, ...) is the same code on both
+  firmwares; it is left to the stage 3 leak check (enter/leave and theme cycles), not attributed here.
+- Instrumentation kept: the boot log prints what each step of `ui::init` takes from PSRAM, and `/diag` reports LVGL's
+  heap (`heap.lvgl.used/peak/blocks`).
+
+### Frame time split [HOST]
+
+`/diag` `frames` now reports three spans that never overlap: `render_us_*` (the legacy drawing, with the LVGL refresh
+and the push that `present()` runs inside it subtracted), `compose_us_*` (an LVGL refresh, push excluded) and
+`push_us_*` (transfer; a failed attempt counts too). Each has `last`, `max` and `avg` over the window. Before stage 2,
+`render_us` included compose and push, and push was also reported on its own (counted twice).
+
+
+### Brightness overlay native, `scratch_` removed [HW] V2
+
+The legacy level overlay copied the whole frame into `scratch_` (220 160 B PSRAM) to draw over it. The overlay is now
+`ui/components/brightness_overlay` on LVGL's top layer, styled by the theme; `scratch_` is gone. Checked in all four
+themes (theme switch while the overlay is up, `POST /brightness?pct=60`: 2 of 5 segments lit, label and value in the
+theme font).
+
+### Development gallery [HW] V2
+
+`CONFIG_PHOSPHOR_UI_GALLERY` (menu "Phosphor", default off) adds `POST /cmd name=gallery arg=on|overlays|off`: a native
+screen on the clock page with the four digit faces (the theme's own face in its hot colours), the four text inks at two
+pitches, and with `overlays` the volume overlay and the banner on top. Built with the option in a separate build
+directory, flashed, and shot in all four themes (`gallery-all.png` in the review evidence); the release build has the
+option off and compiles the gallery out. The gallery showed the volume overlay's unlit bars too close to the ink on the
+C64 (filled ghost bars); unlit bars are now ghost outlines.
+
+### Stage 2 continue gate
+
+| Item | State |
+|---|---|
+| Build (ESP-IDF 6.1), no warnings | done, release config and gallery config |
+| Host tests: alarm, egg timer, display policy | `app_host_test` passes |
+| Host tests: ring, hints, auto page, gesture routing | `model_host_test` passes |
+| Host tests: snapshot/seqlock helpers, multi-threaded | `snapshot_host_test` passes (reader threads with `std::thread`, atomic payload only) |
+| Theme table sanity | `ui_fx_host_test`: keys, names, contrast, ramps, borders, digit faces inside their slots and clear of the right column |
+| Slots inside 640x172 / touch targets ≥ 48 px / every theme defines every screen's layout | Deviation: layouts are per-theme branches in each screen's code, not a table (`02` 4.8 deviation, below); slots are checked on the board captures; there are no native touch targets yet (gestures go through `model/`), the 48 px check applies from batch 3c |
+| [HW] gallery in four themes | done |
+| [HW] brightness overlay | done, four themes |
+| [HW] BOOT stepping | not run: needs the physical BOOT button; host-tested in `app_host_test` (level stepping) |
+
+Deviation from `02` 4.8: screens and effects are plain `lv_obj`s with an `LV_EVENT_DRAW_MAIN` callback and state in
+user data freed on `LV_EVENT_DELETE`, not custom `lv_obj_class_t`s: LVGL 9.6 keeps `lv_obj_class_t` and `lv_obj_t`
+private to its sources.
+
+## Stage 3 results
+
+### 3a: clock page native [HW] V2
+
+`ui/screens/clock_screen` builds the clock page from LVGL objects for all four themes: digits (`fx::digits`, one draw
+event, merged runs), the right column or the C64 BASIC lines as `fx::dot_label`s, battery as styled objects, the VFD
+perimeter marks and seconds dot, the C64 cursor. Data comes in as `model::ClockView`, filled by the board from the
+alarm, clock and battery state; the screen never reads the board. The Amiga/2600 sky is still the legacy scene
+(`RetroWorld_Draw`), shown as an `lv_image` under the native objects until batch 3b migrates scenes. The volume and
+banner overlays are `ui/components` on native pages; legacy `drawClock`, `drawSecondDot`, `drawBatteryBadge`,
+`ClockFaces_Draw`, `bigTime`, `atariTime` and the `ClockFace` struct are deleted. Deliberate picture changes:
+`visual-changes.md`.
+
+Clock page, 30 s windows after 3 s settle, display on, no radio. Stage 0 was measured in theme atari only (table above,
+render then included compose and push); stage 0 → 3a for atari, and 3a for every theme:
+
+| theme | fps (page cadence) | pushes/s | wakes/s | render avg/max ms | compose avg/max ms | push avg/max ms | main task CPU % |
+|---|---|---|---|---|---|---|---|
+| atari, stage 0 | 2.0 | 2.0 | 20.5 | —/35.4 (all three) | — | 14.2 (last) | 3.5 |
+| atari, 3a | 2.0 | 2.0 | 18.0 | 10.9/11.7 | 17.0/35.5 | 14.3/14.6 | 6.0 |
+| amiga, 3a | 2.0 | 2.0 | 18.0 | 11.1/12.2 | 23.8/49.4 | 14.3/15.4 | 7.4 |
+| vfd, 3a | 2.0 | 2.0 | 20.0 | 0.9/1.4 | 7.2/22.6 | 14.3/14.6 | 2.7 |
+| c64, 3a | 19.6 | 1.2 | 19.7 | 0.5/0.7 | 1.4/2.0 | 14.4/14.8 | 1.6 |
+
+- VFD and C64 are cheaper than the stage 0 atari clock (CPU 2.7 % and 1.6 % against 3.5 %). C64 keeps the legacy 50 ms
+  page cadence (it catches the RTC second for the cursor), but a pass with nothing changed composes and pushes nothing:
+  1.2 pushes/s.
+- Amiga and atari are dearer than stage 0 (CPU 6.0-7.4 % against 3.5 %; render + compose max about 47-62 ms against
+  35.4 ms). Cause: the legacy sky is still drawn into the canvas every frame (render ~11 ms) and the full-screen
+  `lv_image` holding it is invalidated every frame, so LVGL composes the whole screen with the chrome/flat digits and
+  the shaded panel over it. This is the bridge cost carried into a native page until batch 3b makes the sky native; it is
+  listed as a regression below, not optimised in the bridge (not optimising the legacy bridge, per the brief).
+- Style setters invalidate even when the value is unchanged; the first measurement had C64 composing 20 times a second
+  (compose 2.6 ms, CPU 16.6 %). The screen and `dot_label` now set only changed inks, visibility and spacing.
+
+Memory, same firmware:
+
+- Fresh boot on the native clock: PSRAM free 7 362 936. The first page with a scene sky (weather here) takes 217 620 B:
+  RetroScene's background buffer (`RetroScene.cpp:100`, 640×172×2 = 220 160 B with its header), allocated once and
+  kept. Not a stage 3 cost; it exists on stage 0 too and goes when batch 3b replaces the scene.
+- Leak check: 8 cycles of (4 theme switches on the clock, then weather and back to clock): PSRAM free 7 139 180-7 139 224,
+  internal free 62 100-62 240, LVGL heap 10 396-10 440 B in 231 blocks after every cycle. No growth.
+
+Checked on the board: the four themes' clock (`s3b-*.png` in the review evidence), theme switches while the page is up,
+the volume overlay in VFD and Amiga (`vol 100`), the page ring by gestures (clock → radio → weather → timer and back),
+volume by swipes, the timer started and stopped by gesture.
+
+Not checked: the alarm ringing on the native clock (it sounds and saves prefs on the owner's board; left for the closure
+gate), the banner overlay on the clock (no command shows it on demand; it shows on an update notice or a page hint),
+Degraded mode (no fault injected this stage; the code falls back to the U8g2 system clock page).
+
+### 3a: timer page native [HW] V2
+
+`ui/screens/timer_screen`: digits, title, set time and state (`fx::dot_label`, long lines scroll with LVGL's circular
+long mode), progress as an `lv_bar`, five step buttons. Data as `model::TimerView`. The machine picture and the rocket
+are still legacy, drawn into the canvas and shown as a picture (`screens/kit.h`, shared with the clock); unlike the
+clock's sky they are redrawn and invalidated only when they can change (entering the page, a theme switch, the launch
+running). Touch still goes through the legacy zones (the buttons are not LVGL click targets yet). Deleted:
+`drawTimer`, `TimerFaces.cpp/.h`, `MachineShade`, `MachineReading`.
+
+Checked on the board: the four themes (idle), a tap on "+1 MIN" (10:00 → 11:00), a 20 s run (running digits,
+progress, "RUNNING" line) and the end (hot digits, rocket launch with smoke, "TIME'S UP!"), reset. The owner's 10:00
+setting was restored after the test.
+
+Running timer, VFD, 10 s window: page cadence 16.6/s (the legacy 60 ms), 16.6 pushes/s (the progress bar moves every
+frame on a 20 s timer), render 0.6 ms, compose avg 3.0 / max 15.4 ms, push 14.0 ms, main task CPU 14.1 %.
+
+Idle timer against stage 0 (the per-page table above, same 10 s window method), atari: page cadence 2.5/s (stage 0
+2.5), 0 pushes/s (nothing changes), render avg/max 0.4/0.4 ms (stage 0 max 37.0), main task CPU 0.4 % (stage 0 4.5 %).
+VFD the same (0.4 %). The running case has no stage 0 figure.
+
+### 3a: weather page native [HW] V2
+
+`ui/screens/weather_screen`: temperature digits (theme face, the C64's in the light BASIC wash as on the timer, shared
+through `screens/kit.h` `readingDigits`), degree ring, condition, humidity and wind, the next three days (pictogram,
+name, maximum). Data as `model::WeatherView`. The sky stays legacy: on the VFD its cells come from the legacy sky
+animation and are shown by the new `ui/fx/dot_matrix` (an `lv_canvas`, 400x136 RGB565 in the LVGL heap: +108 800 B
+PSRAM while the page is up; only the rectangle of changed cells is invalidated); on the machines the sky picture with
+its rain, snow, fog or storm is drawn into the canvas and shown as a picture, redrawn only while it moves or when it
+changes. The next-days view (a tap) is still the legacy `Forecast_Draw`; the board switches to the bridge for it and
+back. Deleted: the legacy VFD weather drawing and `skyIcon`, `WeatherFaces_Draw`, `miniSky`, `MachineWashText`
+(unused since the timer moved), `struct WeatherFace`.
+
+Checked on the board: the four themes, the tap to the next days and back, rain (C64), snow (C64), storm (VFD,
+split layout for a short condition). Leak check, 6 cycles of (4 themes x weather, tap, tap, clock): PSRAM free
+6 917 680-6 917 688, internal 60 616-60 796, LVGL heap used 10 720-10 728 B. Stable.
+
+Per page, 10 s windows, against stage 0 (weather 16.5 fps, render max 31.8 ms, CPU 22.1 %; stage 1 37.7 %):
+
+| theme | sky | fps | pushes/s | render avg/max ms | compose avg/max ms | push avg/max ms | main task CPU % |
+|---|---|---|---|---|---|---|---|
+| vfd | cloud (moves) | 16.7 | 16.7 | 16.2/19.7 | 7.1/10.2 | 14.2/15.1 | 30.5 |
+| c64 | cloud (still) | 16.6 | 0.0 | 0.6/0.8 | — | — | 1.0 |
+| amiga | cloud (still) | 16.6 | 0.0 | 0.6/0.8 | — | — | 1.0 |
+| atari | cloud (still) | 16.6 | 0.0 | 0.5/0.8 | — | — | 1.0 |
+
+The VFD sky is the cost: the legacy animation recomputes all 3 400 cells every 60 ms (about 9 ms of the render time)
+and the moving clouds change cells across the whole matrix, so the canvas repaint (about 6 ms) and the push cover most
+of it each frame. That is 30.5 % against stage 0's 22.1 % (stage 1: 37.7 %). A first version that drew each dot with
+`lv_draw_fill` composed for 54 ms a frame (48.5 % CPU) and was replaced. Making the sky's own animation cheaper (or
+slower) is the next step for this page and is listed under the risks. The machine skies with moving weather (rain,
+snow, fog, storm) redraw the picture every frame and were not measured here (the live sky was still).
+
+### 3a: radio page native [HW] V2
+
+`ui/screens/radio_screen`: header (channel, genre, STEREO, time), station name (VFD dot cells with ghosts; machines in
+the theme face), scrolling title line (LVGL circular scroll), inline volume, dial with needle, seven genre presets,
+the Amiga tracker rows and bevels, the C64 border pulse. Data as `model::RadioView` (`Gadget_RadioView`, which also
+steps the spectrum, peaks and VU ballistics once a frame). New `ui/fx/visualizer` (198x94, five looks, invalidated
+only when the drawn values change). The companion cells (dancers, cassette) still come from the legacy animation
+(`RadioFace_Companion`) and are shown by `fx/dot_matrix`; the Amiga backdrop is the legacy picture or, without one
+in the asset pack, the moving `RetroWorld` scene, drawn into the canvas. Both are 3b items. Degraded mode shows the
+system clock on this page. Deleted: `drawRadio`, `RadioFaces_Draw`, `RadioFaces_Border`, `struct RadioFaceData`,
+the legacy equalizer drawing (`RadioFace_DrawEq` and its six looks) and `RadioFace_DrawSlot`.
+
+Runtime change found here: a scrolling label (an LVGL animation, 33 ms timer) refreshed and pushed the screen on its
+own between page frames, so a playing radio made two full transfers per frame (28.5 pushes/s at 14.3 fps). `ui::run`
+now takes the page's frame period; on pages that redraw on a period, what LVGL's timers change waits for the next
+frame's `commit()`, and the loop no longer wakes for those timers. Result: one transfer per frame, 20 fps.
+
+Checked on the board: four themes stopped and playing, the five equalizer looks and three companion states
+(`/cmd radioface eq<n>`, `comp`), play and stop by tap, a preset tap (station change), the inline volume (VFD,
+Amiga), the Amiga chosen preset. Leak check, 15 cycles of (4 themes, clock, radio, companion, look): LVGL heap used
+38 800 → 38 740 B (585 blocks both), PSRAM free 7 086 600 → 7 086 660, internal free 31 848 → 31 852. Stable.
+
+Playing, under the stage 0 conditions (volume 3, station 22, HTTP MP3), equalizer bars, 10 s windows, against stage 0
+(radio 19.9 fps, render max 27.8 ms, push 18.2 ms, main task CPU 22.4 % in atari; stage 1 40.9 %):
+
+| theme | fps | pushes/s | render avg/max ms | compose avg/max ms | push avg/max ms | main task CPU % | radio task CPU % | underruns |
+|---|---|---|---|---|---|---|---|---|
+| atari | 20.0 | 20.0 | 1.0/2.0 | 12.4/17.1 | 15.2/17.4 | 27.8-28.0 (3 runs) | 13.7-13.9 | 0 |
+| vfd | 20.0 | 20.0 | 1.0/1.9 | 12.6/17.1 | 15.2/18.2 | 27.9-28.1 (2 runs) | 13.9 | 0 |
+| c64 | 20.0 | 20.0 | 1.1/2.1 | 18.6/28.6 | 15.1/17.7 | 33.7-34.0 (2 runs) | 14.5-14.6 | 0 |
+| amiga | 18.6 | 18.6 | 1.2/2.4 | 33.1/46.5 | 15.2/17.7 | 44.8-45.1 (2 runs) | 15.7-15.8 | 0 |
+
+By look (atari, one run each): peaks 24.8 %, mirror 25.7 %, bars 28.0 %, scope 28.6 %, VU 29.3 %. Stopped: atari
+pushes nothing (1.2 % CPU); Amiga 23.6 % (the moving backdrop). The C64 pulse first made a draw task of every stripe
+in every redrawn strip (38.6 %); its fills are now culled to the area being redrawn (34 %). The Amiga figure is the
+legacy `RetroWorld` backdrop changing every frame, so the whole screen is composed every frame; it goes with the
+scenes in 3b and was not optimized (per the brief). Station 5 (SomaFM) gave the same atari figures within 0.5 %. One earlier atari run on station 22 gave 23.2 % (compose
+8.0 ms); unexplained, possibly a title short enough not to scroll then (hypothesis, not checked). The radio task took
+13.6 % at stage 0 and 13.7-15.8 % here; no underruns or dry reads in any window.
+
+### Regressions and risks after 3a
+
+- VFD weather: main task CPU 30.5 % against stage 0's 22.1 % (the legacy sky animation and a full-matrix repaint
+  every 60 ms). Not yet fixed.
+- Machine weather with moving rain, snow, fog or storm: the legacy picture redrawn every frame, not measured.
+- Radio, atari and VFD: main task CPU about 28 % against stage 0's 22.4 % at the same 20 fps (scrolling title, companion
+  and equalizer composed by LVGL each frame). C64 34 %. Not yet reduced; candidates are the visualizer's per-cell draw
+  tasks and the companion's per-frame repaint.
+- Radio, Amiga: 18.6 fps against 19.9 at stage 0 and 45 % CPU: the legacy moving backdrop forces a full-screen compose
+  every frame. Transitional until the scenes are native (3b).
+- `ui::run` frame coalescing: on a page with a frame period, an LVGL animation is drawn at the page's rate, not at
+  LVGL's 33 ms. Pages without a period are unchanged.
+
+| Item | State |
+|---|---|
+| Amiga/2600 clock CPU 6.0-7.4 % vs 3.5 % at stage 0 | Regression, bounded: comes from the legacy sky under a native page; batch 3b (native skies) removes it |
+| Unfold transition not played when the screen wakes on the native clock | Deliberate (`visual-changes.md`); native transition is a later batch |
+| Degraded mode shows the U8g2 system clock instead of the themed clock | Transitional, per brief; goes with the legacy renderer |
+
+### 3b: ambient scenes native [HW] V2
+
+Aquarium, snow globe, fire, sea, wave, lava lamp, hourglass and study run on one native screen
+(`ui/screens/scene_screen`): an `fx/pixel_surface` the board rasterises, the corner text as a dot label, the theme's
+frame as `styles().frame`. The volume and banner overlays are the native ones. The scenes' simulations and drawing are
+unchanged; the surface's draw callback runs the scene's frame with the vfd canvas pointed at LVGL's frame buffer when
+the area is the whole screen (every frame: the page invalidates the surface), so the picture is written once, where it
+is shown (02 6.2). Any other area draws into the canvas and copies; `pixel_surface` falls back to an image of its own
+buffer when the layer is not the RGB565 frame buffer.
+
+`render` includes the scene's drawing inside the refresh (`Gadget_TakeSceneUs`, subtracted from `compose` by the board's
+hook), so the three spans keep their stage 2 meaning.
+
+Per scene, main task CPU %, fps, render/compose/push average ms; 10 s windows, display on. Stage 0 was measured in the
+atari theme only.
+
+| scene | stage 0 atari | atari | vfd | c64 | amiga |
+|---|---|---|---|---|---|
+| aquarium | 27.9 · 20.0 | 32.1 · 20 · 14.6/3.8/14.5 | 41.2 · 20 · 25.1/2.4/14.5 | 34.7 · 20 | 38.1 · 20 |
+| fire | 29.0 · 19.9 | 32.2 · 20 · 16.3/2.7/14.1 | 31.8 · 20 · 16.8/1.9/14.2 | 33.3 · 20 | 45.9 · 20 |
+| snow | 26.3 · 20.0 | 29.6 · 20 · 13.6/2.8/14.1 | 29.4 · 20 | 31.6 · 20 | 32.4 · 20 |
+| sea | 29.7 · 19.9 | 32.9 · 20 · 17.0/2.7/14.2 | 45.7 · 20 · 30.6/1.9/14.3 | 34.9 · 20 | 35.6 · 20 |
+| lava | 47.6 · 18.8 | 46.6 · 20 · 32.7/0.8/14.3 | 46.0 · 20 | 48.4 · 14.4 | 48.8 · 10.0 |
+| wave | 37.0 · 20.0 | 40.2 · 20 · 23.1/3.4/14.5 | 45.0 · 20 | 47.7 · 19.9 | 48.1 · 17.8 |
+| hourglass | 23.0 · 19.7 | 24.1 · 19.9 · 10.1/0.8/14.0 | 24.0 · 20 | 24.0 · 19.9 | 29.2 · 20 |
+| study | not measured | 28.6 · 20 · 14.6/0.8/14.4 | 25.4 · 20 | 30.0 · 20 | 29.9 · 20 |
+
+- Against the stage 1 bridge (fire 47.5 %, aquarium 47.5 %, hourglass 42.0 %) the bridge's full-screen copy is gone:
+  compose is 0.8-5.4 ms (the frame, the corner label and, on the C64/Amiga frame styles, their border) instead of about
+  18 ms. Against stage 0, atari, the scenes cost 1-4 points more CPU at the same fps; lava is 1 point less and now holds
+  20 fps (18.8 at stage 0).
+- An intermediate version kept the drawing in the board's render pass and copied the canvas into the frame buffer in the
+  draw callback: atari fire 42.2 %, aquarium 42.7 %. Drawing in the callback took that to 32.2 % and 32.1 %.
+- Sea, VFD, was at 8.8 fps (render 87 ms) on the first native build. Root cause in the scene, not the page: `sea()`
+  called `sinf` with arguments up to about 1000 rad (`x * freq` on the far rows plus a drift that grows with the frame
+  count), which takes newlib's slow range reduction. The phases now advance per pixel within one turn: 20 fps, render
+  23-31 ms. The same pattern is likely in other legacy scenes (lava on C64/Amiga at 14.4 and 10 fps, wave Amiga 17.8);
+  not investigated in this batch.
+- PSRAM: the first visit of each scene in each theme allocates its lazily created buffers (about 93 KB over the first
+  pass of all scenes and themes); a second pass of the same pages leaves PSRAM free unchanged (7 051 172 → 7 051 172 B on
+  snow/wave VFD), so it is a bounded first-use cost, not growth.
+- Leak check, 2 × 15 cycles of fire → aquarium → study → wave → theme switch on the scene page → clock: LVGL used
+  10 448 → 10 572 → 10 560 B (231 → 234 → 234 blocks), PSRAM free 6 824 968 → 6 824 832 → 6 824 844 B, internal free
+  59 144 → 59 016 → 59 136 B. No growth on the second run.
+- Screens: all eight scenes in all four themes captured after the change; the pictures match the legacy references
+  (`reference/*/study-1.png` and the 3a captures) apart from the corner text (`visual-changes.md`).
+- Not measured: radio playing over a scene page (underruns), scene pages with the volume or banner overlay up,
+  Degraded fallback of the scene pages on hardware.
+
+### Regressions and risks after 3b
+
+| Item | State |
+|---|---|
+| Scenes 1-4 points of CPU over stage 0 (atari) at the same fps | Regression, bounded: the LVGL refresh of the frame and the corner label (0.8-5.4 ms compose) |
+| Lava C64 14.4 fps and Amiga 10 fps, wave Amiga 17.8 fps | Pre-existing in the scene code (render 52-84 ms); not compared with stage 0, which measured atari only |
+| VFD aquarium 41 % and sea 46 % CPU | Scene render cost (25-31 ms), no stage 0 reference in VFD |
+| Corner text one frame behind the scene | Deliberate: the scene sets it while it draws inside the refresh; the label shows it the next frame (50 ms) |
+| `px::present`/`px::overlay` kept | Deviation from the 3b table: they are the scenes' pixel writers and now write the frame buffer from the surface's draw; the canvas detour and the bridge path for scenes are gone. Removing them means rewriting each scene's drawing |
+| `RetroScene` split not finished; Amiga radio backdrop and Amiga/2600 clock sky still legacy `RetroWorld` pictures in the canvas | Open; next part of 3b |
+| `pixel_surface` image fallback allocates a full-size buffer from the LVGL heap | Not hit on the scene pages (compose stays under 6 ms); if hit and the allocation fails, the surface is not drawn |
+
+### 3c: tools and play menus, the five tools native [HW] V2
+
+The tools and play menus are one native screen (`ui/screens/menu_screen`, a `model::MenuView` of tiles); the level,
+coin, breathe, score and lamp are one native screen (`ui/screens/tool_screen`, a `model::ToolView`). Their rules
+(level angles and zero, coin flip and landing, box-breathing phases, score arming, lamp colors and brightness steps)
+moved to `app/tools.{h,cpp}` with no clock, NVS, sound or sensor access; `test/tools_host_test.cpp` covers them [HOST]
+(ASan/UBSan, in CI). `gadget/ToolApps.cpp` is now glue: it feeds time, motion, NVS and touch to `app/tools` and fills the
+view. `Apps_DrawMenu` and every drawing function of the five tools are gone. The lamp's presentation no longer calls the
+backlight: the glue sets brightness through the core `Board` contract and restores it on exit (V-05). The suggested
+`app/tools/` directory became the two files `app/tools.{h,cpp}`.
+
+Main task CPU %, fps, pushes/s, wake-ups/s, render/compose/push average/max ms; 10 s windows after 2 s settle,
+display on, no radio.
+
+| state | main CPU % | fps | pushes/s | wakes/s | render | compose | push |
+|---|---|---|---|---|---|---|---|
+| stage 0, tools menu, atari | 0.1 | 0.0 | — | 20.0 | — | — | — |
+| stage 0, play menu, atari | 0.1 | 0.0 | — | 20.0 | — | — | — |
+| tools menu, all four themes | 0.3 | 0.0 | 0.0 | 20.0 | — | — | — |
+| play menu, all four themes | 0.3 | 0.0 | 0.0 | 20.0 | — | — | — |
+| coin, score, breathe, lamp at rest, all themes | 0.3 | 0.0 | 0.0 | 20.0 | — | — | — |
+| breathe running, atari / vfd / c64 / amiga | 11.3 / 11.8 / 11.4 / 11.5 | 24.8 | 13.4 | 24.9 | 0.6/1.3 | 1.9-2.5/10-16 | 14.2/14.9 |
+| lamp rainbow, atari | 20.8 | 20.0 | 20.0 | 20.1 | 0.5/0.8 | 6.9/9.4 | 14.6/17.2 |
+| level (board at rest), atari / vfd / c64 / amiga | 1.5 / 1.4 / 1.5 / 1.1 | 16.6 | 0.1-0.6 | 33 | 0.6/1.0 | 1.0-3.0 | 14.0 |
+
+- Menus and resting tools draw nothing, as at stage 0 (the 0.2 points of CPU are within the 0.1-0.2 % spread of the
+  stage 0/1 idle pages). Stage 0 did not measure the tools themselves; their animated states have no stage 0 number.
+- The level renders at its 60 ms frame period but pushes only when the bubble moves (0.1-0.6 pushes/s on a still board):
+  LVGL invalidates nothing when the change-only setters see the same values.
+- The rainbow lamp changes every pixel every frame, so it is one full panel transfer per frame (compose 6.9 ms fill).
+- Leak check, 2 x 15 cycles of tools menu -> level -> coin -> breathe -> score -> lamp -> theme switch with the lamp open
+  -> play menu -> clock: LVGL used 11 104 -> 11 180 -> 11 148 B (244 -> 246 -> 246 blocks), PSRAM free
+  6 917 276 -> 6 917 192 -> 6 917 224 B, internal free 58 964 -> 58 964 -> 58 820 B. No growth on the second run.
+- Gestures [HW] via `/cmd touch`: score taps both sides, reset arming (`ZNOWU?`) and reset; level hold (zero cleared);
+  coin tap (flip lands, counts); breathe tap (runs); lamp taps (colors, rainbow) and up/down swipes (80 -> 70 -> 60 -> 70 %),
+  brightness back at 80 % after leaving. Theme switch with each tool open: screens rebuilt in the new theme.
+- Screens: menus and all five tools captured in four themes and compared with `reference/*/tools.png`, `play.png`,
+  `app-*.png`; differences are listed in `visual-changes.md`.
+- Shared kit: the change-only `setPos`/`setSize` moved to `kit.h` and compare style values, not coordinates (the
+  coordinates lag until the next layout pass; the coin letter was placed at x 0 because of it). Radio and weather use
+  the shared ones.
+- Not measured: coin flip and score arming CPU (sub-second states), the lamp rainbow in the other themes, the BOOT
+  button in the tools, the Degraded fallback of these pages on hardware.
+
+### Regressions and risks after 3c
+
+| Item | State |
+|---|---|
+| Machine themes' tool pictures (coin bands, star skies, court bands, wood beam) replaced by palette roles | Deliberate (`visual-changes.md`) |
+| C64 texts in the light purple ink on the dark purple surface | Lower contrast than the legacy white; the stage 2 C64 roles. Open for the closure gate's visual review |
+| Lamp rainbow 20.8 % CPU, one full transfer per frame | Inherent: every pixel changes; no stage 0 number |
+| Tools' animated states not compared with stage 0 | Open validation item (stage 0 measured the menus only) |
+| Games still draw through the legacy renderer (Apps_Draw, `App::draw`) | Done in 3d |
+
+### 3d: the three games native [HW] V2
+
+The 21 table, the Lighthouse Keeper and the Runner are native screens (`ui/screens/blackjack_screen`,
+`fener_screen`, `runner_screen`, from `model::BlackjackView`, `FenerView`, `RunnerView`). Their rules moved to
+`app/games/` with no clock, NVS, sound or sensor access and an injected random source: `blackjack` (deal, dealer on
+soft 17, settling, the 10-hand match, knock input), `fener` (ship spawning by score, lanes and the gap rule, saves,
+wrecks, misses and the bonus, pace, pause, tunes), `runner` (title, run, game over, best score, retry delay, zone
+banner, sounds; the world's physics stay in `runner_sim.h`, moved there with `git mv` from `gadget/RunnerSim.h`, which
+`runner_fair_test` still runs). Each has a host test in CI (ASan/UBSan); the fener and runner tests were checked by
+mutation (fener 6/6, runner 6/6 mutants killed) [HOST]. The `gadget/Game*.cpp` files are glue: clock, `esp_random`,
+NVS (same keys: `play/fener_hiA`, `fener_hiB`, `fener_tick`, `games/run_hi2`; written only on change), speaker, the
+knock sensor, translated texts. `App::show` (added with 21) is the screens' hook; no game uses `App::draw` any more.
+
+- Keeper: the LCD backdrop with the unlit segments baked in is one RGB565 image; each of the 85 segments is an A8
+  image in ink plus an A8 shadow, shown or hidden on change only.
+- Runner: the scrolling world (scenery, obstacles, runner) is a pixel surface (02 6.2) the glue rasterises straight
+  into the frame buffer when LVGL redraws the whole strip; score, panels and the theme frame are LVGL objects over it.
+  The world is redrawn only while it moves: in a run, and on the game-over screen while snow falls or a flyer is in
+  sight. The legacy page redrew everything at 80 ms on the title and game-over screens.
+
+Game states from a fresh boot, theme atari, display on, no radio; 10 s `/diag` windows after 2 s settle
+(`gamebench.py`: 21 start, 21 player turn after a tap at 573,142, keeper title, keeper game A after a tap at 200,100,
+runner title, runner after a tap at 300,60, which runs into the first crate within a second, so the window is the
+game-over screen). Stage 0 is c7a955f with the stage 1 `core/Diag` grafted (its render time includes the push; it has
+no averages).
+
+| state | stage 0 CPU % / fps / pushes/s / wakes/s | 3d CPU % / fps / pushes/s / wakes/s | 3d render | 3d compose | 3d push |
+|---|---|---|---|---|---|
+| 21 start | 22.3 / 15.2 / 15.2 / 15.3 | 2.3 / 14.9 / 1.0 / 27.8 | 0.8/6.0 | 8.6/9.4 | 14.5/15.1 |
+| 21 player turn | 21.8 / 14.3 / 14.3 / 14.4 | 1.9 / 14.4 / 0.6 / 28.0 | 0.8/5.8 | 8.7/9.5 | 14.4/14.7 |
+| keeper title | 39.7 / 24.4 / 24.4 / 24.6 | 4.2 / 24.4 / 2.0 / 24.5 | 0.2/0.9 | 21.2/40.6 | 14.2/14.9 |
+| keeper game A | 37.8 / 24.4 / 24.4 / 29.1 | 4.1 / 24.5 / 2.6 / 52.4 | 0.2/1.0 | 10.9/46.2 | 14.3/15.3 |
+| runner title | 16.6 / 12.5 / 12.5 / 35.3 | 0.6 / 12.5 / 0.0 / 25.0 | 0.3/0.3 | — | — |
+| runner game over (crate) | 16.4 / 12.5 / 12.5 / 35.8 | 0.6 / 12.5 / 0.0 / 25.0 | 0.3/0.3 | — | — |
+
+The run itself (`runwin.py`: 6 runs, the window is the first 0.8 s before the first crate, atari), native against
+the legacy runner of e6a47cd (the commit before the migration; stage 0 has no number for this window):
+
+| runner, running | CPU % | fps = pushes/s | render | compose | push |
+|---|---|---|---|---|---|
+| legacy (e6a47cd) | 46.8-47.0 | 22.7 | 9.8-10.0/13-14 | 18.2-18.4/19-23 | 14.1-14.3/15-18 |
+| native (8dfc4db) | 45.3-45.4 | 34.6 | 0.5-0.6/0.8-1.7 | 12.5-12.7/15-18 | 14.2-14.3/15-18 |
+
+- In a run the frame period is 1 ms (as before): the loop renders as fast as compose plus push allow, so the native
+  page draws 52 % more frames at the same CPU. The game's physics steps by 8 ms whatever the frame rate.
+- Keeper compose: of the title's ~20 ms, the fixed refresh cost is ~9 ms (also seen on 21), the shadow images ~6 ms,
+  the backdrop ~3 ms (measured by removing each). Spikes of up to 46-116 ms appear in game A windows at game over,
+  when all segments blink lit at once, and at the return to the title; input is ignored then.
+- Fener screen: LVGL peak ~321 KB while it is open (220 KB backdrop plus the masks), freed on leave.
+- Leak checks, 2 x 12 cycles each with a theme switch per cycle:
+  21 (play -> 21 -> 3 taps -> poke -> theme -> clock): LVGL used 13 568 (after boot history) -> 11 336 -> 11 336 B
+  (308 -> 250 -> 250 blocks), PSRAM free 6 863 324 -> 6 865 788 -> 6 865 788, internal 58 364 -> 58 232 -> 58 236.
+  Keeper (play -> keeper -> game A -> pause hold -> theme -> clock): LVGL used 10 996 -> 10 508 -> 10 528 B
+  (256 -> 233 -> 233), PSRAM free 6 917 336 -> 6 917 916 -> 6 917 896, internal 58 124 -> 58 236 -> 58 360.
+  Runner (play -> runner -> run -> jump -> theme -> retry -> clock): LVGL used 10 140 -> 13 200 -> 13 212 B
+  (226 -> 300 -> 300; the first run fills the font and image caches of the four themes), PSRAM free
+  7 139 500 -> 7 136 144 -> 7 136 132, internal 58 012 -> 57 884 -> 58 244. No growth on the second run in any game.
+- Gestures [HW] via `/cmd touch`: 21 full match by taps to the end (`ZNOWU`), poke bubble, hit and stand, dealer bust;
+  keeper start, keeper moves, ships move, a miss lights, hold pauses, tap resumes, swipe left leaves; runner tap starts,
+  upper half jumps, crash, retry after the delay. A theme switch mid-game keeps the game's state and rebuilds the
+  screen in the new theme (21 mid-hand, keeper paused, runner on the game-over screen).
+- Screens: all three games captured in four themes (title, play, game over); differences in `visual-changes.md`.
+- Not measured: the runner's later zones (desert, city, snow) and their banner on hardware (the host test covers the
+  banner timer); a full keeper game to its natural end at high pace; the Degraded fallback of the game pages.
+
+### Regressions and risks after 3d
+
+| Item | State |
+|---|---|
+| 21 wake-ups 28/s vs 15/s at stage 0 | Open observation: CPU is 10x lower, so the wakes are cheap; not yet explained |
+| Keeper game over: compose frames up to ~100 ms while all segments blink | Accepted risk: input is ignored on that screen; the keeper's CPU fell from ~38-40 % to ~4 % |
+| Keeper game A wake-ups 52/s vs 29/s at stage 0 | Open observation, as for 21 |
+| Runner in a run: 45 % CPU | Inherent to the 1 ms frame period (as the legacy page); a frame cap is a product decision, not taken here |
+| Games' Degraded fallback not checked on hardware | Open validation item |
+
+### 3e: system pages and settings native [HW] V2
+
+Information, message, pushed image, Wi-Fi setup and the notices are native screens (`ui/screens/system_screen`, from
+`model::InfoView`, `MessageView`, `NoticeView`, `SetupView`); the settings page is `ui/screens/settings_screen` from
+`model::SettingsView`, filled by `gadget/SettingsUi` (which no longer draws). Its tap zones, list window and stepped
+values moved to `app/settings_menu` (`test/settings_menu_host_test.cpp`, in CI) [HOST]. Word wrap and auto-fit for the
+dot faces are `ui/fx/text_fit` (tested in `ui_fx_host_test`) [HOST]. Both QR codes are `lv_qrcode`
+(`CONFIG_LV_USE_QRCODE`); U8g2, `espressif/qrcode` and ricmoo QRCode are no longer called (the components are removed in
+stage 5). Setup and notices are committed at once (`presentNative`), since the code that shows them then blocks the
+loop. Degraded draws plain text pages with the legacy kit (transitional). App image 0x1fcb80 -> 0x1ea200 B (-75 KB, the
+U8g2 fonts no longer linked); 57 % of the app partition free.
+
+Theme atari, display on, no radio; 2 s settle, 10 s `/diag` window (`sysbench.py`, the stage 0 method):
+
+| page | stage 0 CPU % / fps / wakes/s / render max | 3e CPU % / fps / pushes/s / wakes/s | 3e render avg/max | 3e compose avg/max | 3e push |
+|---|---|---|---|---|---|
+| info | 1.9 / 0.9 / 19.3 / 40.7 | 1.2 / 1.0 / 1.0 / 19.6 | 2.2/2.5 | 1.7/4.7 | 14.1 |
+| message | not measured | 0.3 / 0 / 0 / 20.0 | — | — | — |
+| settings, value item | 1.2 / 1.0 / 20.3 / 22.9 | 0.3 / 1.0 / 0 / 20.1 | 0.4/0.4 | — | — |
+| settings, help page | — | 0.3 / 1.0 / 0 / 20.1 | 0.5/0.5 | — | — |
+| settings, Wi-Fi with QR | — | 0.8 / 1.0 / 0.2 / 19.9 | 2.8/8.2 | 30.3/30.7 | 14.0 |
+
+- Settings renders once a second (its frame period) but pushes nothing while nothing changes: the list's setters are
+  change-only and the right panel is rebuilt only when its content differs. On the Wi-Fi item the signal line changes
+  every few seconds; the panel's lines are rebuilt then (compose ~30 ms, 0.2 pushes/s). The QR code is a separate
+  object, regenerated only when its URL changes (it was regenerated with the panel in a first version: 1.4 % CPU).
+- The information page pushes once a second (its clock and uptime); render 2.2 ms against the legacy 40.7 ms max.
+- Leak checks:
+  System pages, 2 x 40 cycles (info -> message -> notice -> setup -> /image, in each of the four themes): LVGL used
+  11 272 -> 10 988 -> 11 024 B (261 -> 243 -> 243 blocks), PSRAM free 6 931 120 -> 6 710 288 -> 6 710 252, internal
+  58 228 -> 58 260 -> 58 392. The one-time 220 832 B PSRAM step is the `/image` upload buffer (`core/net.cpp`,
+  frame + 512 B, allocated on the first upload and kept); no growth on the second run.
+  Settings, 2 x 20 cycles (seven items, a tap, in each of the four themes): LVGL used 11 044 -> 10 756 -> 10 760 B
+  (236 -> 237 -> 237), PSRAM free 6 931 448 -> 6 931 732 -> 6 931 728, internal 58 428 -> 58 760 -> 58 632.
+- Gestures [HW] via `/cmd touch`: a tap on info and on a message goes back to the clock; settings help page next and
+  back (wraps 1/11 -> 11/11), a list row tap selects it, a swipe steps the list.
+- Screens: every system page and seven settings items captured in four themes; the setup and settings QR codes decode
+  from the captures (zbar) in all four themes.
+- Not tested: the setup portal and its QR read by a phone (closure gate), the OTA and Wi-Fi reset notices on the
+  owner's board (not triggered on purpose), the settings Wi-Fi hold and its banner (a second hold resets Wi-Fi; not
+  done on the owner's board), the Degraded fallbacks on hardware.
+
+### Regressions and risks after 3e
+
+| Item | State |
+|---|---|
+| Weather forecast view | Done after the first 3e commit: native `ForecastScreen` (`ui/screens/weather_screen`), `Forecast.cpp` deleted. [HW] four themes, the tap toggles both ways, 2 x 40 forecast/weather toggles with theme switches: LVGL used 11 992 -> 11 988 -> 11 996 B (269 blocks), PSRAM and internal flat. In the forecast (atari) main CPU 1.3 %, 0.1 pushes/s, render 0.6 ms avg; it renders at the weather page's 16.7 Hz frame period and pushes only on change, 33 wakes/s (the weather page's period). Stage 0 had no separate forecast figure. No page draws through `Gadget_Render` now; the path stays for an app with a legacy `draw` (none left) until stage 5 removes the bridge |
+| Settings Wi-Fi item: compose ~30 ms on each signal change | Accepted: 0.8 % CPU, below the stage 0 settings page (1.2 %) |
+| Settings on the 8 px faces: long lines close their letters by up to two pitches | Deliberate (`visual-changes.md`); open for the closure gate's visual review |
+| Setup QR and OTA/Wi-Fi notices not checked on a real portal or update | Open closure items |
+| Degraded fallbacks of the system and settings pages not checked on hardware | Open validation item |
+| U8g2, espressif/qrcode, ricmoo QRCode still in the build files | Removed in stage 5 (nothing calls them) |

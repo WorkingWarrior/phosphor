@@ -4,9 +4,32 @@
 #include "lvgl.h"
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_CUSTOM
+#include <stdatomic.h>
 #include "esp_heap_caps.h"
+#include "lv_mem_psram.h"
 
 #define LV_HEAP_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+
+// What LVGL holds (heap block sizes, so allocator rounding included): written by the LVGL task, read by /diag.
+static atomic_uint lv_used, lv_peak, lv_blocks;
+
+static void counted(void *p, int sign)
+{
+  if (!p) return;
+  unsigned n = (unsigned)heap_caps_get_allocated_size(p);
+  if (sign > 0) {
+    unsigned u = atomic_fetch_add_explicit(&lv_used, n, memory_order_relaxed) + n;
+    atomic_fetch_add_explicit(&lv_blocks, 1, memory_order_relaxed);
+    if (u > atomic_load_explicit(&lv_peak, memory_order_relaxed)) atomic_store_explicit(&lv_peak, u, memory_order_relaxed);
+  } else {
+    atomic_fetch_sub_explicit(&lv_used, n, memory_order_relaxed);
+    atomic_fetch_sub_explicit(&lv_blocks, 1, memory_order_relaxed);
+  }
+}
+
+unsigned lv_psram_used(void) { return atomic_load_explicit(&lv_used, memory_order_relaxed); }
+unsigned lv_psram_peak(void) { return atomic_load_explicit(&lv_peak, memory_order_relaxed); }
+unsigned lv_psram_blocks(void) { return atomic_load_explicit(&lv_blocks, memory_order_relaxed); }
 
 void lv_mem_init(void) {}
 
@@ -21,11 +44,27 @@ lv_mem_pool_t lv_mem_add_pool(void *mem, size_t bytes)
 
 void lv_mem_remove_pool(lv_mem_pool_t pool) { LV_UNUSED(pool); }
 
-void *lv_malloc_core(size_t size) { return heap_caps_malloc(size, LV_HEAP_CAPS); }
+void *lv_malloc_core(size_t size)
+{
+  void *p = heap_caps_malloc(size, LV_HEAP_CAPS);
+  counted(p, +1);
+  return p;
+}
 
-void *lv_realloc_core(void *p, size_t new_size) { return heap_caps_realloc(p, new_size, LV_HEAP_CAPS); }
+void *lv_realloc_core(void *p, size_t new_size)
+{
+  // counted out before and back in after: on failure the old block stays and is counted again
+  counted(p, -1);
+  void *q = heap_caps_realloc(p, new_size, LV_HEAP_CAPS);
+  counted(q ? q : (new_size ? p : NULL), +1);
+  return q;
+}
 
-void lv_free_core(void *p) { heap_caps_free(p); }
+void lv_free_core(void *p)
+{
+  counted(p, -1);
+  heap_caps_free(p);
+}
 
 void lv_mem_monitor_core(lv_mem_monitor_t *mon_p)
 {

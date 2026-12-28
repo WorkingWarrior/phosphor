@@ -221,6 +221,17 @@ uint16_t ink(uint8_t c)
   return pair_a[c < COLORS ? c : 0];
 }
 
+static Corner corner_ = {};
+
+void corner(const char *text, int y, uint16_t ink)
+{
+  strlcpy(corner_.text, text ? text : "", sizeof(corner_.text));
+  corner_.y = y;
+  corner_.ink = ink;
+}
+void cornerReset() { corner_.text[0] = 0; }
+const Corner &cornerNow() { return corner_; }
+
 void present()
 {
   if (!pairs_ready) setTheme(cur);

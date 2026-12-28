@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include "../../../core/Diag.h"
 #include "../../../core/Str.h"
+#include "../../../core/Snapshot.h"
+#include "../../../core/PortLocks.h"
+#include <freertos/queue.h>
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -34,23 +37,33 @@ static I2cMasterBus *bus = nullptr;
 static i2c_master_dev_handle_t codec = nullptr;
 static void (*amp)(bool) = nullptr;
 static i2s_chan_handle_t tx = nullptr;
-static volatile bool ready = false;
+static std::atomic<bool> ready{ false };
 
-static volatile bool cmd_pending = false;
+// Commands from the UI (F-01): the latest one wins, so the queue holds one (xQueueOverwrite never blocks or fails);
+// the task copies the URL out of the message, which carries its own sequence number. A command is pending from the
+// moment it is sent until the task has acted on it (sent != handled), and Radio_State() reports the asked-for state
+// meanwhile. want_on is what the user asked for and is written by the UI only.
+struct RadioCmd {
+  uint32_t seq;
+  bool on;
+  int16_t station;  // -1: a URL that is not a station (settings test)
+  char url[256];
+};
+static QueueHandle_t cmd_q = nullptr;
+static std::atomic<uint32_t> cmd_sent{ 0 }, cmd_handled{ 0 };
 // Out of a stream the task sleeps until a command or a beep wakes it (or the amp is due off), instead of polling.
 static TaskHandle_t task = nullptr;
 static void wake()
 {
   if (task) xTaskNotifyGive(task);
 }
-static volatile bool want_on = false;
-static volatile int want_station = 3;
-static volatile int station = 3;
-static char want_url[256] = "", url_cur[256] = "";  // set by the UI thread, copied by the radio task
-static volatile RadioState rstate = RadioState::Off;
-static volatile int volume_pct = 60;
+static std::atomic<bool> want_on{ false };
+static std::atomic<int> station{ 3 };
+static char url_cur[256] = "";  // radio task only
+static std::atomic<RadioState> rstate{ RadioState::Off };  // what the task does; written by the task only
+static std::atomic<int> volume_pct{ 60 };
 static std::atomic<int64_t> ramp_start_ms{ 0 };  // 64-bit: atomic between the tasks
-static volatile uint32_t ramp_ms = 0;
+static std::atomic<uint32_t> ramp_ms{ 0 };       // stored after ramp_start_ms (release)
 
 static SemaphoreHandle_t title_mx = nullptr;
 static char title[160] = "";
@@ -112,7 +125,10 @@ static Biquad bands[RADIO_BANDS];
 static float energy[RADIO_BANDS];
 static int energy_n = 0;
 static float ref_db = 40;
-static volatile uint8_t levels[RADIO_BANDS];
+// Everything the analysis gives the UI (F-02): filled by the radio task once per block (~43 ms) and published as one
+// snapshot, so a reader never sees bars, beat or wave from two different blocks.
+static RadioAnalysis ana_w;  // radio task only
+static MuxSnapshot<RadioAnalysis, PortMuxLock> ana;
 static int16_t decim_prev = 0;
 static bool decim_odd = false;
 
@@ -125,16 +141,10 @@ static int env_i = 0, env_count = 0;
 static float prev_db[RADIO_BANDS];
 static float flux_mean = 0, flux_var = 0, lag_f = 11;
 static float beat_conf = 0, beat_phase = 0;
-static volatile float beat_bpm = 0, beat_phase_out = 0, beat_strength = 0;
-static volatile uint32_t beat_count = 0;
-static std::atomic<int64_t> beat_block_ms{ 0 };
-static volatile bool beat_on = false;
 
 // Stereo loudness (VU) and a short trace of the wave (oscilloscope), both auto-gained like the bands.
 static float vu_sum[2];
-static volatile float vu_out[2];
 static int16_t trace_buf[RADIO_TRACE];
-static volatile int8_t trace_out[RADIO_TRACE];
 static int trace_n = 0;
 static float vu_ref = 2000, trace_ref = 2000;
 
@@ -222,16 +232,16 @@ static void beatBlock(const float *db, float top)
   }
   if (beat_phase >= 1) {
     beat_phase -= 1;
-    beat_count = beat_count + 1;
+    ana_w.beat_count++;
   } else if (beat_phase < 0) {
     beat_phase += 1;
   }
   bool loud = top > 25;
-  beat_on = loud && beat_conf > 0.12f && env_count == ENV_N;
-  beat_bpm = 60 * BLOCK_HZ / lag_f;
-  beat_strength = std::clamp(beat_conf * 2, 0.0f, 1.0f);
-  beat_phase_out = beat_phase;
-  beat_block_ms = (esp_timer_get_time() / 1000);
+  ana_w.beat_on = loud && beat_conf > 0.12f && env_count == ENV_N;
+  ana_w.beat_bpm = 60 * BLOCK_HZ / lag_f;
+  ana_w.beat_strength = std::clamp(beat_conf * 2, 0.0f, 1.0f);
+  ana_w.beat_phase = beat_phase;
+  ana_w.block_ms = esp_timer_get_time() / 1000;
 }
 
 static void spectrumInit()
@@ -276,7 +286,7 @@ static void spectrumFeed(const int16_t *stereo, int frames)
       }
       ref_db = top > ref_db ? top : ref_db - 0.08f;  // auto gain: the loudest band sits near the top
       for (int i = 0; i < RADIO_BANDS; i++) {
-        levels[i] = (uint8_t)std::clamp((int)((db[i] - (ref_db - 30)) / 3.0f + 0.5f), 0, 10);
+        ana_w.levels[i] = (uint8_t)std::clamp((int)((db[i] - (ref_db - 30)) / 3.0f + 0.5f), 0, 10);
       }
       beatBlock(db, top);
 
@@ -289,12 +299,13 @@ static void spectrumFeed(const int16_t *stereo, int frames)
       }
       // the reference follows the louder blocks of the last few seconds; 0 dB on the meter sits a little above it
       vu_ref = peak > vu_ref ? vu_ref * 0.9f + peak * 0.1f : std::max(vu_ref * 0.995f, 1.0f);
-      for (int c = 0; c < 2; c++) vu_out[c] = std::clamp(rms[c] / (vu_ref * 1.25f), 0.0f, 1.0f);
+      for (int c = 0; c < 2; c++) ana_w.vu[c] = std::clamp(rms[c] / (vu_ref * 1.25f), 0.0f, 1.0f);
 
       int16_t tmax = 1;
       for (int i = 0; i < RADIO_TRACE; i++) tmax = std::max(tmax, (int16_t)std::abs(trace_buf[i]));
       trace_ref = tmax > trace_ref ? trace_ref * 0.7f + tmax * 0.3f : std::max(trace_ref * 0.99f, 2.0f);
-      for (int i = 0; i < RADIO_TRACE; i++) trace_out[i] = (int8_t)std::clamp((int)(trace_buf[i] * 90 / trace_ref), -100, 100);
+      for (int i = 0; i < RADIO_TRACE; i++) ana_w.trace[i] = (int8_t)std::clamp((int)(trace_buf[i] * 90 / trace_ref), -100, 100);
+      ana.publish(ana_w);
       trace_n = 0;
       energy_n = 0;
     }
@@ -330,7 +341,7 @@ static void beepMix(int16_t *stereo, int frames, bool replace)
   portEXIT_CRITICAL(&beep_mux);
 
   // follows the volume on the same square-law feel as the stream, so a quiet night stays quiet
-  float v = volume_pct / 100.0f;
+  float v = volume_pct.load(std::memory_order_relaxed) / 100.0f;
   float level = std::max(40.0f, 9000 * v * v);
   float step = 2 * M_PI * hz / 48000.0f;
   for (int n = 0; n < frames; n++) {
@@ -401,13 +412,14 @@ static int64_t connect_ms = 0;
 
 static void applyVolume()
 {
-  int v = volume_pct;
-  if (ramp_ms) {
-    int64_t t = (esp_timer_get_time() / 1000) - ramp_start_ms;
-    if (t >= ramp_ms) {
-      ramp_ms = 0;
+  int v = volume_pct.load(std::memory_order_relaxed);
+  uint32_t rm = ramp_ms.load(std::memory_order_acquire);
+  if (rm) {
+    int64_t t = (esp_timer_get_time() / 1000) - ramp_start_ms.load(std::memory_order_relaxed);
+    if (t >= rm) {
+      ramp_ms.compare_exchange_strong(rm, 0);  // a ramp the UI started meanwhile stays
     } else {
-      v = 4 + (v - 4) * (int)t / (int)ramp_ms;
+      v = 4 + (v - 4) * (int)t / (int)rm;
     }
   }
   gain = (float)(v * v) / 10000.0f;  // square law, as the audio library had it
@@ -573,27 +585,29 @@ static void radioTask(void *)
   int retries = 0;
   bool amp_on = false;
   static int16_t beep_buf[480 * 2];
+  static RadioCmd cmd;  // 264 B: off the task's stack
   for (;;) {
-    if (cmd_pending) {
-      cmd_pending = false;
-      if (want_on) {
+    if (xQueueReceive(cmd_q, &cmd, 0) == pdTRUE) {
+      if (cmd.on) {
         retries = 0;
         last_ok_ms = (esp_timer_get_time() / 1000);
-        strlcpy(url_cur, want_url, sizeof(url_cur));
-        connect(want_station);
+        strlcpy(url_cur, cmd.url, sizeof(url_cur));
+        connect(cmd.station);
       } else {
         stopStream();
         rstate = RadioState::Off;
       }
+      cmd_handled.store(cmd.seq, std::memory_order_release);  // after rstate: a reader that sees it sees the state
     }
-    bool streaming = rstate == RadioState::Connecting || rstate == RadioState::Playing;
+    RadioState rs = rstate.load(std::memory_order_relaxed);
+    bool streaming = rs == RadioState::Connecting || rs == RadioState::Playing;
     bool running = false;
     if (streaming) {
       applyVolume();
       pump();
       running = last_out_ms >= connect_ms && (esp_timer_get_time() / 1000) - last_out_ms < 1000;
       if (running) {
-        if (rstate == RadioState::Connecting) {
+        if (rstate.load(std::memory_order_relaxed) == RadioState::Connecting) {
           rstate = RadioState::Playing;
           ESP_LOGI("radio", "playing after %d ms", (int)(esp_timer_get_time() / 1000 - connect_ms));
         }
@@ -603,7 +617,7 @@ static void radioTask(void *)
       } else if ((esp_timer_get_time() / 1000) - last_ok_ms > STALL_RECONNECT_MS) {
         if (retries++ < MAX_RETRIES) {
           last_ok_ms = (esp_timer_get_time() / 1000);
-          connect(station);
+          connect(station.load(std::memory_order_relaxed));
         } else {
           stopStream();
           rstate = RadioState::Failed;
@@ -677,6 +691,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   bus = i2c;
   amp = amp_fn;
   title_mx = xSemaphoreCreateMutex();
+  cmd_q = xQueueCreate(1, sizeof(RadioCmd));
   spectrumInit();
   if (!codecBegin()) {
     ESP_LOGE("radio", "ES8311 not answering");
@@ -685,52 +700,54 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
     ESP_LOGE("radio", "I2S init failed");
   }
   inbuf = (uint8_t *)heap_caps_malloc(IN_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (!inbuf || !RadioStream_Begin(onTitle)) {
+  if (!cmd_q || !inbuf || !RadioStream_Begin(onTitle)) {
     ESP_LOGE("radio", "no memory for the stream buffers, radio off");
     return;
   }
   xTaskCreatePinnedToCore(radioTask, "radio", RADIO_STACK, nullptr, 3, &task, 0);
-  ready = true;
+  ready.store(true, std::memory_order_release);
   ESP_LOGI("radio", "ready");
 }
 
-bool Radio_Ready() { return ready; }
+bool Radio_Ready() { return ready.load(std::memory_order_acquire); }
+
+// UI side: the latest command replaces one the task has not taken yet.
+static void send(bool on, int idx, const char *url)
+{
+  if (!cmd_q) return;
+  static RadioCmd c;  // UI task only (HTTP handlers run with the loop parked under http::lock)
+  c.seq = cmd_sent.load(std::memory_order_relaxed) + 1;
+  c.on = on;
+  c.station = (int16_t)idx;
+  strlcpy(c.url, url ? url : "", sizeof(c.url));
+  want_on.store(on, std::memory_order_relaxed);
+  cmd_sent.store(c.seq, std::memory_order_release);
+  xQueueOverwrite(cmd_q, &c);
+  wake();
+}
 
 void Radio_Play(int idx)
 {
   if (idx < 0 || idx >= settings::stationCount()) {
     return;
   }
-  strlcpy(want_url, settings::station(idx).url.c_str(), sizeof(want_url));
-  want_station = idx;
-  station = idx;
-  want_on = true;
-  cmd_pending = true;
-  wake();
+  station.store(idx, std::memory_order_relaxed);
+  send(true, idx, settings::station(idx).url.c_str());
 }
 
 void Radio_Select(int idx)
 {
   if (idx >= 0 && idx < settings::stationCount()) {
-    station = idx;
+    station.store(idx, std::memory_order_relaxed);
   }
 }
 
-void Radio_PlayUrl(const char *url)
-{
-  strlcpy(want_url, url, sizeof(want_url));
-  want_station = -1;
-  want_on = true;
-  cmd_pending = true;
-  wake();
-}
+void Radio_PlayUrl(const char *url) { send(true, -1, url); }
 
 void Radio_Stop()
 {
-  want_on = false;
-  ramp_ms = 0;
-  cmd_pending = true;
-  wake();
+  ramp_ms.store(0, std::memory_order_relaxed);
+  send(false, -1, nullptr);
 }
 
 void Radio_Toggle()
@@ -738,18 +755,23 @@ void Radio_Toggle()
   if (Radio_On()) {
     Radio_Stop();
   } else {
-    Radio_Play(station);
+    Radio_Play(station.load(std::memory_order_relaxed));
   }
 }
 
-RadioState Radio_State() { return cmd_pending ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
-bool Radio_On() { return want_on; }
+RadioState Radio_State()
+{
+  bool pending = cmd_handled.load(std::memory_order_acquire) != cmd_sent.load(std::memory_order_relaxed);
+  if (pending) return want_on.load(std::memory_order_relaxed) ? RadioState::Connecting : RadioState::Off;
+  return rstate.load(std::memory_order_relaxed);
+}
+bool Radio_On() { return want_on.load(std::memory_order_relaxed); }
 bool Radio_Active()
 {
   RadioState s = Radio_State();
   return s == RadioState::Connecting || s == RadioState::Playing;
 }
-int Radio_Station() { return station; }
+int Radio_Station() { return station.load(std::memory_order_relaxed); }
 
 std::string Radio_Title()
 {
@@ -763,39 +785,54 @@ std::string Radio_Title()
   return t;
 }
 
-int Radio_Volume() { return volume_pct; }
+int Radio_Volume() { return volume_pct.load(std::memory_order_relaxed); }
 
 void Radio_SetVolume(int pct)
 {
-  volume_pct = std::clamp(pct, 0, 100);
-  ramp_ms = 0;
+  volume_pct.store(std::clamp(pct, 0, 100), std::memory_order_relaxed);
+  ramp_ms.store(0, std::memory_order_relaxed);
 }
 
 void Radio_RampVolume(uint32_t ms)
 {
-  ramp_start_ms = (esp_timer_get_time() / 1000);
-  ramp_ms = ms;
+  ramp_start_ms.store(esp_timer_get_time() / 1000, std::memory_order_relaxed);
+  ramp_ms.store(ms, std::memory_order_release);
+}
+
+RadioAnalysis Radio_Analysis()
+{
+  RadioAnalysis a = ana.read();
+  int64_t now = esp_timer_get_time() / 1000;
+  bool playing = rstate.load(std::memory_order_relaxed) == RadioState::Playing;
+  if (!playing) {
+    RadioAnalysis z{};
+    z.beat_bpm = a.beat_bpm;
+    z.beat_count = a.beat_count;
+    z.beat_phase = a.beat_phase;
+    z.block_ms = a.block_ms;
+    a = z;
+  }
+  a.live = playing && now - a.block_ms < 300;
+  return a;
 }
 
 void Radio_Levels(uint8_t out[RADIO_BANDS])
 {
-  bool live = rstate == RadioState::Playing;
-  for (int i = 0; i < RADIO_BANDS; i++) {
-    out[i] = live ? levels[i] : 0;
-  }
+  RadioAnalysis a = Radio_Analysis();
+  memcpy(out, a.levels, RADIO_BANDS);
 }
 
 RadioBeat Radio_Beat()
 {
+  RadioAnalysis a = Radio_Analysis();
   RadioBeat b{};
-  bool live = rstate == RadioState::Playing && (esp_timer_get_time() / 1000) - beat_block_ms < 300;
-  b.on = live && beat_on;
-  b.bpm = beat_bpm;
-  b.strength = live ? beat_strength : 0;
-  b.count = beat_count;
+  b.on = a.live && a.beat_on;
+  b.bpm = a.beat_bpm;
+  b.strength = a.live ? a.beat_strength : 0;
+  b.count = a.beat_count;
   // the tracker runs per block (~43 ms); carry the phase forward to now so the dancers move smoothly
-  float per_ms = beat_bpm / 60000.0f;
-  float ph = beat_phase_out + (float)((esp_timer_get_time() / 1000) - beat_block_ms) * per_ms;
+  float per_ms = a.beat_bpm / 60000.0f;
+  float ph = a.beat_phase + (float)((esp_timer_get_time() / 1000) - a.block_ms) * per_ms;
   b.phase = ph - floorf(ph);
   if (ph >= 1) b.count += (uint32_t)ph;
   return b;
@@ -803,15 +840,15 @@ RadioBeat Radio_Beat()
 
 void Radio_Vu(float &left, float &right)
 {
-  bool live = rstate == RadioState::Playing;
-  left = live ? vu_out[0] : 0;
-  right = live ? vu_out[1] : 0;
+  RadioAnalysis a = Radio_Analysis();
+  left = a.vu[0];
+  right = a.vu[1];
 }
 
 void Radio_Trace(int8_t out[RADIO_TRACE])
 {
-  bool live = rstate == RadioState::Playing;
-  for (int i = 0; i < RADIO_TRACE; i++) out[i] = live ? trace_out[i] : 0;
+  RadioAnalysis a = Radio_Analysis();
+  memcpy(out, a.trace, RADIO_TRACE);
 }
 
 #endif

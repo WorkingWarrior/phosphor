@@ -25,6 +25,7 @@
 #include <stdint.h>
 #include <string>
 #include "Lang.h"
+#include <memory>
 
 struct RadioGroup {
   std::string key;   // on the preset button
@@ -46,6 +47,32 @@ void begin();                                // mount the file system, load the 
 std::string text();                               // all settings in the file format
 bool apply(const std::string &body, std::string &err); // parse, check, save, take effect
 uint32_t version();                          // goes up on every apply (weather refetches, radio reloads)
+
+// All settings, as the file holds them. Other tasks than the main loop read them only through snapshot().
+struct Data {
+  std::string city = "Istanbul";
+  float lat = 41.01f, lon = 28.98f;
+  lang::Id language = lang::Id::EN;
+  bool h24 = true;
+  bool fahr = false;
+  int focus = 25, short_b = 5, long_b = 15;
+  int night = 0;  // night dim window, index into NIGHTS (0 = off)
+  int night_from = 22 * 60, night_to = 7 * 60;  // the custom window (night = 4), minutes of the day
+  int night_dim = 15;
+  int sleep = 1, sleep_after = 60;
+  int lowbatt = 20, lowbatt_dim = 20;
+  std::string hide;    // comma list of hidden page keys
+  std::string tz;      // POSIX TZ that replaces the automatic zone; empty = automatic
+  RadioGroup groups[MAX_GROUPS];
+  int n_groups = 0;
+  RadioStation stations[MAX_STATIONS];
+  int n_stations = 0;
+};
+
+// An immutable copy of the settings for other tasks (the weather task): taken under a mutex, used outside it, valid for
+// as long as the caller holds it. A task that sees version() change and then takes snapshot() gets that version or a
+// newer one. The accessors below read the live copy and are for the main loop and HTTP handlers only.
+std::shared_ptr<const Data> snapshot();
 
 lang::Id language();  // of the texts on screen
 bool h24();
