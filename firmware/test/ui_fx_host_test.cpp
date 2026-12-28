@@ -1,10 +1,11 @@
 // Host tests of the pure parts of ui/theme and ui/fx: the theme table, glyph resolution, dot rasterization and the
-// digit geometry of the four digit faces, the text fitting of the system pages.
-//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp firmware/src/ui/fx/text_fit.cpp && /tmp/ui_fx_test
+// digit geometry of the four digit faces, the text fitting of the system pages, the canvas text of the Degraded pages.
+//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/ui_fx_test firmware/test/ui_fx_host_test.cpp firmware/src/ui/theme/theme.cpp firmware/src/ui/theme/themes/*.cpp firmware/src/ui/fx/glyphs.cpp firmware/src/ui/fx/dot_raster.cpp firmware/src/ui/fx/digit_runs.cpp firmware/src/ui/fx/text_fit.cpp firmware/src/ui/fx/canvas_text.cpp && /tmp/ui_fx_test
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
+#include "ui/fx/canvas_text.h"
 #include "ui/fx/digit_runs.h"
 #include "ui/fx/dot_raster.h"
 #include "ui/fx/glyphs.h"
@@ -178,6 +179,43 @@ static void textFit()
   CHECK(f.lines.size() == 1 && f.cut, "always one line: %zu", f.lines.size());
 }
 
+// The Degraded pages' text: the dots where the glyph rows say, the glow under them, accents above and below, clipping.
+// (Checked against the legacy kit's vfd::text, VFD face, p 1/2/4/8, glow on and off, Polish and Turkish accents and
+// Latin-1 fallbacks: 40 of 40 pictures byte-identical when it replaced it.)
+static void canvasText()
+{
+  using fx::Face;
+  static uint16_t px[40 * 30];
+  fx::Canvas c{ px, 40, 30, 40 };
+  fx::canvasFill(c, 0, 0, 40, 30, 1);
+  CHECK(px[0] == 1 && px[40 * 30 - 1] == 1, "fill");
+  int end = fx::canvasText(c, Face::Vfd, "I", 2, 5, 1, 1, 7);
+  const fx::GlyphSet &gs = fx::glyphSet(Face::Vfd);
+  CHECK(end == 2 + gs.adv, "advance %d", end);
+  fx::Glyph g = fx::resolve(Face::Vfd, 'I');
+  int lit = 0, wrong = 0;
+  for (int r = 0; r < gs.h; r++)
+    for (int col = 0; col < gs.w; col++) {
+      bool on = g.rows[r] & (1 << (gs.w - 1 - col));
+      lit += on;
+      wrong += on != (px[(5 + r) * 40 + 2 + col] == 7);
+    }
+  CHECK(lit > 0 && wrong == 0, "I dots: lit %d wrong %d", lit, wrong);
+  fx::canvasFill(c, 0, 0, 40, 30, 1);
+  fx::canvasText(c, Face::Vfd, "\xC5\xBB", 2, 5, 1, 1, 7);  // Ż: Z with a dot two rows above, in the middle
+  CHECK(px[3 * 40 + 2 + 2 + gs.accent_dx] == 7, "accent above");
+  fx::canvasFill(c, 0, 0, 40, 30, 1);
+  fx::canvasText(c, Face::Vfd, "\xC5\x9F", 2, 5, 1, 1, 7);  // ş: a dot one row below the cell
+  CHECK(px[(5 + gs.h + 1) * 40 + 2 + 2 + gs.accent_dx] == 7, "accent below");
+  fx::canvasFill(c, 0, 0, 40, 30, 1);
+  fx::canvasText(c, Face::Vfd, "I", 10, 10, 2, 2, 7, true, 3);
+  int halo = 0, ink = 0;
+  for (uint16_t v : px) halo += v == 3, ink += v == 7;
+  CHECK(halo > 0 && ink == 4 * lit, "glow: halo %d ink %d", halo, ink);
+  fx::canvasText(c, Face::Vfd, "WWWWWWWW", -20, 25, 2, 2, 7, true, 3);  // runs off every edge: clipped, no write outside
+  CHECK(fx::canvasText(c, Face::C64, "", 4, 4, 1, 1, 7) == 4, "empty");
+}
+
 int main()
 {
   themes();
@@ -185,6 +223,7 @@ int main()
   raster();
   digits();
   textFit();
+  canvasText();
   if (fails) {
     std::printf("%d FAILED\n", fails);
     return 1;

@@ -16,7 +16,7 @@
 #include "../../ui/components/banner.h"
 #include "../../ui/components/brightness_overlay.h"
 #include "../../ui/components/volume_overlay.h"
-#include "../../ui/fx/text_fit.h"
+#include "../../ui/screens/degraded.h"
 #include "../../ui/screens/screens.h"
 #include "../../ui/runtime/runtime.h"
 #include "../../ui/theme/styles.h"
@@ -26,7 +26,6 @@
 #include "../../app/settings/Settings.h"
 #include "gadget/SettingsUi.h"
 #include "gadget/Theme.h"
-#include "gadget/Vfd.h"
 #include "../../core/Weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
@@ -110,45 +109,23 @@ static void setupView(const char *ap_name, model::SetupView &v)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Degraded (no LVGL): plain text pages in the legacy kit, into the board's canvas (transitional)
+// Degraded (no LVGL): plain text pages (ui/screens/degraded) into the board's canvas, sent as they are
 // ---------------------------------------------------------------------------------------------------------------------
 
-static void degradedLines(const std::string &text, int y0, int y1, int max_p)
-{
-  ui::fx::Face face = (ui::fx::Face)ui::theme::current().text;
-  ui::fx::TextFit fit = ui::fx::fitText(face, text.c_str(), W - 40, y1 - y0, max_p, 1);
-  int lh = (ui::fx::glyphSet(face).h + 4) * fit.p;
-  int y = y0;
-  for (const std::string &line : fit.lines) {
-    vfd::text(line.c_str(), 20, y + 2 * fit.p, fit.p, vfd::LIT_INK);
-    y += lh;
-  }
-}
+static const ui::theme::ThemeDef &degradedTheme() { return ui::theme::def((ui::theme::Id)theme::current()); }
 
 static void degradedPage(uint16_t *cv, const std::string &title, const std::string &text, const std::string &hint)
 {
-  vfd::begin(cv);
-  vfd::clear();
-  int top = 14;
-  if (!title.empty()) {
-    vfd::text(title.c_str(), 20, 12, 2, vfd::HOT_INK);
-    vfd::rect(20, 36, W - 40, 1, vfd::DIM);
-    top = 46;
-  }
-  degradedLines(text, top, 148, 4);
-  if (!hint.empty()) vfd::text(hint.c_str(), 20, 156, 1, vfd::DIM_INK);
+  ui::screens::degradedPage(cv, degradedTheme(), title.c_str(), text.c_str(), hint.c_str());
 }
 
 static void degradedClock(uint16_t *cv, const DateTime &now)
 {
-  char text[48];
-  vfd::begin(cv);
-  vfd::clear();
-  snprintf(text, sizeof(text), "%02d:%02d", now.hour, now.minute);
-  vfd::text(text, 20, 40, 8, vfd::LIT_INK);
-  snprintf(text, sizeof(text), "%s %d %s %d", Lang().weekday_long[weekday(now.year, now.month, now.day)], now.day,
+  char time[8], date[48];
+  snprintf(time, sizeof(time), "%02d:%02d", now.hour, now.minute);
+  snprintf(date, sizeof(date), "%s %d %s %d", Lang().weekday_long[weekday(now.year, now.month, now.day)], now.day,
            Lang().month_long[now.month - 1], now.year);
-  vfd::text(text, 20, 130, 2, vfd::DIM_INK);
+  ui::screens::degradedClock(cv, degradedTheme(), time, date);
 }
 
 static void degradedInfo(uint16_t *cv, const DateTime &now)

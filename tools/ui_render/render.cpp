@@ -6,6 +6,7 @@
 #include "ui/components/volume_overlay.h"
 #include "ui/components/brightness_overlay.h"
 #include "ui/theme/styles.h"
+#include "ui/screens/degraded.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,11 +26,8 @@ lv_obj_t *nativeLayer() { return native; }
 
 static void flush(lv_display_t *d, const lv_area_t *, uint8_t *) { lv_display_flush_ready(d); }
 
-static void shot(const char *theme, const char *name)
+static void emit(const char *theme, const char *name)
 {
-  lv_obj_invalidate(lv_screen_active());
-  lv_timer_handler();
-  lv_display_refr_timer(nullptr);
   uint64_t h = 1469598103934665603ULL;
   const uint8_t *p = (const uint8_t *)fb;
   for (size_t i = 0; i < sizeof(fb); i++) h = (h ^ p[i]) * 1099511628211ULL;
@@ -45,6 +43,14 @@ static void shot(const char *theme, const char *name)
     fwrite(rgb, 1, 3, f);
   }
   fclose(f);
+}
+
+static void shot(const char *theme, const char *name)
+{
+  lv_obj_invalidate(lv_screen_active());
+  lv_timer_handler();
+  lv_display_refr_timer(nullptr);
+  emit(theme, name);
 }
 
 static uint16_t pic[W * H], pic2[W * H];
@@ -223,5 +229,15 @@ int main(int argc, char **argv)
   // Back to the first theme: the switch path itself (styles rebuilt over a used set).
   ui::screens::setTheme(ui::theme::def(ui::theme::Id::Vfd));
   all("vfd2");
+  // The Degraded pages (no LVGL): drawn straight into the picture.
+  for (auto &t : th) {
+    const ui::theme::ThemeDef &d = ui::theme::def(t.id);
+    ui::screens::degradedClock(fb, d, "12:34", "PONIEDZIAŁEK 28 GRUDNIA 2026");
+    emit(t.n, "deg_clock");
+    ui::screens::degradedPage(fb, d, "INFO", "IP: 192.168.4.1\nFIRMWARE: 1.2.3\nŻÓŁĆ ĞÜŞ abc", "Tap to go back");
+    emit(t.n, "deg_page");
+    ui::screens::degradedPage(fb, d, "", "A message without a title, long enough to wrap onto a second line here", "");
+    emit(t.n, "deg_message");
+  }
   return 0;
 }
