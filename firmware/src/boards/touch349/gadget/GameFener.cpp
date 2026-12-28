@@ -235,7 +235,7 @@ bool fenerShow()
 
 }  // namespace
 
-const App APP_FENER = { "fener", N_("KEEPER"), ICON, rowsOf(ICON), true, true, fenerEnter, fenerExit, nullptr, fenerGesture, fenerTick,
+const App APP_FENER = { "fener", N_("KEEPER"), ICON, rowsOf(ICON), true, true, fenerEnter, fenerExit, fenerGesture, fenerTick,
                         fenerFrameMs, fenerTouchDown, fenerSwipesLocked, nullptr, nullptr, fenerShow };
 
 #endif

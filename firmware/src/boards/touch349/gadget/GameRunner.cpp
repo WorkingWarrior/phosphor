@@ -711,7 +711,7 @@ const char *const ICON_RUN[] = { "...####..", "..######.", "..######.", "..#####
 
 }  // namespace
 
-const App APP_RUNNER = { "runner", N_("RUNNER"), ICON_RUN, 12, true, true, runnerEnter, runnerExit, nullptr, runnerGesture, runnerTick, runnerFrameMs,
+const App APP_RUNNER = { "runner", N_("RUNNER"), ICON_RUN, 12, true, true, runnerEnter, runnerExit, runnerGesture, runnerTick, runnerFrameMs,
                          runnerTouchDown, runnerSwipesLocked, runnerTouch, nullptr, runnerShow };
 
 #endif

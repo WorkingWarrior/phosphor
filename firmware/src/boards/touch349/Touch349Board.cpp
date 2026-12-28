@@ -210,7 +210,7 @@ void Touch349Board::finishDisplayOff()
   }
 }
 
-// Power on through the legacy bridge (Degraded only; goes with the bridge in stage 5): the unfold, played at once.
+// Power on in Degraded (a picture sent as it is): the unfold, played at once.
 void Touch349Board::unfold(const uint16_t *to)
 {
   for (int i = 0; i < ui::fx::crt::FRAMES; i++) {
@@ -231,7 +231,7 @@ void Touch349Board::show(const uint16_t *landscape)
     state.dirty = true;
     return;
   }
-  ui::screens::leave();  // a bridge page is up
+  ui::screens::leave();  // a Degraded page is up
   syncOverlays(false);
   const uint16_t *out = landscape;
   if (!display_on_) {
@@ -336,7 +336,7 @@ static Gesture toGadget(gesture::Kind k)
   }
 }
 
-// The bridge screen's press, move and release (ui/runtime), from a finger or from /cmd touch.
+// The screen's press, move and release (ui/runtime), from a finger or from /cmd touch.
 void Touch349Board::touchDown(int x, int y, int64_t ms)
 {
   gesture_.down(x, y, ms);
@@ -439,7 +439,7 @@ void Touch349Board::pollInput()
       ui::touchCancel();
     } else {
       touching_ = down;
-      ui::touchSample(down, x, y, now_ms);  // through LVGL's input to the bridge screen: touchDown, touchMove, touchUp
+      ui::touchSample(down, x, y, now_ms);  // through LVGL's input to the screen: touchDown, touchMove, touchUp
     }
   }
 }

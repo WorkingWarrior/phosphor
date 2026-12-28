@@ -284,7 +284,7 @@ bool blackjackShow()
 
 }  // namespace
 
-const App APP_BLACKJACK = { "blackjack", N_("21"), ICON_21, 12, true, true, blackjackEnter, blackjackExit, nullptr, blackjackGesture, blackjackTick,
+const App APP_BLACKJACK = { "blackjack", N_("21"), ICON_21, 12, true, true, blackjackEnter, blackjackExit, blackjackGesture, blackjackTick,
                             blackjackFrameMs, nullptr, nullptr, blackjackTouch, nullptr, blackjackShow };
 
 #endif

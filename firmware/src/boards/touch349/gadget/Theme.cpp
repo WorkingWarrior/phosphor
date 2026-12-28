@@ -108,18 +108,6 @@ void setNaturalScenes(bool on)
   apply();
 }
 
-void decorate()
-{
-  const Def &d = DEFS[cur];
-  if (!d.border_w) return;
-  int b = d.border_w;
-  vfd::noClip();
-  vfd::rect(0, 0, vfd::W, b, d.border);
-  vfd::rect(0, vfd::H - b, vfd::W, b, d.border);
-  vfd::rect(0, 0, b, vfd::H, d.border);
-  vfd::rect(vfd::W - b, 0, b, vfd::H, d.border);
-}
-
 }  // namespace theme
 
 #endif

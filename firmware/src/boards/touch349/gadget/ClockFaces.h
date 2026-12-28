@@ -3,7 +3,6 @@
 #include <string>
 
 // One line of text in a box over the bottom of the page, in the current theme's font and colors (hints, prompts).
-void ClockFaces_Banner(const std::string &line);
 
 #include "../../../app/weather/Weather.h"
 // The machines' weather sky (picture and the moving rain, snow, fog or storm) into the canvas; returns the canvas.

@@ -2,7 +2,7 @@
 
 // The system pages (batch 3e): information, message, pushed image, setup and notices are native screens
 // (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from gadget/SettingsUi) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
-// drawn with the legacy kit instead (transitional: it goes with the legacy renderer). The brightness, volume and banner
+// (ui/screens/degraded) drawn into the canvas instead. The brightness, volume and banner
 // overlays follow the board's state (syncOverlays).
 
 #include <stdio.h>
@@ -148,17 +148,12 @@ static void degradedSettings(uint16_t *cv)
 
 void Touch349Board::render(const DateTime &now)
 {
-  if (Gadget_Draws(state.mode) && !nativeMode(state.mode)) {  // a legacy app page (none is left)
-    Gadget_Render(now);
-    pushCanvas();
-    return;
-  }
   if (!ui::isOwner()) {  // not the main loop (defensive: HTTP goes through DeviceApi's queue); it redraws next pass
     state.dirty = true;
     return;
   }
   if (renderNative(now)) return;
-  // Degraded (no LVGL): a plain page in the legacy kit (transitional, goes with the legacy renderer)
+  // Degraded (no LVGL): a plain page (ui/screens/degraded) or the pushed image, sent as it is
   if (state.mode == Mode::Image) {
     show((const uint16_t *)state.image);
     return;
@@ -177,15 +172,6 @@ void Touch349Board::render(const DateTime &now)
   pushCanvas();
 }
 
-// The pages with a native screen: every page but a legacy app page (Gadget_Render; no app has one now).
-bool Touch349Board::nativeMode(Mode m)
-{
-  return m == Mode::Clock || m == Mode::Timer || m == Mode::Radio || Gadget_IsScene(m) ||
-         m == Mode::Weather || m == Mode::Tools || m == Mode::Play ||
-         (m == Mode::App && Apps_Native()) || m == Mode::Info || m == Mode::Message || m == Mode::Image ||
-         m == Mode::Settings;
-}
-
 // The native pages (ui/screens): clock, timer, weather, radio (batch 3a), the scenes (3b), the Tools and Play menus and
 // the tools (3c), the games (3d), information, message, pushed image, settings and the forecast (3e). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
@@ -193,7 +179,6 @@ bool Touch349Board::renderNative(const DateTime &now)
   ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
   if (int g = Gadget_Gallery()) {
     if (!ui::screens::gallery(g == 2)) return false;
-    ui::showNative(true);
     if (display_on_) ui::commit();
     return true;
   }
@@ -265,17 +250,16 @@ bool Touch349Board::renderNative(const DateTime &now)
 // The native screen just built goes to the panel now (also from setup and notices, which block the loop after).
 void Touch349Board::presentNative(bool overlays)
 {
-  ui::showNative(true);
   syncOverlays(overlays);
   if (!display_on_) return;
-  if (unfold_next_) hal::backlight::set(lightPct());  // the unfold transition is the bridge's (a frame copy); a native page just lights
+  if (unfold_next_) hal::backlight::set(lightPct());  // the unfold is Degraded's (show()); a native page just lights
   unfold_next_ = false;
   ui::commit();
 }
 
 // The overlays (ui/components) follow the board's state; the theme follows the saved legacy theme (same order) until
 // the screens own it. A theme switch deletes what uses the old styles first (02 5.5). The volume and banner overlays
-// are the native pages' (the legacy pages draw their own).
+// are hidden while a Degraded page is up.
 void Touch349Board::syncOverlays(bool native)
 {
   ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));

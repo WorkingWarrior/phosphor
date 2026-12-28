@@ -86,7 +86,7 @@ class Touch349Board : public Board, private app::PowerHost {
 
  private:
   void initPanel();
-  // The bridge screen's touch events (ui/runtime): into gestures for the gadget and the apps' touch sinks.
+  // The screen's touch events (ui/runtime): into gestures for the gadget and the apps' touch sinks.
   void touchDown(int x, int y, int64_t ms);
   void touchMove(int x, int y, int64_t ms);
   void touchUp();
@@ -116,11 +116,10 @@ class Touch349Board : public Board, private app::PowerHost {
   void syncOverlays(bool native);
   // Draws the page as a native screen when it has one (Touch349Ui.cpp); false: draw it the old way.
   bool renderNative(const DateTime &now);
-  static bool nativeMode(Mode m);
   // Shows the native screen just built and sends it to the panel now (Touch349Ui.cpp).
   void presentNative(bool overlays);
   void pushAnimFrame(ui::fx::crt::Kind kind, int i, const uint16_t *picture);  // a transition frame to the panel
-  // Sends what the legacy pages drew into the canvas.
+  // Sends the Degraded page drawn into the canvas.
   void pushCanvas() { show(canvas_); }
 
   I2cMasterBus i2c_;        // RTC, TCA9554

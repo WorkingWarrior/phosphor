@@ -152,12 +152,6 @@ void Apps_Close()
   state.dirty = true;
 }
 
-void Apps_Draw(const DateTime &now)
-{
-  if (cur && cur->draw) cur->draw(now);
-}
-
-bool Apps_Native() { return cur && (cur->view || cur->show); }
 
 bool Apps_ToolView(model::ToolView &v)
 {

@@ -39,7 +39,5 @@ Id fromName(const std::string &name);  // COUNT when unknown; accepts the key or
 bool naturalScenes();
 void setNaturalScenes(bool on);
 
-// Draws the theme's chrome over a finished page (the C64 border). Called after every page render.
-void decorate();
 
 }  // namespace theme

@@ -4,13 +4,13 @@
 //
 // LVGL runs in the main loop task only: no LVGL task, no OS layer, no tick timer (the tick reads esp_timer). One
 // display in DIRECT mode over one 640x172 RGB565 frame buffer in PSRAM; when a refresh ends, the whole frame goes to
-// the panel through hal::display. The display's refresh timer is deleted: a picture is drawn when the board presents
-// one (present), synchronously, so nothing wakes the loop while nothing changed. One pointer input in event mode:
-// the loop hands it a touch sample when there is one; no input timer either.
+// the panel through hal::display. The display's refresh timer is deleted: a frame is drawn when a native screen
+// changed (commit, run), synchronously, so nothing wakes the loop while nothing changed. One pointer input in event
+// mode: the loop hands it a touch sample when there is one; no input timer either.
 //
-// Stage 1 has one screen, the legacy bridge: an image of the picture the board drew (its RGB565 canvas, the
-// brightness overlay over it, or a pushed image). Its press, move and release events go back to the board's touch
-// handling (gesture classification and the legacy touch sinks).
+// The display's one screen holds the native layer (every page is a native screen, ui/screens); nothing on it is
+// clickable, so press, move and release land on the screen and go back to the board's touch handling (gesture
+// classification). The legacy bridge (an image of a picture the board drew) is gone (stage 5).
 #include <cstdint>
 
 struct _lv_obj_t;  // lvgl.h (lv_obj_t)
@@ -20,7 +20,7 @@ namespace ui {
 constexpr int W = 640, H = 172;
 
 struct Hooks {
-  // Touch events of the bridge screen. ms: the time of the sample (synthetic ones from /cmd touch carry their own).
+  // Touch events of the screen. ms: the time of the sample (synthetic ones from /cmd touch carry their own).
   void (*down)(int x, int y, int64_t ms);
   void (*move)(int x, int y, int64_t ms);
   void (*up)(int x, int y, int64_t ms);
@@ -44,8 +44,8 @@ struct HeapUse { uint32_t used, peak, blocks; };
 HeapUse heapUse();
 // The caller is the task that owns the UI. Others (HTTP handlers) must not present; they ask the loop to redraw.
 bool isOwner();
-// Draws a finished 640x172 RGB565 picture through the bridge screen and sends it to the panel, now. The picture must
-// stay unchanged until the next present.
+// Degraded only: sends a finished 640x172 RGB565 picture to the panel, now. The picture must stay unchanged until the
+// next present. While LVGL runs it is ignored (logged once): every page is a native screen.
 void present(const uint16_t *landscape);
 // Once every loop pass: touches injected by /cmd, a frame owed to the panel. Every frame goes to the panel under one
 // policy whatever asked for it (a refresh or this retry): after a failure at most one attempt per pass, a 1 s back-off
@@ -63,13 +63,11 @@ bool faulted();
 // first. The pixels are stable only in the loop itself (GET /screen copies them there, through DeviceApi's queue).
 const uint16_t *frame();
 
-// Native screens (GUI refactor stage 2; 02-target-architecture.md 4.8): LVGL screens live in one layer above the
-// bridge image on the display's one screen, overlays on LVGL's top layer. nullptr in Degraded (no LVGL: the board
-// keeps drawing every page into its canvas). Their objects are not clickable, so touches still reach the screen's
-// handlers (the board's gesture classifier).
+// Native screens (GUI refactor stage 2; 02-target-architecture.md 4.8): LVGL screens live in one layer on the
+// display's one screen, overlays on LVGL's top layer. nullptr in Degraded (no LVGL: the board draws plain pages into
+// its canvas, ui/screens/degraded). Their objects are not clickable, so touches still reach the screen's handlers (the
+// board's gesture classifier).
 _lv_obj_t *nativeLayer();
-// Native (the bridge image hidden) or the bridge (the native layer hidden). present() switches to the bridge.
-void showNative(bool on);
 // Refreshes now when anything was invalidated (a native screen or an overlay changed); the frame goes to the panel
 // under the same policy as a presented one. run() does the same after LVGL's timers (animations).
 void commit();

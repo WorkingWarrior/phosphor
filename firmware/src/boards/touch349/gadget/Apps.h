@@ -20,7 +20,6 @@ struct App {
   bool full_screen;         // draws the whole panel: no theme border or banner over it
   void (*enter)();          // may be null
   void (*exit)();
-  void (*draw)(const DateTime &now);  // a legacy page; null for a native screen (view or show)
   // Tap, hold and vertical swipes; true = handled (an unhandled up/down swipe changes the volume).
   bool (*gesture)(Gesture g, int x, int y);
   void (*tick)();           // every loop while open (motion, timers)
@@ -46,9 +45,6 @@ bool Apps_Open(const char *key);  // HTTP /cmd name=app; false for an unknown ke
 void Apps_Close();                // back to the menu it was opened from
 bool Apps_Active();
 bool Apps_FullScreen();
-void Apps_Draw(const DateTime &now);
-// The open app draws natively (it has a view); false for a legacy page or none open.
-bool Apps_Native();
 // The open app's view; false when it has none.
 bool Apps_ToolView(model::ToolView &v);
 // Shows the open game's native screen; false when it has none or in Degraded.

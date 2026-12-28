@@ -60,7 +60,7 @@ bool settings(const model::SettingsView &v);
 // brightness overlay's scrim would hide them; POST /brightness shows it).
 // False in Degraded or when the gallery is not built.
 bool gallery(bool overlays);
-// Deletes the native screen (a bridge page is up).
+// Deletes the native screen (a Degraded page is up).
 void leave();
 Kind current();
 

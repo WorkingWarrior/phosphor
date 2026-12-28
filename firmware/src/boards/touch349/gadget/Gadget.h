@@ -21,7 +21,6 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool on));
 void Gadget_Tick(const DateTime &now);
 // Pages the gadget draws itself (into the canvas given to Gadget_Begin).
 bool Gadget_Draws(Mode m);
-void Gadget_Render(const DateTime &now);
 // The clock page as a native screen (GUI refactor batch 3a): its view, and the picture behind it (the machine themes'
 // scene, drawn into the canvas; nullptr when the theme has none).
 void Gadget_ClockView(const DateTime &now, model::ClockView &v);

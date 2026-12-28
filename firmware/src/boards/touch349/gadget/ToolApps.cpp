@@ -297,15 +297,15 @@ static uint32_t lampFrameMs() { return lamp.rainbow() ? 50 : 0; }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-const App APP_LEVEL = { "level", N_("LEVEL"), ICON_LEVEL, 12, false, false, levelEnter, nullptr, nullptr, levelGesture, nullptr,
+const App APP_LEVEL = { "level", N_("LEVEL"), ICON_LEVEL, 12, false, false, levelEnter, nullptr, levelGesture, nullptr,
                         levelFrameMs, nullptr, nullptr, nullptr, levelView };
-const App APP_COIN = { "coin", N_("COIN"), ICON_COIN, 12, false, false, coinEnter, nullptr, nullptr, coinGesture, coinTick,
+const App APP_COIN = { "coin", N_("COIN"), ICON_COIN, 12, false, false, coinEnter, nullptr, coinGesture, coinTick,
                        coinFrameMs, nullptr, nullptr, nullptr, coinView };
-const App APP_BREATHE = { "breathe", N_("BREATHE"), ICON_BREATHE, 12, false, false, breatheEnter, nullptr, nullptr, breatheGesture,
+const App APP_BREATHE = { "breathe", N_("BREATHE"), ICON_BREATHE, 12, false, false, breatheEnter, nullptr, breatheGesture,
                           breatheTick, breatheFrameMs, nullptr, nullptr, nullptr, breatheView };
-const App APP_SCORE = { "score", N_("SCORE"), ICON_SCORE, 9, false, false, nullptr, nullptr, nullptr, scoreGesture, scoreTick,
+const App APP_SCORE = { "score", N_("SCORE"), ICON_SCORE, 9, false, false, nullptr, nullptr, scoreGesture, scoreTick,
                         scoreFrameMs, nullptr, nullptr, nullptr, scoreView };
-const App APP_LAMP = { "lamp", N_("LAMP"), ICON_LAMP, 12, false, true, lampEnter, lampExit, nullptr, lampGesture, lampTick,
+const App APP_LAMP = { "lamp", N_("LAMP"), ICON_LAMP, 12, false, true, lampEnter, lampExit, lampGesture, lampTick,
                        lampFrameMs, nullptr, nullptr, nullptr, lampView };
 
 #endif

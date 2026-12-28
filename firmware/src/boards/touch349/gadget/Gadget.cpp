@@ -278,17 +278,6 @@ void Gadget_Overlays(int &volume, std::string &banner_line)
   if (state.mode == Mode::Settings && SettingsUi_Alert()) banner_line = SettingsUi_Alert();  // the Wi-Fi hold's question
 }
 
-static void drawVolumeBar(int x, int y)
-{
-  int v = Radio_Volume();
-  int end = text(T("VOL"), x, y, 2, LIT_INK) + 10;
-  for (int i = 0; i < 20; i++) {
-    bool on = v >= (i + 1) * 5;
-    if (on) rect(end + i * 12 - 1, y - 1, 10, 16, HALO);
-    rect(end + i * 12, y, 8, 14, on ? LIT : GHOST);
-  }
-}
-
 void Gadget_RadioView(const DateTime &now, model::RadioView &v)
 {
   static_assert(model::RadioView::BANDS == RADIO_BANDS && model::RadioView::TRACE == RADIO_TRACE, "radio view sizes");
@@ -895,23 +884,6 @@ uint32_t Gadget_TakeSceneUs()
 }
 
 ui::screens::SceneArt Gadget_SceneArt() { return { sceneRaster, nullptr }; }
-
-void Gadget_Render(const DateTime &now)
-{
-  switch (state.mode) {
-    case Mode::App: Apps_Draw(now); break;
-    default: break;
-  }
-  // volume bar over the other pages while it changes (the radio page has it in its title line)
-  if (state.mode != Mode::Radio && volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS) {
-    rect(140, 62, 360, 46, BG);
-    frame(140, 62, 360, 46, DIM);
-    drawVolumeBar(158, 78);
-  }
-  bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
-  if (!full) theme::decorate();
-  if (bannerOn() && !clock_alarm.ringing() && !full) ClockFaces_Banner(T(banner.text()));
-}
 
 static uint32_t frameMsBase(Mode m);
 int Gadget_Gallery() { return gallery_mode; }
