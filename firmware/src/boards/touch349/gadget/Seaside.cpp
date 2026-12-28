@@ -416,7 +416,9 @@ static void dog(Light l)
       dog_x += d > 0 ? 1.3f : -1.3f;
     }
   } else if (frame_no > dog_sit_until) {
-    do dog_to = 50 + hash32(frame_no * 31 + (uint32_t)dog_x) % 190;
+    // a new draw each try: the same input gave the same spot again, forever when it was within 40 px
+    uint32_t k = 0;
+    do dog_to = 50 + hash32(frame_no * 31 + (uint32_t)dog_x + k++ * 7919u) % 190;
     while (fabsf(dog_to - dog_x) < 40);
     dog_left = dog_to < dog_x;
     dog_running = true;
