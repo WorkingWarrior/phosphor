@@ -144,9 +144,6 @@ class Touch349Board : public Board, private app::PowerHost {
 
   app::Buttons buttons_;  // PWR and BOOT: taps and holds (app/buttons.h)
 
-  DateTime rtc_now_ = {};      // last RTC read (now())
-  int64_t sec_ms_ = 0;        // when rtc_now_'s second was first seen
-  bool rtc_valid_ = false;
   int64_t last_input_ms_ = 0;  // last touch or button press (night sleep waits for a quiet minute)
   int64_t last_poll_ms_ = 0;
   bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)

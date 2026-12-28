@@ -14,6 +14,7 @@
 #include "../../hal/backlight.h"
 #include "../../hal/buttons.h"
 #include "../../hal/expander.h"
+#include "../../hal/rtc.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <math.h>
@@ -104,7 +105,7 @@ NightInputs Touch349Board::nightInputs(const DateTime &t) { return Gadget_NightI
 
 void Touch349Board::sensorsSleep(bool asleep) { Motion_Sleep(asleep); }
 
-void Touch349Board::clockStale() { rtc_valid_ = false; }
+void Touch349Board::clockStale() { hal::rtc::stale(); }
 
 void Touch349Board::wokeByHand()
 {

@@ -9,6 +9,7 @@
 #include "../../hal/buttons.h"
 #include "../../hal/expander.h"
 #include "../../hal/gpio_input.h"
+#include "../../hal/rtc.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -39,15 +40,12 @@
 #include "../../core/net.h"
 #include "../../core/Watchdog.h"
 #include "../../hw/adc_bsp.h"
-#include "../../hw/i2c_equipment.h"
 
 #define I2C_SCL_PIN 48
 #define I2C_SDA_PIN 47
 #define TOUCH_SCL_PIN 18
 #define TOUCH_SDA_PIN 17
 
-#define RTC_ADDR 0x51
-#define TCA9554_ADDR 0x20
 
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
@@ -74,7 +72,7 @@ void Touch349Board::begin()
   hal::buttons::begin(Board_WakeLoopFromIsr);  // either key changed: the loop reads them (checkButtons)
   buttons_.rearmPwr(hal::buttons::pwr());
   hal::expander::begin(&i2c_);
-  Rtc_Setup(&i2c_, RTC_ADDR);
+  hal::rtc::begin(&i2c_);
   Adc_PortInit();
   hal::touch::begin(touch_i2c_.Get_I2cBusHandle());
 
@@ -268,29 +266,13 @@ bool Touch349Board::acceptFrame(const uint8_t *buf, size_t len, uint8_t *out) co
   return true;
 }
 
-// The RTC is read again only once the second it last showed should be over: about once a second instead of on every
-// pass of the main loop. sec_ms_ is when that second was first seen (late by at most one loop sleep, so the next read
-// is never early); until a read shows the next second, every call reads again.
 DateTime Touch349Board::now()
 {
-  int64_t ms = (esp_timer_get_time() / 1000);
-  if (rtc_valid_ && ms - sec_ms_ < 1000) return rtc_now_;
-  rtcTimeStruct_t t;
-  Rtc_GetTime(&t);
-  DateTime d = { t.year, t.month, t.day, t.hour, t.minute, t.second };
-  if (!rtc_valid_ || d.second != rtc_now_.second) {
-    sec_ms_ = ms;
-    rtc_valid_ = true;
-  }
-  rtc_now_ = d;
-  return d;
+  hal::rtc::Time t = hal::rtc::now();
+  return { t.year, t.month, t.day, t.hour, t.minute, t.second };
 }
 
-void Touch349Board::setTime(const DateTime &t)
-{
-  Rtc_SetTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
-  rtc_valid_ = false;
-}
+void Touch349Board::setTime(const DateTime &t) { hal::rtc::set({ t.year, t.month, t.day, t.hour, t.minute, t.second }); }
 
 // Asleep until the next touch read is due while a finger is down or the expander signalled; otherwise until the
 // brightness overlay goes, at most LOOP_IDLE_MS. Touches and buttons wake the loop through their interrupts.
