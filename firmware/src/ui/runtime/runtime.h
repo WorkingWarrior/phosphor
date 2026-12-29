@@ -32,7 +32,7 @@ struct Hooks {
 
 // Threads: LVGL and this runtime belong to the task that calls init() (the main loop task; setup() runs in it).
 // present, run, touchSample and touchCancel assert that (a call from another task stops the board with a core dump).
-// isOwner, ready, faulted, frame, setPanelActive and touchInject may be called from any task.
+// isOwner, ready, faulted, frame, suspend, resume and touchInject may be called from any task.
 
 // After hal::display::begin. All or nothing: on failure (out of memory) everything LVGL had made is released and the
 // runtime runs Degraded for good: present() sends pictures to the panel as they are, touches go straight to the
@@ -54,9 +54,12 @@ void present(const uint16_t *landscape);
 // timers change meanwhile (a scrolling label) waits for that frame, so each frame is one transfer to the panel, and
 // the loop does not wake for those timers between frames. 0: changes are drawn at once.
 uint32_t run(int64_t now_ms, uint32_t frame_ms = 0);
-// Display on / off (the board's setDisplayOn, any task): no frames are sent while off; switching on clears the
-// failure count and back-off.
-void setPanelActive(bool active);
+// Display off / on (the board's setDisplayOn, any task). While suspended the UI does no LVGL work of its own: run()
+// skips LVGL's timers and refreshes, commit() draws nothing, and no frame goes to the panel. What was invalidated
+// meanwhile stays invalid; the frame buffer (DIRECT mode) still holds the last frame, so resume() needs no full
+// redraw: the next commit() or refresh draws only what changed. resume() also clears the failure count and back-off.
+void suspend();
+void resume();
 // The display stopped for good (hal::display PushResult::Faulted): the caller restarts the board.
 bool faulted();
 // The last completed frame (what the board composed, overlays included, transitions never), or nullptr before the

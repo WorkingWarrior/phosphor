@@ -57,7 +57,7 @@ int64_t retry_at_ms_ = 0;
 uint32_t pass_ = 0, attempt_pass_ = UINT32_MAX;
 uint32_t push_us_ = 0;  // push time inside the refresh in progress (not compose time)
 std::atomic<bool> panel_active_{ true };
-std::atomic<uint32_t> activations_{ 0 };  // bumped by setPanelActive(true), any task
+std::atomic<uint32_t> activations_{ 0 };  // bumped by resume(), any task
 uint32_t activations_seen_ = 0;
 
 // The pointer's current sample; the input's read callback reports it.
@@ -349,6 +349,7 @@ uint32_t run(int64_t now_ms, uint32_t frame_ms)
   Injected in;
   while (inject_q_ && xQueueReceive(inject_q_, &in, 0) == pdTRUE) play(in, now_ms);
 
+  if (!panel_active_.load(std::memory_order_acquire)) return UINT32_MAX;  // suspended: no timers, no refresh, no push
   uint32_t wait = mode_ == Mode::Ready ? lv_timer_handler() : LV_NO_TIMER_READY;
   if (wait == LV_NO_TIMER_READY || frame_ms) wait = UINT32_MAX;  // the frame's own wake runs the timers
   // an animation (or anything else) changed what is on screen; with frames, the next one's commit() draws it
@@ -366,13 +367,15 @@ lv_obj_t *nativeLayer() { return mode_ == Mode::Ready ? native_ : nullptr; }
 void commit()
 {
   ownerOnly("ui::commit");
-  if (mode_ == Mode::Ready && dirty_) refresh();
+  if (mode_ == Mode::Ready && dirty_ && panel_active_.load(std::memory_order_acquire)) refresh();
 }
 
-void setPanelActive(bool active)
+void suspend() { panel_active_.store(false, std::memory_order_release); }
+
+void resume()
 {
-  if (active && !panel_active_.load(std::memory_order_relaxed)) activations_.fetch_add(1, std::memory_order_release);
-  panel_active_.store(active, std::memory_order_release);
+  if (!panel_active_.load(std::memory_order_relaxed)) activations_.fetch_add(1, std::memory_order_release);
+  panel_active_.store(true, std::memory_order_release);
 }
 
 bool faulted() { return hal::display::faulted(); }

@@ -60,7 +60,7 @@ void Touch349Board::setDisplayOn(bool on)
     hal::expander::setPowerLatch(true);  // PWR hold may have opened it
     hal::backlight::power(true);
     display_on_ = true;
-    ui::setPanelActive(true);
+    ui::resume();
     unfold_next_ = true;
     state.dirty = true;
     last_input_ms_ = msNow();  // switched on (a press, HTTP /display, the alarm): a whole idle time before night sleep
@@ -79,7 +79,7 @@ void Touch349Board::setDisplayOn(bool on)
   }
   off_at_ms_ = msNow() + OFF_FADE_MS;  // after the collapse, when there is one (pumpTransition)
   display_on_ = false;
-  ui::setPanelActive(false);  // the UI's frames stop reaching the panel; the transition's own frames go straight there
+  ui::suspend();  // no LVGL work and no UI frames while dark; the transition's own frames go straight there
   pumpTransition(msNow());    // the first frame now
 }
 
