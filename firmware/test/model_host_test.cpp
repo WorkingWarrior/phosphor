@@ -1,8 +1,10 @@
 // Host test for the presentation model (model/ui_model.h): ring order and visibility, page stepping, the auto page,
-// first-visit hints and their migration, the banner and the global gesture rules.
-//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/model_test firmware/test/model_host_test.cpp firmware/src/model/ui_model.cpp && /tmp/model_test
+// first-visit hints and their migration, the banner, the global gesture rules and the pages' tap intents
+// (model/intents.h).
+//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/model_test firmware/test/model_host_test.cpp firmware/src/model/ui_model.cpp firmware/src/model/intents.cpp && /tmp/model_test
 
 #include "model/ui_model.h"
+#include "model/intents.h"
 #include <cstdio>
 #include <cstring>
 
@@ -130,6 +132,36 @@ static void routes()
   CHECK(route(Gesture::SwipeUp, in, arg) == Route::StopAlarm, "a swipe does not answer it");
 }
 
+// The pages' own taps (model/intents.h): the zones of the clock, radio and timer pages.
+static uint8_t GROUPS_OF[6] = { 0, 1, 0, 2, 1, 0 };
+static uint8_t groupOf(int i) { return GROUPS_OF[i]; }
+
+static void intents()
+{
+  CHECK(clockTap(479, 100) == ClockTap::None && clockTap(480, 87) == ClockTap::None, "outside the alarm corner");
+  CHECK(clockTap(480, 88) == ClockTap::AlarmToggle && clockTap(639, 115) == ClockTap::AlarmToggle, "switch row");
+  CHECK(clockTap(552, 116) == ClockTap::HourUp && clockTap(553, 116) == ClockTap::MinuteUp, "hour | minute at x 553");
+
+  CHECK(radioTap(300, 129, 7).kind == RadioTap::Kind::Toggle, "above the presets: play / stop");
+  RadioTap t = radioTap(16 + 87 * 2, 130, 7);
+  CHECK(t.kind == RadioTap::Kind::Group && t.group == 2, "third preset: %d", t.group);
+  CHECK(radioTap(16 + 87 * 3, 150, 3).kind == RadioTap::Kind::None, "past the last preset");
+
+  CHECK(presetStation(0, 1, 6, true, groupOf) == 0, "another genre: its first station");
+  CHECK(presetStation(0, 0, 6, true, groupOf) == 2, "same genre playing: the next one in it");
+  CHECK(presetStation(0, 5, 6, true, groupOf) == 0, "... wrapping round");
+  CHECK(presetStation(0, 2, 6, false, groupOf) == 0, "same genre, radio off: its first");
+  CHECK(presetStation(3, 0, 6, true, groupOf) == -1, "a genre with no station");
+
+  CHECK(radioHold(422, 50) == RadioHold::NextEq && radioHold(421, 50) == RadioHold::NextSlot, "eq from x 422");
+  CHECK(radioHold(338, 50) == RadioHold::None && radioHold(500, 130) == RadioHold::None, "elsewhere");
+
+  CHECK(timerTap(300, 129).kind == TimerTap::Kind::StartPause, "above the buttons");
+  CHECK(timerTap(0, 140).kind == TimerTap::Kind::AddMinutes && timerTap(0, 140).minutes == -1, "-1 MIN (clamped)");
+  CHECK(timerTap(16 + 122 * 3, 140).minutes == 10, "+10 MIN");
+  CHECK(timerTap(639, 171).kind == TimerTap::Kind::Reset, "reset");
+}
+
 int main()
 {
   ring();
@@ -137,6 +169,7 @@ int main()
   hints();
   banner();
   routes();
+  intents();
   if (fails) {
     std::printf("%d FAILED\n", fails);
     return 1;

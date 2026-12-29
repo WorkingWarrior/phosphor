@@ -10,6 +10,7 @@
 #include "../../../app/clock_play.h"
 #include "../../../app/display_policy.h"
 #include "../../../model/ui_model.h"
+#include "../../../model/intents.h"
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
@@ -244,7 +245,6 @@ void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art)
   art.picture = scenes::weatherArt((model::Sky)s, day, fresh, art.picture_changed);
 }
 
-static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };
 
 void Gadget_TimerView(model::TimerView &v) { model::timerView(cp::egg(), cp::eggLeftMs(), nowMs(), v); }
 
@@ -516,52 +516,44 @@ static void changeVolume(int delta)
   state.dirty = true;
 }
 
-// A hold on the radio page: on the equalizer its next look, on the companion slot the next companion (the empty slot
-// brings the dancers back). The page's layout: the slot from x 343, the equalizer from x 426, both above y 130.
+// The pages' taps and holds: what they ask for comes from model/intents.h.
 static void radioHold(int x, int y)
 {
-  constexpr int EQ_X = 426, SLOT_X = 343;
-  if (y >= 130) return;
-  if (x >= EQ_X - 4) radio_looks::nextEq();
-  else if (x >= SLOT_X - 4) radio_looks::nextSlot();
+  switch (model::radioHold(x, y)) {
+    case model::RadioHold::NextEq: radio_looks::nextEq(); break;
+    case model::RadioHold::NextSlot: radio_looks::nextSlot(); break;  // the empty slot brings the dancers back
+    case model::RadioHold::None: break;
+  }
 }
 
 static void tapClock(int x, int y)
 {
-  if (x < 480) return;
-  if (y >= 88 && y < 116) {
-    cp::alarm().on = !cp::alarm().on;
-  } else if (y >= 116 && x < 553) {
-    cp::alarm().hour = (cp::alarm().hour + 1) % 24;
-    cp::alarm().on = true;
-  } else if (y >= 116) {
-    cp::alarm().minute = (cp::alarm().minute + 5) % 60;
-    cp::alarm().on = true;
-  } else {
-    return;
+  switch (model::clockTap(x, y)) {
+    case model::ClockTap::AlarmToggle: cp::alarm().on = !cp::alarm().on; break;
+    case model::ClockTap::HourUp:
+      cp::alarm().hour = (cp::alarm().hour + 1) % 24;
+      cp::alarm().on = true;
+      break;
+    case model::ClockTap::MinuteUp:
+      cp::alarm().minute = (cp::alarm().minute + 5) % 60;
+      cp::alarm().on = true;
+      break;
+    case model::ClockTap::None: return;
   }
   cp::saveAlarm();
   Radio_Beep(cp::alarm().on ? 1046 : 523, 60);
 }
 
+static uint8_t stationGroup(int i) { return settings::station(i).group; }
+
 static void tapRadio(int x, int y)
 {
-  if (y >= 130) {
+  model::RadioTap t = model::radioTap(x, y, settings::groupCount());
+  if (t.kind == model::RadioTap::Kind::None) return;
+  if (t.kind == model::RadioTap::Kind::Group) {
     int n = settings::stationCount();
-    int g = (x - 16) / 87;
-    if (g >= settings::groupCount()) return;
     int cur = std::clamp(Radio_Station(), 0, n - 1);
-    int pick = -1;
-    if (settings::station(cur).group == g && Radio_On()) {  // same genre again: next station in it
-      for (int i = 1; i <= n && pick < 0; i++) {
-        int k = (cur + i) % n;
-        if (settings::station(k).group == g) pick = k;
-      }
-    } else {
-      for (int k = 0; k < n && pick < 0; k++) {
-        if (settings::station(k).group == g) pick = k;
-      }
-    }
+    int pick = model::presetStation(t.group, cur, n, Radio_On(), stationGroup);
     if (pick >= 0) Radio_Play(pick);
   } else {
     Radio_Toggle();
@@ -571,17 +563,14 @@ static void tapRadio(int x, int y)
 
 static void tapTimer(int x, int y)
 {
-  if (y >= 130) {
-    int i = std::clamp((x - 16) / 122, 0, 4);
-    if (i == 4) {
-      cp::eggSet(0);
-    } else {
-      cp::eggAddMinutes(COUNT_STEPS[i]);
-    }
-    Radio_Beep(1046, 30);
-  } else {
+  model::TimerTap t = model::timerTap(x, y);
+  if (t.kind == model::TimerTap::Kind::StartPause) {
     cp::timerStartPause();
+    return;
   }
+  if (t.kind == model::TimerTap::Kind::Reset) cp::eggSet(0);
+  else cp::eggAddMinutes(t.minutes);
+  Radio_Beep(1046, 30);
 }
 
 bool Gadget_TouchDown(int x, int y)
