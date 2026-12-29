@@ -3,7 +3,7 @@
 #include "../src/app/radio/Radio.h"
 #include "../src/app/settings/Settings.h"
 #include "../src/app/weather/Weather.h"
-#include "../src/boards/touch349/gadget/SettingsUi.h"
+#include "pages/SettingsUi.h"
 #include "../src/ui/scenes/host.h"
 
 static bool raining()

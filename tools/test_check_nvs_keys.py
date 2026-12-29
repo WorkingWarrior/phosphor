@@ -14,7 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def src(name):
     """The repo-relative path of a firmware source file by its name (files move between layers)."""
-    hits = sorted((ROOT / 'firmware/src').rglob(name))
+    hits = sorted((ROOT / 'firmware/src').rglob(name)) + sorted((ROOT / 'firmware/main').rglob(name))
     assert len(hits) == 1, name
     return str(hits[0].relative_to(ROOT))
 

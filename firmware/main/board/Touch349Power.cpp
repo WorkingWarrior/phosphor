@@ -11,10 +11,10 @@
 //   and the input state through the app::PowerHost calls below.
 
 #include "Touch349Board.h"
-#include "../../hal/backlight.h"
-#include "../../hal/buttons.h"
-#include "../../hal/expander.h"
-#include "../../hal/rtc.h"
+#include "../../src/hal/backlight.h"
+#include "../../src/hal/buttons.h"
+#include "../../src/hal/expander.h"
+#include "../../src/hal/rtc.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <math.h>
@@ -25,11 +25,11 @@
 #include <string.h>
 #include <algorithm>
 #include <stdlib.h>
-#include "gadget/Gadget.h"
-#include "../../app/lang/Lang.h"
-#include "../../app/motion/Motion.h"
-#include "../../app/settings/Settings.h"
-#include "../../ui/runtime/runtime.h"
+#include "../pages/Gadget.h"
+#include "../../src/app/lang/Lang.h"
+#include "../../src/app/motion/Motion.h"
+#include "../../src/app/settings/Settings.h"
+#include "../../src/ui/runtime/runtime.h"
 
 static int64_t msNow() { return esp_timer_get_time() / 1000; }
 

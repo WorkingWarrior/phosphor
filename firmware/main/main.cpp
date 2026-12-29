@@ -1,5 +1,5 @@
 // Phosphor: firmware for the Waveshare ESP32-S3-Touch-LCD-3.49 desk gadget. The core (Wi-Fi portal, HTTP API, OTA) is
-// shared code; the hardware is one Board subclass (src/boards/touch349). Build with BOARD_TOUCH349 defined (build.sh does).
+// shared code; the hardware is one Board subclass (main/board). Build with BOARD_TOUCH349 defined (build.sh does).
 //
 // The bar handles its own touch and back buttons (Touch349Board): swipe left/right = page, swipe up/down = volume,
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
@@ -29,7 +29,7 @@
 #ifndef BOARD_TOUCH349
 #error "Phosphor only supports the Waveshare ESP32-S3-Touch-LCD-3.49: build with -DBOARD_TOUCH349 (see build.sh)"
 #endif
-#include "../src/boards/touch349/Touch349Board.h"
+#include "board/Touch349Board.h"
 
 Board &board()
 {

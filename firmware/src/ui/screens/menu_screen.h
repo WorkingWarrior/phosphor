@@ -1,6 +1,6 @@
 #pragma once
 // The Tools and Play menus (batch 3c): one tile per app (its icon and name) in the theme's colors. The tap's hit test
-// stays with the app registry (gadget/Apps: the same tile geometry). Internal to ui/screens.
+// stays with the app registry (main/pages/Apps: the same tile geometry). Internal to ui/screens.
 #include "lvgl.h"
 #include "../../model/views.h"
 #include "../theme/theme_def.h"

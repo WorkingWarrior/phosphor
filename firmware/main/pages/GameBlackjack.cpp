@@ -2,12 +2,12 @@
 
 #include "GameBlackjack.h"
 #include <stdio.h>
-#include "../../../app/games/blackjack_play.h"
-#include "../../../app/lang/Lang.h"
-#include "../../../core/state.h"
-#include "../../../ui/screens/blackjack_screen.h"
-#include "../../../ui/screens/screens.h"
-#include "../../../ui/scenes/retro_scene.h"
+#include "../../src/app/games/blackjack_play.h"
+#include "../../src/app/lang/Lang.h"
+#include "../../src/core/state.h"
+#include "../../src/ui/screens/blackjack_screen.h"
+#include "../../src/ui/screens/screens.h"
+#include "../../src/ui/scenes/retro_scene.h"
 #include "Theme.h"
 
 // Blackjack ("21") against a cartoon dealer: the rules are app/games/blackjack (host-tested), its clock, knocks and

@@ -1,7 +1,7 @@
 #pragma once
 
 // Everything the core (Wi-Fi, HTTP API, app loop) needs from a piece of hardware.
-// One subclass per board model lives in src/boards/<model>/; main/main.cpp picks which one is built.
+// The subclass lives in the composition root (main/board/); main/main.cpp picks which one is built.
 
 #include <stdint.h>
 #include <string>

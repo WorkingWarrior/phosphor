@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 #include "Gadget.h"
-#include "../../../model/views.h"
+#include "../../src/model/views.h"
 
 struct App {
   const char *key;          // /cmd name=app arg=<key>

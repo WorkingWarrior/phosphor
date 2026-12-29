@@ -49,7 +49,7 @@ def specs(s):
 class Check:
     def __init__(self, root, verbose=False):
         self.root = pathlib.Path(root)
-        self.src = self.root / 'firmware/src/boards/touch349'
+        self.src = self.root / 'firmware/main'
         self.fw = self.root / 'firmware/src'
         self.verbose = verbose
         self.errors, self.warnings = [], []
@@ -69,10 +69,10 @@ class Check:
     def rel(self, p): return p.relative_to(self.root)
 
     def find(self, name):
-        """A source file by its name, wherever it sits under firmware/src (files move between layers)."""
-        hits = sorted(self.fw.rglob(name))
+        """A source file by its name, wherever it sits under firmware/src or firmware/main (files move between layers)."""
+        hits = sorted(self.fw.rglob(name)) + sorted(self.src.rglob(name))
         if len(hits) != 1:
-            raise SystemExit(f'check_i18n: {len(hits)} files named {name} under firmware/src, expected one')
+            raise SystemExit(f'check_i18n: {len(hits)} files named {name} under firmware/src and firmware/main, expected one')
         return hits[0]
 
     # ---- the registry and the tables ---------------------------------------------------------------------------
@@ -141,7 +141,7 @@ class Check:
     def scan_code(self):
         self.used = {}  # key -> first place
         self.dynamic = []
-        # the legacy board code and the layers that hold user-visible text (model/ marks its own with N_)
+        # the composition root (its page wiring) and the layers that hold user-visible text (model/ marks its own with N_)
         roots = [self.src] + [self.root / 'firmware/src' / d for d in ('app', 'model', 'ui')]
         files = [f for r in roots if r.is_dir() for f in list(r.rglob('*.cpp')) + list(r.rglob('*.h'))]
         for p in sorted(files):

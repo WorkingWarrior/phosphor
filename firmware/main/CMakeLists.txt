@@ -1,13 +1,14 @@
-# The whole firmware is one component: main.cpp and everything under src/.
+# The whole firmware is one component: the composition root (main.cpp and the wiring under main/) and everything under src/.
 # CONFIGURE_DEPENDS: a file added or removed under src/ is picked up by the next build, without a reconfigure. IDF
 # also reads this file in CMake script mode (to collect the requirements), where file(GLOB) does not take it.
 if(NOT CMAKE_SCRIPT_MODE_FILE)
   set(glob_opts CONFIGURE_DEPENDS)
 endif()
 file(GLOB_RECURSE srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/../src/*.c" "${CMAKE_CURRENT_LIST_DIR}/../src/*.cpp")
+file(GLOB root_srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/board/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/pages/*.cpp")
 
 idf_component_register(
-  SRCS "main.cpp" "device_api.cpp" "scene_host.cpp" ${srcs}
+  SRCS "main.cpp" "device_api.cpp" "scene_host.cpp" ${root_srcs} ${srcs}
   INCLUDE_DIRS "."
   PRIV_REQUIRES
     app_update esp_adc esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_ledc esp_driver_spi

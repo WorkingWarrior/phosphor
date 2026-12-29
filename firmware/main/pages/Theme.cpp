@@ -3,8 +3,8 @@
 #include "Theme.h"
 #include <ctype.h>
 #include <stdlib.h>
-#include "../../../app/settings/ThemePref.h"
-#include "../../../ui/scenes/look.h"
+#include "../../src/app/settings/ThemePref.h"
+#include "../../src/ui/scenes/look.h"
 
 namespace theme {
 

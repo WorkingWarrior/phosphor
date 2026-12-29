@@ -4,12 +4,12 @@
 // Pin map and panel setup follow Waveshare's Arduino examples (Examples/Arduino/09_LVGL_V8_Test).
 
 #include "Touch349Board.h"
-#include "../../ui/screens/screens.h"
-#include "../../hal/backlight.h"
-#include "../../hal/buttons.h"
-#include "../../hal/expander.h"
-#include "../../hal/gpio_input.h"
-#include "../../hal/rtc.h"
+#include "../../src/ui/screens/screens.h"
+#include "../../src/hal/backlight.h"
+#include "../../src/hal/buttons.h"
+#include "../../src/hal/expander.h"
+#include "../../src/hal/gpio_input.h"
+#include "../../src/hal/rtc.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -21,25 +21,25 @@
 #include <esp_system.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "gadget/Apps.h"
-#include "gadget/Gadget.h"
-#include "../../app/settings/Settings.h"
-#include "../../app/radio/Radio.h"
-#include "../../app/motion/Motion.h"
-#include "../../core/Prefs.h"
+#include "../pages/Apps.h"
+#include "../pages/Gadget.h"
+#include "../../src/app/settings/Settings.h"
+#include "../../src/app/radio/Radio.h"
+#include "../../src/app/motion/Motion.h"
+#include "../../src/core/Prefs.h"
 #include <esp_log.h>
 #include <driver/usb_serial_jtag.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 #include <driver/ledc.h>
-#include "../../core/Diag.h"
-#include "../../hal/display.h"
-#include "../../hal/touch.h"
-#include "../../ui/runtime/runtime.h"
-#include "../../ui/fx/crt_transition.h"
-#include "../../core/net.h"
-#include "../../core/Watchdog.h"
-#include "../../hal/battery.h"
+#include "../../src/core/Diag.h"
+#include "../../src/hal/display.h"
+#include "../../src/hal/touch.h"
+#include "../../src/ui/runtime/runtime.h"
+#include "../../src/ui/fx/crt_transition.h"
+#include "../../src/core/net.h"
+#include "../../src/core/Watchdog.h"
+#include "../../src/hal/battery.h"
 
 #define I2C_SCL_PIN 48
 #define I2C_SDA_PIN 47

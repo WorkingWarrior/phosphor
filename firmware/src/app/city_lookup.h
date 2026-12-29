@@ -1,6 +1,6 @@
 #pragma once
 // The settings page's city (app layer): the built-in list, and the lookup by the public IP address (ip-api.com,
-// plain HTTP, no key) in its own task (F-05). Moved unchanged from the settings page (gadget/SettingsUi.cpp).
+// plain HTTP, no key) in its own task (F-05). Moved unchanged from the settings page (now main/pages/SettingsUi.cpp).
 #include <cstdint>
 #include <string>
 

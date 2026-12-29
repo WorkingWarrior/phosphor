@@ -2,10 +2,10 @@
 
 #include "GameFener.h"
 #include <stddef.h>
-#include "../../../app/games/fener_play.h"
-#include "../../../app/lang/Lang.h"
-#include "../../../core/state.h"
-#include "../../../ui/screens/screens.h"
+#include "../../src/app/games/fener_play.h"
+#include "../../src/app/lang/Lang.h"
+#include "../../src/core/state.h"
+#include "../../src/ui/screens/screens.h"
 
 // Fener Bekcisi. A Game & Watch style LCD game: fixed segments, ships walk one position left per tick, the keeper lights
 // the lane a ship is about to hit. Original art and names; from Nintendo's games only the genre rules are used. The

@@ -8,23 +8,23 @@
 #include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include "../../../core/Str.h"
+#include "../../src/core/Str.h"
 #include <esp_log.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "../../../core/Wifi.h"
-#include "../../../core/net.h"
-#include "../../../core/Board.h"
-#include "../../../core/state.h"
-#include "../../../core/UpdateCheck.h"
+#include "../../src/core/Wifi.h"
+#include "../../src/core/net.h"
+#include "../../src/core/Board.h"
+#include "../../src/core/state.h"
+#include "../../src/core/UpdateCheck.h"
 #include "Gadget.h"
-#include "../../../app/settings/Settings.h"
+#include "../../src/app/settings/Settings.h"
 #include "Theme.h"
-#include "../../../app/settings_menu.h"
-#include "../../../app/city_lookup.h"
-#include "../../../app/ui_prefs.h"
-#include "../../../model/views.h"
-#include "../../../ui/screens/settings_screen.h"
+#include "../../src/app/settings_menu.h"
+#include "../../src/app/city_lookup.h"
+#include "../../src/app/ui_prefs.h"
+#include "../../src/model/views.h"
+#include "../../src/ui/screens/settings_screen.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Items and texts

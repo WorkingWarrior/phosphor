@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 // The system pages (batch 3e): information, message, pushed image, setup and notices are native screens
-// (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from gadget/SettingsUi) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
+// (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from main/pages/SettingsUi) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
 // (ui/screens/degraded) drawn into the canvas instead. The brightness, volume and banner
 // overlays follow the board's state (syncOverlays).
 
@@ -12,21 +12,21 @@
 #include <esp_clk_tree.h>
 #include <esp_timer.h>
 #include "Touch349Board.h"
-#include "../../hal/backlight.h"
-#include "../../ui/components/banner.h"
-#include "../../ui/components/brightness_overlay.h"
-#include "../../ui/components/volume_overlay.h"
-#include "../../ui/screens/degraded.h"
-#include "../../ui/screens/screens.h"
-#include "../../ui/runtime/runtime.h"
-#include "../../ui/theme/styles.h"
-#include "../../core/net.h"
+#include "../../src/hal/backlight.h"
+#include "../../src/ui/components/banner.h"
+#include "../../src/ui/components/brightness_overlay.h"
+#include "../../src/ui/components/volume_overlay.h"
+#include "../../src/ui/screens/degraded.h"
+#include "../../src/ui/screens/screens.h"
+#include "../../src/ui/runtime/runtime.h"
+#include "../../src/ui/theme/styles.h"
+#include "../../src/core/net.h"
 
-#include "gadget/Apps.h"
-#include "../../app/settings/Settings.h"
-#include "gadget/SettingsUi.h"
-#include "gadget/Theme.h"
-#include "../../hal/weekday.h"
+#include "../pages/Apps.h"
+#include "../../src/app/settings/Settings.h"
+#include "../pages/SettingsUi.h"
+#include "../pages/Theme.h"
+#include "../../src/hal/weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
 static constexpr int H = Touch349Board::HEIGHT;

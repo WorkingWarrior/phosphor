@@ -1,8 +1,8 @@
 #pragma once
-#include "../../../model/views.h"
-#include "../../../ui/screens/radio_screen.h"
-#include "../../../ui/screens/scene_screen.h"
-#include "../../../ui/screens/weather_screen.h"
+#include "../../src/model/views.h"
+#include "../../src/ui/screens/radio_screen.h"
+#include "../../src/ui/screens/scene_screen.h"
+#include "../../src/ui/screens/weather_screen.h"
 
 // The retro desk gadget on the 3.49 bar (design/retro-proto): its own pages, swiped left/right, each drawn in
 // the VFD look: clock + alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
@@ -10,9 +10,9 @@
 
 #include <stdint.h>
 #include <string>
-#include "../../../core/Board.h"
-#include "../../../hal/i2c_bsp.h"
-#include "../../../app/NightPolicy.h"
+#include "../../src/core/Board.h"
+#include "../../src/hal/i2c_bsp.h"
+#include "../../src/app/NightPolicy.h"
 
 enum class Gesture { Tap, LongPress, SwipeLeft, SwipeRight, SwipeUp, SwipeDown };
 

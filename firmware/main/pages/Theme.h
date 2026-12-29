@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 #include <string>
-#include "../../../ui/theme/theme_def.h"
+#include "../../src/ui/theme/theme_def.h"
 
 namespace theme {
 

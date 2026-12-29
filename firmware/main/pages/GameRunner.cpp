@@ -3,13 +3,13 @@
 #include "GameRunner.h"
 #include <string.h>
 #include <esp_timer.h>
-#include "../../../app/games/runner_play.h"
-#include "../../../app/lang/Lang.h"
-#include "../../../core/state.h"
-#include "../../../ui/screens/runner_screen.h"
-#include "../../../ui/screens/screens.h"
-#include "../../../ui/scenes/runner_world.h"
-#include "../../../ui/scenes/surface.h"
+#include "../../src/app/games/runner_play.h"
+#include "../../src/app/lang/Lang.h"
+#include "../../src/core/state.h"
+#include "../../src/ui/screens/runner_screen.h"
+#include "../../src/ui/screens/screens.h"
+#include "../../src/ui/scenes/runner_world.h"
+#include "../../src/ui/scenes/surface.h"
 
 // Endless runner. A small courier runs right over a scrolling ground. Touch the TOP half of the screen to jump (the press
 // length sets the height: a tap is a hop, a hold goes high), the BOTTOM half to duck and slide for as long as the finger

@@ -4,16 +4,16 @@
 #include <math.h>
 #include <string.h>
 #include <algorithm>
-#include "../../../core/state.h"
-#include "../../../app/radio/Radio.h"
+#include "../../src/core/state.h"
+#include "../../src/app/radio/Radio.h"
 #include "GameBlackjack.h"
 #include "GameRunner.h"
-#include "../../../app/settings/Settings.h"
+#include "../../src/app/settings/Settings.h"
 #include "Theme.h"
 #include "GameFener.h"
 #include "ToolApps.h"
-#include "../../../ui/scenes/surface.h"
-#include "../../../ui/screens/menu_screen.h"
+#include "../../src/ui/scenes/surface.h"
+#include "../../src/ui/screens/menu_screen.h"
 
 
 static const App *const TOOLS[] = { &APP_LEVEL, &APP_COIN, &APP_BREATHE, &APP_SCORE, &APP_LAMP };

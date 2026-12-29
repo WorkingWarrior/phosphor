@@ -9,12 +9,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_i18n
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-REL = 'firmware/src/boards/touch349'
+REL = 'firmware/main'
 
 
 def src(name):
     """The repo-relative path of a firmware source file by its name (files move between layers)."""
-    hits = sorted((ROOT / 'firmware/src').rglob(name))
+    hits = sorted((ROOT / 'firmware/src').rglob(name)) + sorted((ROOT / 'firmware/main').rglob(name))
     assert len(hits) == 1, name
     return str(hits[0].relative_to(ROOT))
 

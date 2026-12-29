@@ -1,10 +1,10 @@
 #ifdef BOARD_TOUCH349
 
 #include "ToolApps.h"
-#include "../../../app/lang/Lang.h"
-#include "../../../app/tools_play.h"
-#include "../../../core/state.h"
-#include "../../../ui/screens/tool_screen.h"
+#include "../../src/app/lang/Lang.h"
+#include "../../src/app/tools_play.h"
+#include "../../src/core/state.h"
+#include "../../src/ui/screens/tool_screen.h"
 
 // The five apps of the Tools page: their menu entries and gestures. The rules are app/tools.h's, their use on the
 // device (clock, sensor, beeps, NVS, backlight) app/tools_play's, the views model/views', the screens
