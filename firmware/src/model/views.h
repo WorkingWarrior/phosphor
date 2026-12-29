@@ -4,6 +4,14 @@
 #include <cstdint>
 #include <string>
 
+namespace app {
+class Level;
+class Coin;
+class Breathe;
+class Score;
+class Lamp;
+struct Tilt;
+}
 namespace app::games {
 class Blackjack;
 class Fener;
@@ -154,6 +162,13 @@ struct ToolView {
     std::string name;
   } lamp;
 };
+
+// Each tool's view from its rules at now_ms (views.cpp); the level's from the sensor's raw tilt.
+void levelView(const app::Level &level, const app::Tilt &raw, int64_t now_ms, ToolView &v);
+void coinView(const app::Coin &coin, int64_t now_ms, ToolView &v);
+void breatheView(const app::Breathe &breathe, ToolView &v);
+void scoreView(const app::Score &score, int64_t now_ms, ToolView &v);
+void lampView(const app::Lamp &lamp, int64_t now_ms, ToolView &v);
 
 // Blackjack, "21" (batch 3d): the table, the side column and the dealer's bubble. Texts translated.
 struct BlackjackView {

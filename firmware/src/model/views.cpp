@@ -4,6 +4,7 @@
 #include "../app/games/blackjack.h"
 #include "../app/games/fener.h"
 #include "../app/games/runner.h"
+#include "../app/tools.h"
 #include "../app/lang/Lang.h"
 
 // Views built from app state (02 section 3). Each takes the state it shows and the time, so it runs on the host too.
@@ -335,6 +336,86 @@ void runnerWorld(const app::games::Runner &game, RunnerWorld &w)
   w.beam_hb = runner::DIMS[runner::BEAM].hb;
   w.run_x0 = runner::RUN_X0;
   w.wasp_y = &Sim::waspY;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The tools of the Tools page
+// ---------------------------------------------------------------------------------------------------------------------
+
+void levelView(const app::Level &level, const app::Tilt &raw, int64_t now, ToolView &v)
+{
+  v.kind = ToolView::Kind::Level;
+  app::Tilt t = level.relative(raw);
+  auto &l = v.level;
+  l.ax = t.ax;
+  l.ay = t.ay;
+  l.level = app::Level::isLevel(t);
+  l.title = T("SPIRIT LEVEL");
+  l.note_hot = level.note(now);
+  l.note = l.note_hot ? (level.noteCleared() ? T("ZERO CLEARED") : T("ZERO SET")) : l.level ? TCTX("readout", "LEVEL") : "";
+  l.axes = t.flat ? "X / Y" : "X / Z";
+}
+
+void coinView(const app::Coin &coin, int64_t now, ToolView &v)
+{
+  v.kind = ToolView::Kind::Coin;
+  auto &c = v.coin;
+  app::Coin::Pose p = coin.pose(now);
+  c.c = p.c;
+  c.hop = p.hop;
+  c.face = p.face;
+  c.flipping = coin.flipping();
+  c.last = coin.lastFace();
+  c.letter = p.face ? T("T") : T("H");
+  c.word = c.last < 0 ? T("TAP TO FLIP") : c.last ? T("TAILS") : T("HEADS");
+  c.hint = c.last < 0 ? T("OR SHAKE IT") : "";
+  char buf[40];
+  snprintf(buf, sizeof(buf), "%s %u", T("HEADS"), coin.count(0));
+  c.heads = buf;
+  snprintf(buf, sizeof(buf), "%s %u", T("TAILS"), coin.count(1));
+  c.tails = buf;
+}
+
+void breatheView(const app::Breathe &breathe, ToolView &v)
+{
+  static const char *const PHASES[4] = { N_("BREATHE IN"), N_("HOLD"), N_("BREATHE OUT"), N_("HOLD") };
+  v.kind = ToolView::Kind::Breathe;
+  auto &b = v.breathe;
+  b.size = breathe.size(36, 132);
+  b.phase = breathe.phase();
+  b.fresh = breathe.fresh();
+  b.running = breathe.running();
+  b.beep = breathe.beep();
+  b.head = b.fresh ? T("TAP TO START") : T(PHASES[b.phase]);
+  b.sub = T("BOX BREATHING 4-4-4-4");
+  b.seconds = std::to_string(breathe.secondsLeft());
+  b.paused = b.running ? "" : TCTX("breathe", "PAUSED");
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%s %d", T("CYCLES"), breathe.cycles());
+  b.cycles = buf;
+  b.beep_line = b.beep ? T("BEEP ON") : T("BEEP OFF");
+}
+
+void scoreView(const app::Score &score, int64_t now, ToolView &v)
+{
+  v.kind = ToolView::Kind::Score;
+  auto &s = v.score;
+  s.left = score.points(0);
+  s.right = score.points(1);
+  s.armed = score.armed(now);
+  s.key = s.armed ? T("AGAIN?") : T("RESET");
+}
+
+void lampView(const app::Lamp &lamp, int64_t now, ToolView &v)
+{
+  static const char *const LAMP_NAMES[] = { N_("WARM WHITE"), N_("COOL WHITE"), N_("AMBER"), N_("RED"), N_("GREEN"), N_("BLUE"), N_("RAINBOW") };
+  static_assert(sizeof(LAMP_NAMES) / sizeof(LAMP_NAMES[0]) == 7, "a name per lamp color");
+  v.kind = ToolView::Kind::Lamp;
+  auto &l = v.lamp;
+  l.rgb = lamp.rgb(now);
+  l.name_shown = lamp.nameShown(now);
+  l.dark_ink = lamp.darkInk();
+  l.name = T(LAMP_NAMES[lamp.index()]);
 }
 
 }  // namespace model

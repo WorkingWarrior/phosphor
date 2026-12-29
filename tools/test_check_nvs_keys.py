@@ -61,7 +61,7 @@ class CheckNvsKeys(unittest.TestCase):
         self.fails('radio/slot2: new key')
 
     def test_changed_type(self):
-        self.edit(src('ToolApps.cpp'), 'getFloat("lvx"', 'getInt("lvx"')
+        self.edit(src('tools_play.cpp'), 'getFloat("lvx"', 'getInt("lvx"')
         self.fails('tools/lvx: accessed as')
 
     def test_changed_namespace(self):
