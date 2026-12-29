@@ -314,6 +314,18 @@ struct SetupView {
   std::string qr;              // the QR payload (join the network)
 };
 
+// The radio page's text inputs (the visualizer's levels are filled by the caller). The playback state mirrors
+// RadioState (app/radio/Radio.h).
+struct RadioIn {
+  enum class Play : uint8_t { Off, Connecting, Playing, Failed } play = Play::Off;
+  int station = 0, station_count = 1, group = 0, groups = 0;  // groups: at most RadioView::GROUPS
+  std::string station_name, group_name, title;  // title: the stream's, may be empty
+  std::string group_keys[RadioView::GROUPS];
+  std::string time;  // "HH:MM"
+  int volume = -1;   // while it changes, else -1
+};
+void radioView(const RadioIn &in, int64_t now_ms, RadioView &v);
+
 // The settings page (batch 3e): the item list's window on the left; on the right the chosen item's value between two
 // tap zones, or a few lines (help, Wi-Fi, about) with an optional QR code. Texts translated.
 struct SettingsView {

@@ -99,13 +99,6 @@ using Phase = app::EggTimer::Phase;
 // Radio page spectrum (display side: smoothed, with falling peaks)
 
 
-static std::string two(int v)
-{
-  char b[12];
-  snprintf(b, sizeof(b), "%02d", v);
-  return b;
-}
-
 // "14:05", or "02:05" with the 12-hour clock chosen in settings
 static std::string hhmm(const DateTime &now) { return model::hhmm(now.hour, now.minute, settings::h24()); }
 
@@ -150,44 +143,22 @@ void Gadget_RadioView(const DateTime &now, model::RadioView &v)
 {
   static_assert(model::RadioView::BANDS == RADIO_BANDS && model::RadioView::TRACE == RADIO_TRACE, "radio view sizes");
   static_assert(model::RadioView::GROUPS >= settings::MAX_GROUPS, "radio view presets");
+  static_assert((int)model::RadioIn::Play::Failed == (int)RadioState::Failed, "RadioIn::Play mirrors RadioState");
+  model::RadioIn in;
   int st = std::clamp(Radio_Station(), 0, settings::stationCount() - 1);
   const RadioStation &s = settings::station(st);
-  RadioState rs = Radio_State();
-  v.channel = "CH " + two(st + 1);
-  v.genre = settings::group(s.group).name;
-  str::upper(v.genre);
-  v.station = s.name;
-  v.time = hhmm(now);
-  v.playing = rs == RadioState::Playing;
-  v.failed = rs == RadioState::Failed;
-  v.station_index = st;
-  v.station_count = settings::stationCount();
-  v.group = s.group;
-  v.groups = std::min(settings::groupCount(), model::RadioView::GROUPS);
-  for (int i = 0; i < v.groups; i++) {
-    v.genres[i] = settings::group(i).key;
-    str::upper(v.genres[i]);
-  }
-  v.volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS ? Radio_Volume() : -1;
-  v.volume_label = T("VOL");
-  // under the name: what is playing; the machines' 16 px cells take the shorter wording (20 fit beside the companion)
-  std::string dots = str::sub(std::string("..."), 0, (int)((esp_timer_get_time() / 1000) / 400 % 4));
-  switch (rs) {
-    case RadioState::Off:
-      v.line = T("STOPPED · TAP TO PLAY");
-      v.line_narrow = T("STOPPED: TAP TO PLAY");
-      break;
-    case RadioState::Connecting: v.line = v.line_narrow = std::string(T("CONNECTING")) + dots; break;
-    case RadioState::Failed:
-      v.line = T("NO SIGNAL · TAP TO RETRY");
-      v.line_narrow = T("NO SIGNAL: TAP AGAIN");
-      break;
-    case RadioState::Playing:
-      v.line = Radio_Title();
-      if (!v.line.length()) v.line = T("LIVE");
-      v.line_narrow = v.line;
-      break;
-  }
+  in.play = (model::RadioIn::Play)Radio_State();
+  in.station = st;
+  in.station_count = settings::stationCount();
+  in.station_name = s.name;
+  in.group = s.group;
+  in.group_name = settings::group(s.group).name;
+  in.groups = std::min(settings::groupCount(), model::RadioView::GROUPS);
+  for (int i = 0; i < in.groups; i++) in.group_keys[i] = settings::group(i).key;
+  in.time = hhmm(now);
+  in.volume = volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS ? Radio_Volume() : -1;
+  if (in.play == model::RadioIn::Play::Playing) in.title = Radio_Title();
+  model::radioView(in, nowMs(), v);
   // the equalizer's next frame (one step a call)
   int eq = radio_looks::eq();
   uint8_t bands[RADIO_BANDS];

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstring>
 #include "../app/lang/Lang.h"
+#include "../core/Str.h"
 
 // Views built from app state (02 section 3). Each takes the state it shows and the time, so it runs on the host too.
 
@@ -537,6 +538,47 @@ void weatherView(const WeatherNow &w, ::Sky s, bool day, bool fahrenheit, Weathe
     v.days[i].t_min = std::to_string(d.t_min);
     v.days[i].rain = d.rain >= 0 ? std::string(T("RAIN ")) + Percent(d.rain) : std::string();
     v.days[i].rain_hot = d.rain >= 50;
+  }
+}
+
+
+void radioView(const RadioIn &in, int64_t now_ms, RadioView &v)
+{
+  using P = RadioIn::Play;
+  v.channel = "CH " + two(in.station + 1);
+  v.genre = in.group_name;
+  str::upper(v.genre);
+  v.station = in.station_name;
+  v.time = in.time;
+  v.playing = in.play == P::Playing;
+  v.failed = in.play == P::Failed;
+  v.station_index = in.station;
+  v.station_count = in.station_count;
+  v.group = in.group;
+  v.groups = in.groups;
+  for (int i = 0; i < v.groups; i++) {
+    v.genres[i] = in.group_keys[i];
+    str::upper(v.genres[i]);
+  }
+  v.volume = in.volume;
+  v.volume_label = T("VOL");
+  // under the name: what is playing; the machines' 16 px cells take the shorter wording (20 fit beside the companion)
+  std::string dots = str::sub(std::string("..."), 0, (int)(now_ms / 400 % 4));
+  switch (in.play) {
+    case P::Off:
+      v.line = T("STOPPED · TAP TO PLAY");
+      v.line_narrow = T("STOPPED: TAP TO PLAY");
+      break;
+    case P::Connecting: v.line = v.line_narrow = std::string(T("CONNECTING")) + dots; break;
+    case P::Failed:
+      v.line = T("NO SIGNAL · TAP TO RETRY");
+      v.line_narrow = T("NO SIGNAL: TAP AGAIN");
+      break;
+    case P::Playing:
+      v.line = in.title;
+      if (!v.line.length()) v.line = T("LIVE");
+      v.line_narrow = v.line;
+      break;
   }
 }
 
