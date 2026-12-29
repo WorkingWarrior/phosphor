@@ -31,11 +31,13 @@
 #endif
 #include "board/Touch349Board.h"
 
-Board &board()
+Touch349Board &touch349()
 {
   static Touch349Board instance;
   return instance;
 }
+
+Board &board() { return touch349(); }
 
 #define SENSOR_INTERVAL_MS 5000
 
@@ -132,11 +134,11 @@ static void setup()
   state.home = Mode::Clock;
   state.mode = Mode::Clock;
   state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  board().showNotice("Phosphor", "Connecting to Wi-Fi...");
+  touch349().showNotice("Phosphor", "Connecting to Wi-Fi...");
   static const NetUi net_ui = {
     [](const char *name) { state.name = name; },
-    [](const char *ap_name) { board().showSetup(ap_name); },
-    [](const char *title, const char *line) { board().showNotice(title, line); },
+    [](const char *ap_name) { touch349().showSetup(ap_name); },
+    [](const char *title, const char *line) { touch349().showNotice(title, line); },
     [] { state.dirty = true; },
   };
   Net_Begin(false, net_ui);
@@ -150,7 +152,7 @@ static void loop()
 {
   diag::loopWake();
   Watchdog_Feed();
-  board().sleepIfDue();
+  touch349().sleepIfDue();
   Net_Loop();
   DeviceApi_Run();  // what HTTP requests asked of this task (core/DeviceApi.h)
 
@@ -166,7 +168,7 @@ static void loop()
   }
 
   // LVGL (ui/runtime): /cmd touches queued for the loop, a frame that did not reach the panel.
-  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000, board().frameIntervalMs());
+  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000, touch349().frameIntervalMs());
   if (ui::faulted()) {
     // The display's DMA could not be recovered (hal/display.h): no buffer is safe to touch again.
     ESP_LOGE("main", "display faulted, restarting");
@@ -175,9 +177,9 @@ static void loop()
   }
 
   DateTime now = board().now();
-  board().tick(now);
+  touch349().tick(now);
   bool ticking = state.mode == Mode::Clock || state.mode == Mode::Info;
-  uint32_t frame_ms = board().frameIntervalMs();
+  uint32_t frame_ms = touch349().frameIntervalMs();
   bool animating = frame_ms && (esp_timer_get_time() / 1000) - last_frame_ms >= frame_ms;
   if (Net_NoticeHeld()) {
     // an update notice stays up (net.cpp); pages render again when it ends
@@ -188,13 +190,13 @@ static void loop()
     state.dirty = false;
     diag::renderBegin();
     int64_t t0 = esp_timer_get_time();
-    board().render(now);
+    touch349().render(now);
     diag::frameRendered((int)state.mode, (uint32_t)(esp_timer_get_time() - t0));
   }
   // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) or an HTTP request
   // wakes the loop.
-  uint32_t wait = std::min(board().idleMs(), ui_wait);
-  frame_ms = board().frameIntervalMs();
+  uint32_t wait = std::min(touch349().idleMs(), ui_wait);
+  frame_ms = touch349().frameIntervalMs();
   if (frame_ms) {
     int64_t since = (esp_timer_get_time() / 1000) - last_frame_ms;
     wait = std::min(wait, since >= frame_ms ? 0u : (uint32_t)(frame_ms - since));

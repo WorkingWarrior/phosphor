@@ -18,6 +18,7 @@
 #include "../../src/core/state.h"
 #include "../../src/core/UpdateCheck.h"
 #include "Gadget.h"
+#include "../board/Touch349Board.h"
 #include "../../src/app/settings/Settings.h"
 #include "Theme.h"
 #include "../../src/app/settings_menu.h"
@@ -317,7 +318,7 @@ void SettingsUi_Hold()
   }
   wifi_confirm_until = 0;
   board().setDisplayOn(true);
-  board().showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
+  touch349().showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
   vTaskDelay(pdMS_TO_TICKS(1500));
   Net_ResetWifi();
 }

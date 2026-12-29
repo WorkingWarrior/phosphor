@@ -55,9 +55,9 @@ class Touch349Board : public Board, private app::PowerHost {
   size_t frameBytes() const override { return (size_t)WIDTH * HEIGHT * 2; }
   bool acceptFrame(const uint8_t *buf, size_t len, uint8_t *out) const override;
 
-  void render(const DateTime &now) override;
-  void showSetup(const char *ap_name) override;
-  void showNotice(const char *title, const char *line) override;
+  void render(const DateTime &now);
+  void showSetup(const char *ap_name);
+  void showNotice(const char *title, const char *line);
 
   DateTime now() override;
   void setTime(const DateTime &t) override;
@@ -71,16 +71,16 @@ class Touch349Board : public Board, private app::PowerHost {
   int dimLevel() const override { return light_.dim(); }
   void setDisplayOn(bool on) override;
   int displayOn() const override { return display_on_ ? 1 : 0; }
-  bool snapshot(uint8_t *out) override;
-  void tick(const DateTime &now) override;
-  uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
-  uint32_t idleMs() override;
-  void sleepIfDue() override;
+  bool snapshot(uint8_t *out);
+  void tick(const DateTime &now);
+  uint32_t frameIntervalMs() const { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
+  uint32_t idleMs();
+  void sleepIfDue();
   // "battsim" (Touch349Power.cpp) is the board's own; everything else is the gadget's.
-  std::string command(const std::string &name, const std::string &arg) override;
+  std::string command(const std::string &name, const std::string &arg);
   const char *settingsPage() const override { return SETTINGS_PAGE; }
-  std::string settingsText() override { return settings::text(); }
-  bool applySettings(const std::string &body, std::string &err) override { return settings::apply(body, err); }
+  std::string settingsText() { return settings::text(); }
+  bool applySettings(const std::string &body, std::string &err) { return settings::apply(body, err); }
   const char *boardRevision() const override { return rev_info_; }
   std::string statusExtra() const override;
 
@@ -152,3 +152,7 @@ class Touch349Board : public Board, private app::PowerHost {
 
   app::Power power_;  // night sleep, low-battery cut-off, power log (app/power.h)
 };
+
+// The board this firmware is built for, with the members only the composition root uses (drawing, the page loop, /cmd,
+// the settings text); core/ and app/ reach the rest through board() (core/Board.h). Defined in main/main.cpp.
+Touch349Board &touch349();

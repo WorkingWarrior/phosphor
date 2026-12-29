@@ -11,6 +11,7 @@
 #include <string.h>
 #include "../src/core/Assets.h"
 #include "../src/core/Board.h"
+#include "board/Touch349Board.h"
 #include "../src/core/DeviceApi.h"
 #include "../src/core/PortLocks.h"
 #include "../src/core/Snapshot.h"
@@ -86,7 +87,7 @@ int64_t untilMs(uint32_t ttl_s) { return ttl_s ? (esp_timer_get_time() / 1000) +
 // UI task: one command.
 void run(const Cmd &c)
 {
-  Board &b = board();
+  Touch349Board &b = touch349();
   switch (c.kind) {
     case Kind::Command: {
       auto *s = (Strings *)c.payload;

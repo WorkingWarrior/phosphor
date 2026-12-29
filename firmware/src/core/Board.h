@@ -1,6 +1,8 @@
 #pragma once
 
-// Everything the core (Wi-Fi, HTTP API, app loop) needs from a piece of hardware.
+// Everything the core (Wi-Fi, HTTP API) and the app layer need from a piece of hardware. Drawing, the page loop, /cmd
+// and the settings text are not here: the composition root (main/) calls the board class for those (GUI refactor
+// stage 4, "Board reduced to HAL").
 // The subclass lives in the composition root (main/board/); main/main.cpp picks which one is built.
 
 #include <stdint.h>
@@ -37,13 +39,6 @@ class Board {
   // Validates a frame as received over HTTP and copies its pixels into out (frameBytes() long).
   virtual bool acceptFrame(const uint8_t *buf, size_t len, uint8_t *out) const = 0;
 
-  // Draws the whole screen for the current state: a frame/image, or one of the local pages.
-  virtual void render(const DateTime &now) = 0;
-  // Copies what the panel shows now into out (frameFormat(), frameBytes() long), for GET /screen on local pages.
-  virtual bool snapshot(uint8_t *out) { return false; }
-  virtual void showSetup(const char *ap_name) = 0;
-  virtual void showNotice(const char *title, const char *line) = 0;
-
   // The speaker, driven by the board itself (the 3.49: its radio owns the I2S bus), for /status and POST /beep.
   // ownSpeakerVolume() is 0..100, or -1 without one (or before it is up).
   virtual int ownSpeakerVolume() const { return -1; }
@@ -62,25 +57,12 @@ class Board {
   virtual void setDisplayOn(bool on) {}
   virtual int displayOn() const { return -1; }
 
-  // The board runs its own pages: tick() runs every loop round (touch, buttons, page changes), and an animated page
-  // asks for a redraw every frameIntervalMs().
-  virtual void tick(const DateTime &now) {}
-  virtual uint32_t frameIntervalMs() const { return 0; }
-  // How long the main loop may sleep before the board needs it again (polling buttons or touch). An interrupt can
-  // wake it sooner with Board_WakeLoopFromIsr().
-  virtual uint32_t idleMs() { return 5; }
-  // Sleeps here (radio off) while the board decides it may, e.g. at night on battery; returns once awake again.
-  virtual void sleepIfDue() {}
-  // POST /cmd name=..&arg=..: board-specific commands; empty reply = unknown.
-  virtual std::string command(const std::string &name, const std::string &arg) { return std::string(); }
-  // GET /settings page, GET/POST /api/settings in the board's text format; nullptr / empty = no settings page.
+  // GET /settings page; nullptr = no settings page.
   virtual const char *settingsPage() const { return nullptr; }
-  virtual std::string settingsText() { return std::string(); }
   // Detected board revision for /status, "" where there is only one.
   virtual const char *boardRevision() const { return ""; }
   // More members for the /status JSON, each with its leading comma; "" for none.
   virtual std::string statusExtra() const { return std::string(); }
-  virtual bool applySettings(const std::string &body, std::string &err) { return false; }
 
   virtual DateTime now() = 0;
   virtual void setTime(const DateTime &t) = 0;
