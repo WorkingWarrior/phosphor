@@ -7,8 +7,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "../../../core/Str.h"
-#include "../../../app/alarm.h"
-#include "../../../app/egg_timer.h"
+#include "../../../app/clock_play.h"
 #include "../../../app/display_policy.h"
 #include "../../../model/ui_model.h"
 #include <esp_log.h>
@@ -50,7 +49,6 @@
 // State
 // ---------------------------------------------------------------------------------------------------------------------
 
-static Prefs prefs;
 
 // The swipe ring, its visibility, the auto page, hints, the banner and the gesture rules: model/ui_model.h.
 using model::PAGES;
@@ -83,9 +81,6 @@ static const char *weekdayName(int d, bool long_name = false)
 static const char *monthName(int m) { return Lang().month_upper[std::clamp(m, 1, 12) - 1]; }
 // For the long date of the machine themes, whose fonts have lower case ("Saturday 21 Nov").
 
-// Alarm: the rules in app/alarm.h; here the radio, the beeps and the screen
-static app::Alarm clock_alarm;
-static bool radio_by_alarm = false;
 static int64_t nowMs() { return esp_timer_get_time() / 1000; }
 
 // Volume overlay
@@ -105,22 +100,12 @@ static bool bannerOn() { return banner.on(nowMs()); }
 // First-visit hints: bits (bit = Mode value) kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them back.
 static model::Hints hints;
 
-// Countdown timer: minutes set with the buttons, counts down, rings (the interval programs come back later). The rules
-// in app/egg_timer.h; here the beeps, the screen and NVS "egg".
+// The alarm and the countdown timer, and NVS "gadget": app/clock_play.
+namespace cp = app::clock_play;
 using Phase = app::EggTimer::Phase;
-static app::EggTimer egg;
 
 // Radio page spectrum (display side: smoothed, with falling peaks)
 
-
-static void savePrefs()
-{
-  prefs.putBool("al_on", clock_alarm.on);
-  prefs.putUChar("al_h", clock_alarm.hour);
-  prefs.putUChar("al_m", clock_alarm.minute);
-  prefs.putUChar("st2", Radio_Station());
-  prefs.putUChar("volume", Radio_Volume());
-}
 
 static std::string two(int v)
 {
@@ -148,93 +133,6 @@ static std::string mss(int32_t secs)
 static bool blinkOn(uint32_t period = 500) { return ((esp_timer_get_time() / 1000) / period) % 2 == 0; }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Alarm and timer logic
-// ---------------------------------------------------------------------------------------------------------------------
-
-static void stopAlarm()
-{
-  clock_alarm.stop();
-  if (radio_by_alarm) {
-    Radio_Stop();
-    Radio_SetVolume(prefs.getUChar("volume", 30));
-  }
-  radio_by_alarm = false;
-  state.dirty = true;
-}
-
-// The alarm rings (fired, or by hand): screen on, the clock, the radio unless it already plays.
-static void alarmStarted()
-{
-  board().setDisplayOn(true);
-  state.mode = Mode::Clock;
-  state.mode_until_ms = 0;
-  state.dirty = true;
-  if (!Radio_Active()) {
-    radio_by_alarm = true;
-    Radio_Play(Radio_Station());
-    Radio_RampVolume(60000);
-  }
-}
-
-static void startAlarm()
-{
-  clock_alarm.ring(nowMs());
-  alarmStarted();
-}
-
-static void alarmTick(const DateTime &now)
-{
-  int day = now.year * 400 + now.month * 32 + now.day;
-  bool stream = radio_by_alarm && Radio_State() == RadioState::Playing;
-  uint8_t ev = clock_alarm.tick(now.hour, now.minute, day, nowMs(), stream);
-  if (ev & app::Alarm::Start) alarmStarted();
-  if (ev & app::Alarm::Stop) stopAlarm();
-  if (ev & app::Alarm::Beep) Radio_Beep(1046, 140, 3, 90);  // no stream: plain beeps
-}
-
-static int32_t eggLeftMs() { return egg.leftMs(nowMs()); }
-
-static void timerTick()
-{
-  uint8_t ev = egg.tick(nowMs());
-  if (ev & app::EggTimer::Finished) {
-    board().setDisplayOn(true);
-    state.mode = Mode::Timer;
-    state.mode_until_ms = 0;
-    state.dirty = true;
-  }
-  if (ev & app::EggTimer::Silenced) state.dirty = true;
-  if (ev & app::EggTimer::Beep) Radio_Beep(1318, 110, 2, 90);
-}
-
-static void timerStartPause()
-{
-  if (egg.phase() == Phase::Idle && egg.setS() <= 0) return;
-  if (egg.startPause(nowMs())) Radio_Beep(880, 60);
-  state.dirty = true;
-}
-
-static void timerReset()
-{
-  egg.reset();
-  state.dirty = true;
-}
-
-static void eggSet(int32_t secs)
-{
-  egg.set(secs);
-  prefs.putUShort("egg", egg.setS());
-  state.dirty = true;
-}
-
-// Minutes on or off: the running clock, the paused one, a ringing one (counts again) or the setting.
-static void eggAddMinutes(int m)
-{
-  if (egg.addMinutes(m, nowMs())) prefs.putUShort("egg", egg.setS());
-  state.dirty = true;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
 // Pages
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -249,10 +147,10 @@ void Gadget_ClockView(const DateTime &now, model::ClockView &v)
   v.weekday_long = weekdayName(wd, true);
   v.date = std::to_string(now.day) + " " + monthName(now.month);
   v.date_line = v.weekday + " " + v.date;
-  v.ringing = clock_alarm.ringing();
-  v.alarm_on = clock_alarm.on;
-  v.alarm_lit = clock_alarm.on && (!v.ringing || blinkOn(300));
-  v.alarm_time = two(clock_alarm.hour) + ":" + two(clock_alarm.minute);
+  v.ringing = cp::alarm().ringing();
+  v.alarm_on = cp::alarm().on;
+  v.alarm_lit = cp::alarm().on && (!v.ringing || blinkOn(300));
+  v.alarm_time = two(cp::alarm().hour) + ":" + two(cp::alarm().minute);
   v.alarm_label = v.ringing ? T("WAKE UP!") : "ALARM";
   v.cursor = now.second % 2 == 0;
   v.battery = state.batt_pct >= 0 && state.batt_v > 0 ? state.batt_pct : -1;
@@ -276,7 +174,7 @@ void Gadget_Overlays(int &volume, std::string &banner_line)
                ? Radio_Volume()
                : -1;
   bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
-  banner_line = bannerOn() && !clock_alarm.ringing() && !full ? T(banner.text()) : "";
+  banner_line = bannerOn() && !cp::alarm().ringing() && !full ? T(banner.text()) : "";
   if (state.mode == Mode::Settings && SettingsUi_Alert()) banner_line = SettingsUi_Alert();  // the Wi-Fi hold's question
 }
 
@@ -437,22 +335,22 @@ static const char *countLabel(int i) { return i == 4 ? TCTX("count", "RESET") : 
 void Gadget_TimerView(model::TimerView &v)
 {
   using S = model::TimerView::State;
-  Phase ph = egg.phase();
+  Phase ph = cp::egg().phase();
   bool done = ph == Phase::Done;
   v.state = ph == Phase::Running ? S::Running : ph == Phase::Paused ? S::Paused : done ? S::Done : S::Idle;
-  int32_t left_s = (eggLeftMs() + 999) / 1000;
+  int32_t left_s = (cp::eggLeftMs() + 999) / 1000;
   v.digits = mss(left_s);
   if (v.digits.length() < 5) v.digits = " " + v.digits;
   v.digits_lit = ph != Phase::Paused || blinkOn(400);
   if (done && !blinkOn(300)) v.digits_lit = false;
   v.state_lit = !done || blinkOn(300);
   v.title = T("TIMER");
-  v.setting = std::string(T("SET ")) + mss(egg.setS());
-  v.armed = egg.setS() > 0;
+  v.setting = std::string(T("SET ")) + mss(cp::egg().setS());
+  v.armed = cp::egg().setS() > 0;
   v.state_line = ph == Phase::Running ? T("RUNNING") : ph == Phase::Paused ? T("PAUSED") :
                  done ? T("TIME'S UP!") : v.armed ? T("TAP: START") : T("PICK A TIME");
-  int32_t total = std::max<int32_t>(1, egg.setS() * 1000);
-  v.progress = ph == Phase::Idle ? 0 : done ? 1000 : std::clamp((int)(1000 * (1 - (float)eggLeftMs() / total)), 0, 1000);
+  int32_t total = std::max<int32_t>(1, cp::egg().setS() * 1000);
+  v.progress = ph == Phase::Idle ? 0 : done ? 1000 : std::clamp((int)(1000 * (1 - (float)cp::eggLeftMs() / total)), 0, 1000);
   for (int i = 0; i < 5; i++) v.buttons[i] = countLabel(i);
 }
 
@@ -462,8 +360,8 @@ const uint16_t *Gadget_TimerArt(bool fresh, bool &changed)
 {
   static int last_theme = -1;
   static bool last_done = false;
-  bool done = egg.phase() == Phase::Done;
-  uint32_t launch = done ? (uint32_t)((esp_timer_get_time() / 1000) - egg.doneMs()) : 0;
+  bool done = cp::egg().phase() == Phase::Done;
+  uint32_t launch = done ? (uint32_t)((esp_timer_get_time() / 1000) - cp::egg().doneMs()) : 0;
   bool launching = done && launch < 4000;
   changed = fresh || theme::current() != last_theme || done != last_done || launching;
   if (changed) {
@@ -486,25 +384,22 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   surface::set(canvas);
   assets::begin();
   settings::begin();
-  prefs.begin("gadget", false);
+  cp::begin();
   px::begin();
-  int old_theme = prefs.isKey("theme") ? prefs.getUChar("theme", 2) : -1;  // pre-1.1 scene colors, migrated once
+  int old_theme = cp::oldTheme();  // pre-1.1 scene colors, migrated once
   theme::begin(old_theme);
-  if (old_theme >= 0) prefs.remove("theme");
-  clock_alarm.on = prefs.getBool("al_on", false);
-  clock_alarm.hour = prefs.getUChar("al_h", 7);
-  clock_alarm.minute = prefs.getUChar("al_m", 30);
-  egg.set(prefs.getUShort("egg", 600));
+  if (old_theme >= 0) cp::dropOldTheme();
+  cp::loadAlarmAndTimer();
   Radio_Begin(bus, amp);
-  Radio_SetVolume(prefs.getUChar("volume", 30));
+  Radio_SetVolume(cp::savedVolume());
   // the radio starts silent: only select the saved station. Radio_Play here would send the radio task a connect,
   // which could reach lwIP before Net_Begin has created the TCP/IP stack (an assert)
-  Radio_Select(prefs.getUChar("st2", 6));
-  hints.seen = prefs.getUInt("hints2", 0);
-  if (prefs.isKey("hints")) {  // before the Tools page the bits counted ring positions: carry them over by page
-    hints.seen |= model::Hints::migrate(prefs.getUShort("hints", 0));
-    prefs.putUInt("hints2", hints.seen);
-    prefs.remove("hints");
+  Radio_Select(cp::savedStation());
+  hints.seen = cp::savedHints();
+  if (cp::hasOldHints()) {  // before the Tools page the bits counted ring positions: carry them over by page
+    hints.seen |= model::Hints::migrate(cp::oldHints());
+    cp::saveHints(hints.seen);
+    cp::dropOldHints();
   }
   Weather_Begin();
   UpdateCheck_Begin([]() { return Radio_Active(); });  // check only; waits while the radio plays
@@ -516,7 +411,7 @@ static model::AutoPage auto_page;
 static void autoPage()
 {
   model::Page next;
-  if (auto_page.tick(nowMs(), pageOf(state.mode), SettingsUi_CycleMin(), clock_alarm.ringing(), ringFilter(), next)) {
+  if (auto_page.tick(nowMs(), pageOf(state.mode), SettingsUi_CycleMin(), cp::alarm().ringing(), ringFilter(), next)) {
     state.mode = modeOf(next);
     state.dirty = true;
   }
@@ -529,7 +424,7 @@ static void hintTick()
     last = state.mode;
     banner.clear();
     if (const char *h = hints.enter(pageOf(state.mode))) {
-      prefs.putUInt("hints2", hints.seen);
+      cp::saveHints(hints.seen);
       showBanner(h, model::Hints::SHOW_MS);
     }
     state.dirty = true;
@@ -554,7 +449,7 @@ static app::DimRules::In dimInputs(const DateTime &now)
   in.batt_pct = state.batt_pct;
   in.batt_v = state.batt_v;
   in.uptime_ms = esp_timer_get_time() / 1000;
-  in.ringing = clock_alarm.ringing();
+  in.ringing = cp::alarm().ringing();
   in.banner_on = bannerOn();
   in.display_on = board().displayOn() != 0;
   in.dim_now = board().dimLevel();
@@ -582,14 +477,14 @@ void Gadget_Tick(const DateTime &now)
   dimTick(now);
   SettingsUi_Tick();
   autoPage();
-  alarmTick(now);
+  cp::alarmTick(now);
   for (int i = 0; i < PAGE_COUNT; i++) {  // the page on screen was just hidden (web settings): back to the clock
-    if (PAGES[i].page == pageOf(state.mode) && !pageInRing(i) && !clock_alarm.ringing()) {
+    if (PAGES[i].page == pageOf(state.mode) && !pageInRing(i) && !cp::alarm().ringing()) {
       state.mode = Mode::Clock;
       state.dirty = true;
     }
   }
-  timerTick();
+  cp::timerTick();
   Apps_Tick();
   Study_Tick();
   Motion_Update();
@@ -693,7 +588,7 @@ static uint32_t frameMsBase(Mode m)
 {
   if (volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS + 100) return 100;
   switch (m) {
-    case Mode::Clock: return theme::current() == theme::C64 ? 50 : clock_alarm.ringing() ? 150 : 500;
+    case Mode::Clock: return theme::current() == theme::C64 ? 50 : cp::alarm().ringing() ? 150 : 500;
     case Mode::Radio: return 50;
     case Mode::Weather: return 60;
     case Mode::Aquarium: return 50;
@@ -704,7 +599,7 @@ static uint32_t frameMsBase(Mode m)
     case Mode::Wave:
     case Mode::Lava:
     case Mode::Hourglass: return 50;
-    case Mode::Timer: return egg.phase() == Phase::Running || egg.phase() == Phase::Done ? 60 : 400;
+    case Mode::Timer: return cp::egg().phase() == Phase::Running || cp::egg().phase() == Phase::Done ? 60 : 400;
     case Mode::Settings: return SettingsUi_Busy() ? 150 : 1000;
     case Mode::App: return Apps_FrameMs();
     default: return 0;
@@ -721,7 +616,7 @@ static void goPage(int dir)
 static void changeVolume(int delta)
 {
   Radio_SetVolume(Radio_Volume() + delta);
-  prefs.putUChar("volume", Radio_Volume());
+  cp::saveVolume();
   volume_shown_ms = (esp_timer_get_time() / 1000);
   if (!Radio_Active()) Radio_Beep(880, 60);  // something to hear the new level by
   state.dirty = true;
@@ -741,18 +636,18 @@ static void tapClock(int x, int y)
 {
   if (x < 480) return;
   if (y >= 88 && y < 116) {
-    clock_alarm.on = !clock_alarm.on;
+    cp::alarm().on = !cp::alarm().on;
   } else if (y >= 116 && x < 553) {
-    clock_alarm.hour = (clock_alarm.hour + 1) % 24;
-    clock_alarm.on = true;
+    cp::alarm().hour = (cp::alarm().hour + 1) % 24;
+    cp::alarm().on = true;
   } else if (y >= 116) {
-    clock_alarm.minute = (clock_alarm.minute + 5) % 60;
-    clock_alarm.on = true;
+    cp::alarm().minute = (cp::alarm().minute + 5) % 60;
+    cp::alarm().on = true;
   } else {
     return;
   }
-  savePrefs();
-  Radio_Beep(clock_alarm.on ? 1046 : 523, 60);
+  cp::saveAlarm();
+  Radio_Beep(cp::alarm().on ? 1046 : 523, 60);
 }
 
 static void tapRadio(int x, int y)
@@ -777,7 +672,7 @@ static void tapRadio(int x, int y)
   } else {
     Radio_Toggle();
   }
-  prefs.putUChar("st2", Radio_Station());
+  cp::saveStation();
 }
 
 static void tapTimer(int x, int y)
@@ -785,19 +680,19 @@ static void tapTimer(int x, int y)
   if (y >= 130) {
     int i = std::clamp((x - 16) / 122, 0, 4);
     if (i == 4) {
-      eggSet(0);
+      cp::eggSet(0);
     } else {
-      eggAddMinutes(COUNT_STEPS[i]);
+      cp::eggAddMinutes(COUNT_STEPS[i]);
     }
     Radio_Beep(1046, 30);
   } else {
-    timerStartPause();
+    cp::timerStartPause();
   }
 }
 
 bool Gadget_TouchDown(int x, int y)
 {
-  if (state.mode != Mode::App || clock_alarm.ringing() || egg.phase() == Phase::Done || (banner.prompt && bannerOn())) return false;
+  if (state.mode != Mode::App || cp::alarm().ringing() || cp::egg().phase() == Phase::Done || (banner.prompt && bannerOn())) return false;
   if (!Apps_TouchDown(x, y)) return false;
   auto_page.touched(nowMs());
   state.dirty = true;
@@ -810,8 +705,8 @@ void Gadget_Gesture(Gesture g, int x, int y)
   model::RouteIn in;
   in.page = pageOf(state.mode);
   in.prompt_on = banner.prompt && bannerOn();
-  in.ringing = clock_alarm.ringing();
-  in.timer_done = egg.phase() == Phase::Done;
+  in.ringing = cp::alarm().ringing();
+  in.timer_done = cp::egg().phase() == Phase::Done;
   in.app_open = state.mode == Mode::App;
   in.app_declined = false;
   in.volume = Radio_Volume();
@@ -832,9 +727,9 @@ void Gadget_Gesture(Gesture g, int x, int y)
       board().setDim(dim_rules.acceptLowBatt(settings::lowBattDimPct()));
       state.dirty = true;
       return;
-    case model::Route::StopAlarm: stopAlarm(); return;
+    case model::Route::StopAlarm: cp::stopAlarm(); return;
     case model::Route::SilenceTimer:  // any touch silences the egg timer
-      egg.silence();
+      cp::eggSilence();
       state.dirty = true;
       return;
     case model::Route::ToApp: return;  // not reached: route() gives ToApp only before the app declined
@@ -844,11 +739,11 @@ void Gadget_Gesture(Gesture g, int x, int y)
     case model::Route::Volume: changeVolume(arg); return;
     case model::Route::PageHold:
       if (state.mode == Mode::Clock) {
-        clock_alarm.on = !clock_alarm.on;
-        savePrefs();
-        Radio_Beep(clock_alarm.on ? 1046 : 523, 60);
+        cp::alarm().on = !cp::alarm().on;
+        cp::saveAlarm();
+        Radio_Beep(cp::alarm().on ? 1046 : 523, 60);
       } else if (state.mode == Mode::Timer) {
-        timerReset();
+        cp::timerReset();
       } else if (state.mode == Mode::Study) {
         Study_Reset();
       } else if (state.mode == Mode::Hourglass) {
@@ -904,7 +799,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
   if (name == "hints") {  // "reset": every first-visit hint shows again
     if (arg == "reset") {
       hints.seen = 0;
-      prefs.putUInt("hints2", 0);
+      cp::saveHints(0);
     }
     return "{\"hints_seen\":" + std::to_string(hints.seen) + "}";
   }
@@ -929,7 +824,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
     } else if (arg.length()) {
       Radio_Play(std::clamp<long>(atol(arg.c_str()), 0, settings::stationCount() - 1));
     }
-    prefs.putUChar("st2", Radio_Station());
+    cp::saveStation();
 #if CONFIG_PHOSPHOR_UI_GALLERY
   } else if (name == "gallery") {
     gallery_mode = arg == "on" ? 1 : arg == "overlays" ? 2 : 0;
@@ -939,31 +834,31 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
   } else if (name == "vol") {
     if (arg.length()) {
       Radio_SetVolume(atol(arg.c_str()));
-      prefs.putUChar("volume", Radio_Volume());
+      cp::saveVolume();
       volume_shown_ms = (esp_timer_get_time() / 1000);
     }
   } else if (name == "alarm") {
     if (arg == "on" || arg == "off") {
-      clock_alarm.on = arg == "on";
+      cp::alarm().on = arg == "on";
     } else if (size_t colon = arg.find(':'); colon != std::string::npos && colon > 0) {
-      clock_alarm.hour = std::clamp<long>(atol(arg.c_str()), 0, 23);
-      clock_alarm.minute = std::clamp<long>(atol(arg.c_str() + colon + 1), 0, 59);
-      clock_alarm.on = true;
+      cp::alarm().hour = std::clamp<long>(atol(arg.c_str()), 0, 23);
+      cp::alarm().minute = std::clamp<long>(atol(arg.c_str() + colon + 1), 0, 59);
+      cp::alarm().on = true;
     } else if (arg == "ring") {
-      startAlarm();
+      cp::startAlarm();
     } else if (arg == "stop") {
-      stopAlarm();
+      cp::stopAlarm();
     }
-    savePrefs();
+    cp::saveAlarm();
   } else if (name == "timer") {
     if (arg == "start") {
-      timerStartPause();
+      cp::timerStartPause();
     } else if (arg == "reset") {
-      timerReset();
+      cp::timerReset();
     } else if (arg.starts_with("+") || arg.starts_with("-")) {
-      eggAddMinutes(atol(arg.c_str()));  // minutes
+      cp::eggAddMinutes(atol(arg.c_str()));  // minutes
     } else if (arg.length()) {
-      eggSet(atol(arg.c_str()));  // seconds
+      cp::eggSet(atol(arg.c_str()));  // seconds
     }
   } else if (name == "theme") {
     // the whole look: vfd | c64 | amiga | atari (or 0..3), empty = next; "natural" / "themed" = scene colors
@@ -1006,8 +901,8 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
   snprintf(json, sizeof(json),
            "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"volume\":%d,"
            "\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,\"accel\":[%.2f,%.2f,%.2f],%s}",
-           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), Radio_Volume(), clock_alarm.hour,
-           clock_alarm.minute, clock_alarm.on ? "true" : "false", clock_alarm.ringing() ? "true" : "false", mss((eggLeftMs() + 999) / 1000).c_str(), (int)egg.phase(), ax, ay, az, radio_looks::status().c_str());
+           theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), Radio_Volume(), cp::alarm().hour,
+           cp::alarm().minute, cp::alarm().on ? "true" : "false", cp::alarm().ringing() ? "true" : "false", mss((cp::eggLeftMs() + 999) / 1000).c_str(), (int)cp::egg().phase(), ax, ay, az, radio_looks::status().c_str());
   return json;
 }
 
@@ -1071,23 +966,23 @@ NightInputs Gadget_NightInputs(const DateTime &now)
   in.hour = now.hour;
   in.minute = now.minute;
   in.second = now.second;
-  in.ringing = clock_alarm.ringing();
-  in.timer_busy = egg.phase() == Phase::Running || egg.phase() == Phase::Done;
+  in.ringing = cp::alarm().ringing();
+  in.timer_busy = cp::egg().phase() == Phase::Running || cp::egg().phase() == Phase::Done;
   in.radio_active = Radio_Active();
   in.study = Study_Running();
-  in.alarm_on = clock_alarm.on;
-  in.alarm_min = clock_alarm.hour * 60 + clock_alarm.minute;
+  in.alarm_on = cp::alarm().on;
+  in.alarm_min = cp::alarm().hour * 60 + cp::alarm().minute;
   return in;
 }
 
 bool Gadget_ButtonPressed()
 {
-  if (egg.silence()) {
+  if (cp::eggSilence()) {
     state.dirty = true;
     return true;
   }
-  if (!clock_alarm.ringing()) return false;
-  stopAlarm();
+  if (!cp::alarm().ringing()) return false;
+  cp::stopAlarm();
   return true;
 }
 
