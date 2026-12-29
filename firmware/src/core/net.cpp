@@ -61,6 +61,8 @@
 #define TZ_ISTANBUL "<+03>-3"
 #define WIFI_RETRY_MS 30000
 #define CONNECT_TIMEOUT_MS 20000
+#define JOIN_TRIES 4              // joins of the saved network at boot before the portal
+#define JOIN_RETRY_PAUSE_MS 2000  // between them
 #define PORTAL_TIMEOUT_MS 180000
 
 static Prefs prefs;
@@ -630,9 +632,23 @@ void Net_Begin(bool force_portal, const NetUi &ui)
   }
   bool saved = Wifi_HasSaved();
   if (saved) {  // the saved network first; the portal only when it does not answer
+    // A join that ends without an address (an access point that missed our authentication frames reports the same
+    // AUTH_EXPIRE as a wrong password would) is tried again after a pause, up to JOIN_TRIES times within
+    // CONNECT_TIMEOUT_MS, before the portal opens.
+    int tries = 1;
     Wifi_Reconnect();
-    for (TickType_t t0 = xTaskGetTickCount();
-         xTaskGetTickCount() - t0 < pdMS_TO_TICKS(CONNECT_TIMEOUT_MS) && Wifi_State() == WifiState::Connecting;) {
+    TickType_t t0 = xTaskGetTickCount(), ended = 0;
+    while (xTaskGetTickCount() - t0 < pdMS_TO_TICKS(CONNECT_TIMEOUT_MS) && !Net_Connected()) {
+      if (Wifi_State() != WifiState::Connecting) {
+        if (tries >= JOIN_TRIES || Improv_Busy()) break;
+        if (!ended) ended = xTaskGetTickCount();
+        if (xTaskGetTickCount() - ended >= pdMS_TO_TICKS(JOIN_RETRY_PAUSE_MS)) {
+          ESP_LOGW("net", "Wi-Fi join %d of %d", tries + 1, JOIN_TRIES);
+          ended = 0;
+          tries++;
+          Wifi_Reconnect();
+        }
+      }
       Improv_Poll();
       vTaskDelay(pdMS_TO_TICKS(20));
     }
