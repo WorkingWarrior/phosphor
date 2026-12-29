@@ -12,12 +12,15 @@
 #include "../src/core/Assets.h"
 #include "../src/core/Board.h"
 #include "board/Touch349Board.h"
+#include "../src/model/ui_model.h"
 #include "../src/core/DeviceApi.h"
 #include "../src/core/PortLocks.h"
 #include "../src/core/Snapshot.h"
 #include "../src/core/state.h"
 #include "../src/ui/ui_cmd.h"
 #include "../src/ui/scenes/retro_scene.h"
+
+static_assert((int)model::Page::App + 1 == DEVICE_PAGE_COUNT, "the page ids of core/DeviceApi.h are model::Page");
 
 namespace {
 
@@ -95,34 +98,34 @@ void run(const Cmd &c)
       break;
     }
     case Kind::Page:
-      state.mode = (Mode)c.a;
-      state.mode_until_ms = 0;
+      model::nav().page = (Page)c.a;
+      model::nav().until_ms = 0;
       state.dirty = true;
       break;
     case Kind::Home:
-      state.mode = state.home;
-      state.mode_until_ms = 0;
+      model::nav().page = model::nav().home;
+      model::nav().until_ms = 0;
       state.dirty = true;
       break;
     case Kind::Text: {
       auto *s = (Strings *)c.payload;
-      state.message = std::move(s->a);
-      state.message_title = std::move(s->b);
-      state.mode_until_ms = untilMs(c.a);
-      state.mode = Mode::Message;
+      model::nav().message = std::move(s->a);
+      model::nav().message_title = std::move(s->b);
+      model::nav().until_ms = untilMs(c.a);
+      model::nav().page = Page::Message;
       state.dirty = true;
       break;
     }
     case Kind::Image:
       reply.back = state.image;
       state.image = (uint8_t *)c.payload;
-      state.mode_until_ms = untilMs(c.a);
-      state.mode = Mode::Image;
+      model::nav().until_ms = untilMs(c.a);
+      model::nav().page = Page::Image;
       state.dirty = true;
       break;
     case Kind::Snapshot: {
       auto *out = (uint8_t *)c.payload;
-      if (state.mode == Mode::Image && state.image) {
+      if (model::nav().page == Page::Image && state.image) {
         memcpy(out, state.image, b.frameBytes());  // the pushed image as received (02 4.6)
         reply.value = 1;
       } else {
@@ -310,7 +313,7 @@ void DeviceApi_Publish()
   memset(&s, 0, sizeof(s));  // padding included, for the comparison
   Board &b = board();
   strlcpy(s.name, state.name.c_str(), sizeof(s.name));
-  s.mode = (int)state.mode;
+  s.mode = (int)model::nav().page;
   s.temp_c = state.temp_c;
   s.humidity = state.humi;
   s.battery_v = state.batt_v;

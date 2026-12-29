@@ -14,14 +14,14 @@ Prefs prefs;
 Alarm clock_alarm;
 bool radio_by_alarm = false;
 EggTimer egg_;
+Wanted wanted_ = Wanted::None;
 using Phase = EggTimer::Phase;
 
 // The alarm rings (fired, or by hand): screen on, the clock, the radio unless it already plays.
 void alarmStarted()
 {
   board().setDisplayOn(true);
-  state.mode = Mode::Clock;
-  state.mode_until_ms = 0;
+  wanted_ = Wanted::Clock;
   state.dirty = true;
   if (!Radio_Active()) {
     radio_by_alarm = true;
@@ -116,6 +116,13 @@ void alarmTick(const DateTime &now)
 // Countdown timer: the rules in app/egg_timer.h; here the beeps, the screen and NVS "egg"
 // ---------------------------------------------------------------------------------------------------------------------
 
+Wanted takeWantedPage()
+{
+  Wanted w = wanted_;
+  wanted_ = Wanted::None;
+  return w;
+}
+
 const EggTimer &egg() { return egg_; }
 
 int32_t eggLeftMs() { return egg_.leftMs(nowMs()); }
@@ -125,8 +132,7 @@ void timerTick()
   uint8_t ev = egg_.tick(nowMs());
   if (ev & EggTimer::Finished) {
     board().setDisplayOn(true);
-    state.mode = Mode::Timer;
-    state.mode_until_ms = 0;
+    wanted_ = Wanted::Timer;
     state.dirty = true;
   }
   if (ev & EggTimer::Silenced) state.dirty = true;

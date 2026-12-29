@@ -131,8 +131,8 @@ static void setup()
   syncClockFromBuild();
   readSensors();
 
-  state.home = Mode::Clock;
-  state.mode = Mode::Clock;
+  model::nav().home = Page::Clock;
+  model::nav().page = Page::Clock;
   state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   touch349().showNotice("Phosphor", "Connecting to Wi-Fi...");
   static const NetUi net_ui = {
@@ -156,9 +156,9 @@ static void loop()
   Net_Loop();
   DeviceApi_Run();  // what HTTP requests asked of this task (core/DeviceApi.h)
 
-  if (state.mode_until_ms && (esp_timer_get_time() / 1000) - state.mode_until_ms > 0) {
-    state.mode = state.home;
-    state.mode_until_ms = 0;
+  if (model::nav().until_ms && (esp_timer_get_time() / 1000) - model::nav().until_ms > 0) {
+    model::nav().page = model::nav().home;
+    model::nav().until_ms = 0;
     state.dirty = true;
   }
 
@@ -178,7 +178,7 @@ static void loop()
 
   DateTime now = board().now();
   touch349().tick(now);
-  bool ticking = state.mode == Mode::Clock || state.mode == Mode::Info;
+  bool ticking = model::nav().page == Page::Clock || model::nav().page == Page::Info;
   uint32_t frame_ms = touch349().frameIntervalMs();
   bool animating = frame_ms && (esp_timer_get_time() / 1000) - last_frame_ms >= frame_ms;
   if (Net_NoticeHeld()) {
@@ -191,7 +191,7 @@ static void loop()
     diag::renderBegin();
     int64_t t0 = esp_timer_get_time();
     touch349().render(now);
-    diag::frameRendered((int)state.mode, (uint32_t)(esp_timer_get_time() - t0));
+    diag::frameRendered((int)model::nav().page, (uint32_t)(esp_timer_get_time() - t0));
   }
   // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) or an HTTP request
   // wakes the loop.

@@ -73,7 +73,7 @@ class Touch349Board : public Board, private app::PowerHost {
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out);
   void tick(const DateTime &now);
-  uint32_t frameIntervalMs() const { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
+  uint32_t frameIntervalMs() const { return display_on_ ? Gadget_FrameMs(model::nav().page) : 0; }
   uint32_t idleMs();
   void sleepIfDue();
   // "battsim" (Touch349Power.cpp) is the board's own; everything else is the gadget's.

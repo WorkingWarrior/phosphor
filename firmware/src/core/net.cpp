@@ -209,15 +209,15 @@ const climate=s.temp_c||s.humidity?` · ${s.temp_c.toFixed(1)}° · ${Math.round
 $('info').textContent=`${s.ip}${climate} · firmware ${s.fw}`});
 </script></body></html>)HTML";
 
-// The page names of /status and POST /page, in the order of enum class Mode.
+// The page names of /status and POST /page, in the order of the page ids (DEVICE_PAGE_COUNT, core/DeviceApi.h).
 static const char *const MODE_NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app" };
-static_assert(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]) == (size_t)Mode::App + 1, "MODE_NAMES must match enum Mode");
+static_assert(sizeof(MODE_NAMES) / sizeof(MODE_NAMES[0]) == (size_t)DEVICE_PAGE_COUNT, "MODE_NAMES must match the page ids");
 
 static void sendStatus(http::Req &r)
 {
   char json[960];
   DeviceStatus st = deviceApi().status();  // published by the UI task
-  const char *mode = st.mode >= 0 && st.mode <= (int)Mode::App ? MODE_NAMES[st.mode] : "";
+  const char *mode = st.mode >= 0 && st.mode < DEVICE_PAGE_COUNT ? MODE_NAMES[st.mode] : "";
   uint32_t uh0, uh1;
   UpdateCheck_Heap(uh0, uh1);
   std::string extra = board().statusExtra();  // atomics only (motion)

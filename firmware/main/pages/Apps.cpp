@@ -27,9 +27,9 @@ static constexpr int TOOLS_COUNT = sizeof(TOOLS) / sizeof(TOOLS[0]);
 static constexpr int PLAY_COUNT = sizeof(PLAY) / sizeof(PLAY[0]);
 static constexpr int MAX_TILES = 6;
 
-static const App *const *menuList(Mode m, int &n)
+static const App *const *menuList(Page m, int &n)
 {
-  if (m == Mode::Play) {
+  if (m == Page::Play) {
     n = PLAY_COUNT;
     return PLAY;
   }
@@ -37,7 +37,7 @@ static const App *const *menuList(Mode m, int &n)
   return TOOLS;
 }
 
-int Apps_Count(Mode menu)
+int Apps_Count(Page menu)
 {
   int n;
   menuList(menu, n);
@@ -60,7 +60,7 @@ void Apps_Disc(int cx, int cy, int r, uint16_t color)
   }
 }
 
-void Apps_MenuView(Mode menu, model::MenuView &v)
+void Apps_MenuView(Page menu, model::MenuView &v)
 {
   int n;
   const App *const *list = menuList(menu, n);
@@ -68,7 +68,7 @@ void Apps_MenuView(Mode menu, model::MenuView &v)
   for (int i = 0; i < v.n; i++) v.tiles[i] = { T(list[i]->en), list[i]->icon, list[i]->icon_rows };
 }
 
-void Apps_TapMenu(Mode menu, int x, int y)
+void Apps_TapMenu(Page menu, int x, int y)
 {
   int n;
   const App *const *list = menuList(menu, n);
@@ -86,17 +86,17 @@ void Apps_TapMenu(Mode menu, int x, int y)
 // ---------------------------------------------------------------------------------------------------------------------
 
 static const App *cur = nullptr;
-static Mode from_menu = Mode::Tools;
+static Page from_menu = Page::Tools;
 static bool radio_paused = false;
 
 bool Apps_Active() { return cur != nullptr; }
 bool Apps_FullScreen() { return cur && cur->full_screen; }
 const char *Apps_Key() { return cur ? cur->key : ""; }
 
-static const App *find(const char *key, Mode &menu)
+static const App *find(const char *key, Page &menu)
 {
   for (int m = 0; m < 2; m++) {
-    Mode mm = m ? Mode::Play : Mode::Tools;
+    Page mm = m ? Page::Play : Page::Tools;
     int n;
     const App *const *list = menuList(mm, n);
     for (int i = 0; i < n; i++) {
@@ -111,7 +111,7 @@ static const App *find(const char *key, Mode &menu)
 
 bool Apps_Open(const char *key)
 {
-  Mode menu;
+  Page menu;
   const App *a = find(key, menu);
   if (!a) return false;
   if (cur) {  // another one is open (a /cmd): close it quietly first
@@ -126,8 +126,8 @@ bool Apps_Open(const char *key)
     Radio_Stop();
   }
   if (a->enter) a->enter();
-  state.mode = Mode::App;
-  state.mode_until_ms = 0;
+  model::nav().page = Page::App;
+  model::nav().until_ms = 0;
   state.dirty = true;
   return true;
 }
@@ -147,7 +147,7 @@ static void finish()
 void Apps_Close()
 {
   finish();
-  if (state.mode == Mode::App) state.mode = from_menu;
+  if (model::nav().page == Page::App) model::nav().page = from_menu;
   state.dirty = true;
 }
 
@@ -177,13 +177,13 @@ bool Apps_TouchDown(int x, int y) { return cur && cur->touch_down && cur->touch_
 void Apps_Tick()
 {
   if (!cur) {
-    if (state.mode == Mode::App) {  // /page app without an app: the menu
-      state.mode = Mode::Tools;
+    if (model::nav().page == Page::App) {  // /page app without an app: the menu
+      model::nav().page = Page::Tools;
       state.dirty = true;
     }
     return;
   }
-  if (state.mode != Mode::App) {  // the page was changed from outside (alarm, /page): the app is over
+  if (model::nav().page != Page::App) {  // the page was changed from outside (alarm, /page): the app is over
     finish();
     return;
   }
@@ -192,7 +192,7 @@ void Apps_Tick()
 
 void Apps_Touch(bool down, int x, int y)
 {
-  if (cur && cur->touch && state.mode == Mode::App) cur->touch(down, x, y);
+  if (cur && cur->touch && model::nav().page == Page::App) cur->touch(down, x, y);
 }
 
 uint32_t Apps_FrameMs()

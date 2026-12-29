@@ -90,9 +90,9 @@ static void infoView(const DateTime &now, model::InfoView &v)
 
 static void messageView(model::MessageView &v)
 {
-  v.title = state.message_title;
+  v.title = model::nav().message_title;
   v.status = statusView();
-  v.text = state.message;
+  v.text = model::nav().message;
   v.hint = T("Tap: back to the clock");
 }
 
@@ -154,17 +154,17 @@ void Touch349Board::render(const DateTime &now)
   }
   if (renderNative(now)) return;
   // Degraded (no LVGL): a plain page (ui/screens/degraded) or the pushed image, sent as it is
-  if (state.mode == Mode::Image) {
+  if (model::nav().page == Page::Image) {
     show((const uint16_t *)state.image);
     return;
   }
-  if (state.mode == Mode::Info) {
+  if (model::nav().page == Page::Info) {
     degradedInfo(canvas_, now);
-  } else if (state.mode == Mode::Message) {
+  } else if (model::nav().page == Page::Message) {
     model::MessageView v;
     messageView(v);
     degradedPage(canvas_, v.title, v.text, v.hint);
-  } else if (state.mode == Mode::Settings) {
+  } else if (model::nav().page == Page::Settings) {
     degradedSettings(canvas_);
   } else {
     degradedClock(canvas_, now);
@@ -184,28 +184,28 @@ bool Touch349Board::renderNative(const DateTime &now)
   }
   if (!ui::nativeLayer()) return false;
   bool overlays = true;
-  if (state.mode == Mode::Info) {
+  if (model::nav().page == Page::Info) {
     model::InfoView v;
     infoView(now, v);
     ui::screens::info(v);
-  } else if (state.mode == Mode::Message) {
+  } else if (model::nav().page == Page::Message) {
     model::MessageView v;
     messageView(v);
     ui::screens::message(v);
-  } else if (state.mode == Mode::Image) {
+  } else if (model::nav().page == Page::Image) {
     ui::screens::image((const uint16_t *)state.image);
     overlays = false;  // a picture as it was sent (the brightness overlay still shows over it)
-  } else if (state.mode == Mode::Settings) {
+  } else if (model::nav().page == Page::Settings) {
     model::SettingsView v;
     SettingsUi_View(v);
     ui::screens::settings(v);
-  } else if (state.mode == Mode::Timer) {
+  } else if (model::nav().page == Page::Timer) {
     model::TimerView v;
     Gadget_TimerView(v);
     bool changed = false;
     const uint16_t *art = Gadget_TimerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
     ui::screens::timer(v, art, changed);
-  } else if (state.mode == Mode::Weather) {
+  } else if (model::nav().page == Page::Weather) {
     model::WeatherView v;
     Gadget_WeatherView(v);
     if (Gadget_ForecastOn()) {
@@ -215,24 +215,24 @@ bool Touch349Board::renderNative(const DateTime &now)
       Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
       ui::screens::weather(v, art);
     }
-  } else if (state.mode == Mode::Tools || state.mode == Mode::Play) {
-    if (Apps_Count(state.mode) == 0) {  // /page play while no game is listed
-      state.mode = Mode::Clock;
+  } else if (model::nav().page == Page::Tools || model::nav().page == Page::Play) {
+    if (Apps_Count(model::nav().page) == 0) {  // /page play while no game is listed
+      model::nav().page = Page::Clock;
       state.dirty = true;
       return true;
     }
     model::MenuView v;
-    Apps_MenuView(state.mode, v);
+    Apps_MenuView(model::nav().page, v);
     ui::screens::menu(v);
-  } else if (state.mode == Mode::App) {
+  } else if (model::nav().page == Page::App) {
     model::ToolView v;
     if (Apps_ToolView(v)) ui::screens::tool(v);
     else if (!Apps_Show()) return false;
-  } else if (Gadget_IsScene(state.mode)) {
+  } else if (Gadget_IsScene(model::nav().page)) {
     model::SceneView v;
     Gadget_SceneView(now, v);
     ui::screens::scene(v, Gadget_SceneArt());
-  } else if (state.mode == Mode::Radio) {
+  } else if (model::nav().page == Page::Radio) {
     model::RadioView v;
     Gadget_RadioView(now, v);
     ui::screens::RadioArt art;

@@ -1,5 +1,6 @@
 #pragma once
 #include "../../src/model/views.h"
+#include "../../src/model/ui_model.h"
 #include "../../src/ui/screens/radio_screen.h"
 #include "../../src/ui/screens/scene_screen.h"
 #include "../../src/ui/screens/weather_screen.h"
@@ -14,13 +15,15 @@
 #include "../../src/hal/i2c_bsp.h"
 #include "../../src/app/NightPolicy.h"
 
+using model::Page;  // the page vocabulary (model/ui_model.h)
+
 enum class Gesture { Tap, LongPress, SwipeLeft, SwipeRight, SwipeUp, SwipeDown };
 
 void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool on));
 // Every loop: alarm, timer phases, beeps.
 void Gadget_Tick(const DateTime &now);
 // Pages the gadget draws itself (into the canvas given to Gadget_Begin).
-bool Gadget_Draws(Mode m);
+bool Gadget_Draws(Page m);
 // The clock page as a native screen (GUI refactor batch 3a): its view, and the picture behind it (the machine themes'
 // scene, drawn into the canvas; nullptr when the theme has none).
 void Gadget_ClockView(const DateTime &now, model::ClockView &v);
@@ -41,7 +44,7 @@ void Gadget_RadioView(const DateTime &now, model::RadioView &v);
 void Gadget_RadioArt(bool fresh, ui::screens::RadioArt &art);
 // The ambient scenes (batch 3b): which pages are scenes; what the page shows around the current scene; the raster that draws
 // its frame (simulation and drawing, as before) onto the page's surface.
-bool Gadget_IsScene(Mode m);
+bool Gadget_IsScene(Page m);
 void Gadget_SceneView(const DateTime &now, model::SceneView &v);
 ui::screens::SceneArt Gadget_SceneArt();
 // Time the scenes drew inside LVGL refreshes since the last call (us): content, counted as render, not compose.
@@ -49,7 +52,7 @@ uint32_t Gadget_TakeSceneUs();
 // What the overlays over a native screen show: the volume while it changes (-1: hidden), the banner line ("" hidden).
 void Gadget_Overlays(int &volume, std::string &banner_line);
 // Redraw period of the current page, 0 = only when something changes.
-uint32_t Gadget_FrameMs(Mode m);
+uint32_t Gadget_FrameMs(Page m);
 // The development gallery (CONFIG_PHOSPHOR_UI_GALLERY): 0 off, 1 on, 2 with the overlays. Always 0 without it.
 int Gadget_Gallery();
 void Gadget_Gesture(Gesture g, int x, int y);

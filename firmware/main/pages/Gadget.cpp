@@ -54,13 +54,8 @@
 // The swipe ring, its visibility, the auto page, hints, the banner and the gesture rules: model/ui_model.h.
 using model::PAGES;
 using model::PAGE_COUNT;
-static_assert((int)model::Page::Clock == (int)Mode::Clock && (int)model::Page::Radio == (int)Mode::Radio &&
-                  (int)model::Page::Settings == (int)Mode::Settings && (int)model::Page::App == (int)Mode::App,
-              "model::Page mirrors Mode");
 static_assert((int)model::Gesture::Tap == (int)Gesture::Tap && (int)model::Gesture::SwipeDown == (int)Gesture::SwipeDown,
               "model::Gesture mirrors Gesture");
-static model::Page pageOf(Mode m) { return (model::Page)m; }
-static Mode modeOf(model::Page p) { return (Mode)p; }
 
 static model::RingFilter ringFilter()
 {
@@ -68,8 +63,8 @@ static model::RingFilter ringFilter()
   for (int i = 0; i < PAGE_COUNT; i++) {
     if (PAGES[i].can_hide && settings::pageHidden(PAGES[i].key)) f.hidden |= 1u << i;
   }
-  f.tools_listed = Apps_Count(Mode::Tools) > 0;
-  f.play_listed = Apps_Count(Mode::Play) > 0;
+  f.tools_listed = Apps_Count(Page::Tools) > 0;
+  f.play_listed = Apps_Count(Page::Play) > 0;
   return f;
 }
 static bool pageInRing(int i) { return model::inRing(i, ringFilter()); }
@@ -90,7 +85,7 @@ static void showBanner(const char *en, uint32_t ms)
 }
 static bool bannerOn() { return banner.on(nowMs()); }
 
-// First-visit hints: bits (bit = Mode value) kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them back.
+// First-visit hints: bits (bit = Page value) kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them back.
 static model::Hints hints;
 
 // The alarm and the countdown timer, and NVS "gadget": app/clock_play.
@@ -132,12 +127,12 @@ const uint16_t *Gadget_ClockArt()
 void Gadget_Overlays(int &volume, std::string &banner_line)
 {
   // the radio page shows the volume under the station's name
-  volume = state.mode != Mode::Radio && volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS
+  volume = model::nav().page != Page::Radio && volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS
                ? Radio_Volume()
                : -1;
-  bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
+  bool full = model::nav().page == Page::App && Apps_FullScreen();  // the lamp is one color all over
   banner_line = bannerOn() && !cp::alarm().ringing() && !full ? T(banner.text()) : "";
-  if (state.mode == Mode::Settings && SettingsUi_Alert()) banner_line = SettingsUi_Alert();  // the Wi-Fi hold's question
+  if (model::nav().page == Page::Settings && SettingsUi_Alert()) banner_line = SettingsUi_Alert();  // the Wi-Fi hold's question
 }
 
 void Gadget_RadioView(const DateTime &now, model::RadioView &v)
@@ -305,19 +300,19 @@ static model::AutoPage auto_page;
 static void autoPage()
 {
   model::Page next;
-  if (auto_page.tick(nowMs(), pageOf(state.mode), SettingsUi_CycleMin(), cp::alarm().ringing(), ringFilter(), next)) {
-    state.mode = modeOf(next);
+  if (auto_page.tick(nowMs(), model::nav().page, SettingsUi_CycleMin(), cp::alarm().ringing(), ringFilter(), next)) {
+    model::nav().page = next;
     state.dirty = true;
   }
 }
 
 static void hintTick()
 {
-  static Mode last = Mode::Info;  // not a ring page: the first tick counts as entering the current one
-  if (state.mode != last) {
-    last = state.mode;
+  static Page last = Page::Info;  // not a ring page: the first tick counts as entering the current one
+  if (model::nav().page != last) {
+    last = model::nav().page;
     banner.clear();
-    if (const char *h = hints.enter(pageOf(state.mode))) {
+    if (const char *h = hints.enter(model::nav().page)) {
       cp::saveHints(hints.seen);
       showBanner(h, model::Hints::SHOW_MS);
     }
@@ -364,6 +359,15 @@ static void dimTick(const DateTime &now)
   }
 }
 
+// The alarm (ringing) or the timer (finished) put their page on screen, until further notice.
+static void takeWantedPage()
+{
+  cp::Wanted w = cp::takeWantedPage();
+  if (w == cp::Wanted::None) return;
+  model::nav().page = w == cp::Wanted::Clock ? Page::Clock : Page::Timer;
+  model::nav().until_ms = 0;
+}
+
 void Gadget_Tick(const DateTime &now)
 {
   settings::tick();
@@ -372,29 +376,31 @@ void Gadget_Tick(const DateTime &now)
   SettingsUi_Tick();
   autoPage();
   cp::alarmTick(now);
+  takeWantedPage();
   for (int i = 0; i < PAGE_COUNT; i++) {  // the page on screen was just hidden (web settings): back to the clock
-    if (PAGES[i].page == pageOf(state.mode) && !pageInRing(i) && !cp::alarm().ringing()) {
-      state.mode = Mode::Clock;
+    if (PAGES[i].page == model::nav().page && !pageInRing(i) && !cp::alarm().ringing()) {
+      model::nav().page = Page::Clock;
       state.dirty = true;
     }
   }
   cp::timerTick();
+  takeWantedPage();
   Apps_Tick();
   Study_Tick();
   Motion_Update();
 }
 
-bool Gadget_Draws(Mode m)
+bool Gadget_Draws(Page m)
 {
-  return m == Mode::Clock || m == Mode::Radio || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Timer ||
-         m == Mode::Fire || m == Mode::Sea || m == Mode::Study || m == Mode::Wave || m == Mode::Lava ||
-         m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App;
+  return m == Page::Clock || m == Page::Radio || m == Page::Weather || m == Page::Aquarium || m == Page::Snow || m == Page::Timer ||
+         m == Page::Fire || m == Page::Sea || m == Page::Study || m == Page::Wave || m == Page::Lava ||
+         m == Page::Hourglass || m == Page::Settings || m == Page::Tools || m == Page::Play || m == Page::App;
 }
 
-bool Gadget_IsScene(Mode m)
+bool Gadget_IsScene(Page m)
 {
-  return m == Mode::Aquarium || m == Mode::Snow || m == Mode::Fire || m == Mode::Sea || m == Mode::Study ||
-         m == Mode::Wave || m == Mode::Lava || m == Mode::Hourglass;
+  return m == Page::Aquarium || m == Page::Snow || m == Page::Fire || m == Page::Sea || m == Page::Study ||
+         m == Page::Wave || m == Page::Lava || m == Page::Hourglass;
 }
 
 // One frame of the current scene, simulation and drawing as before, into the canvas (whatever buffer surface::pixels() is).
@@ -406,20 +412,20 @@ static void sceneDraw()
 {
   px::cornerReset();
   std::string corner = hhmm(scene_now);
-  switch (state.mode) {
-    case Mode::Aquarium: {
+  switch (model::nav().page) {
+    case Page::Aquarium: {
       WeatherNow w = Weather_Get();
       if (w.valid) corner += "  " + std::to_string(w.temp) + "°";
       Fishtank_Draw(corner.c_str());
       break;
     }
-    case Mode::Snow: Snowglobe_Draw(corner.c_str()); break;
-    case Mode::Fire: Fireplace_Draw(corner.c_str()); break;
-    case Mode::Sea: Seaside_Draw(corner.c_str()); break;
-    case Mode::Study: Study_Draw(corner.c_str()); break;
-    case Mode::Wave: Wave_Draw(corner.c_str()); break;
-    case Mode::Lava: Lava_Draw(""); break;
-    case Mode::Hourglass: Hourglass_Draw(""); break;
+    case Page::Snow: Snowglobe_Draw(corner.c_str()); break;
+    case Page::Fire: Fireplace_Draw(corner.c_str()); break;
+    case Page::Sea: Seaside_Draw(corner.c_str()); break;
+    case Page::Study: Study_Draw(corner.c_str()); break;
+    case Page::Wave: Wave_Draw(corner.c_str()); break;
+    case Page::Lava: Lava_Draw(""); break;
+    case Page::Hourglass: Hourglass_Draw(""); break;
     default: break;
   }
 }
@@ -434,7 +440,7 @@ void Gadget_SceneView(const DateTime &now, model::SceneView &v)
   v.corner = c.text;
   v.corner_y = c.y;
   v.corner_ink = ((c.ink >> 11) & 31) * 255 / 31 << 16 | ((c.ink >> 5) & 63) * 255 / 63 << 8 | (c.ink & 31) * 255 / 31;
-  v.frame = state.mode != Mode::Hourglass;
+  v.frame = model::nav().page != Page::Hourglass;
 }
 
 // The scene page's pixels, called from LVGL's draw (02 6.2). A whole-screen area with the screen's stride (each frame:
@@ -468,42 +474,42 @@ uint32_t Gadget_TakeSceneUs()
 
 ui::screens::SceneArt Gadget_SceneArt() { return { sceneRaster, nullptr }; }
 
-static uint32_t frameMsBase(Mode m);
+static uint32_t frameMsBase(Page m);
 int Gadget_Gallery() { return gallery_mode; }
 
-uint32_t Gadget_FrameMs(Mode m)
+uint32_t Gadget_FrameMs(Page m)
 {
   uint32_t ms = frameMsBase(m);
   if (banner.pending() && (!ms || ms > 100)) ms = 100;  // so the banner leaves on time
   return ms;
 }
 
-static uint32_t frameMsBase(Mode m)
+static uint32_t frameMsBase(Page m)
 {
   if (volume_shown_ms && (esp_timer_get_time() / 1000) - volume_shown_ms < VOLUME_SHOW_MS + 100) return 100;
   switch (m) {
-    case Mode::Clock: return theme::current() == theme::C64 ? 50 : cp::alarm().ringing() ? 150 : 500;
-    case Mode::Radio: return 50;
-    case Mode::Weather: return 60;
-    case Mode::Aquarium: return 50;
-    case Mode::Snow:
-    case Mode::Fire:
-    case Mode::Sea:
-    case Mode::Study:
-    case Mode::Wave:
-    case Mode::Lava:
-    case Mode::Hourglass: return 50;
-    case Mode::Timer: return cp::egg().phase() == Phase::Running || cp::egg().phase() == Phase::Done ? 60 : 400;
-    case Mode::Settings: return SettingsUi_Busy() ? 150 : 1000;
-    case Mode::App: return Apps_FrameMs();
+    case Page::Clock: return theme::current() == theme::C64 ? 50 : cp::alarm().ringing() ? 150 : 500;
+    case Page::Radio: return 50;
+    case Page::Weather: return 60;
+    case Page::Aquarium: return 50;
+    case Page::Snow:
+    case Page::Fire:
+    case Page::Sea:
+    case Page::Study:
+    case Page::Wave:
+    case Page::Lava:
+    case Page::Hourglass: return 50;
+    case Page::Timer: return cp::egg().phase() == Phase::Running || cp::egg().phase() == Phase::Done ? 60 : 400;
+    case Page::Settings: return SettingsUi_Busy() ? 150 : 1000;
+    case Page::App: return Apps_FrameMs();
     default: return 0;
   }
 }
 
 static void goPage(int dir)
 {
-  state.mode = modeOf(model::step(pageOf(state.mode), dir, ringFilter()));
-  state.mode_until_ms = 0;
+  model::nav().page = model::step(model::nav().page, dir, ringFilter());
+  model::nav().until_ms = 0;
   state.dirty = true;
 }
 
@@ -575,7 +581,7 @@ static void tapTimer(int x, int y)
 
 bool Gadget_TouchDown(int x, int y)
 {
-  if (state.mode != Mode::App || cp::alarm().ringing() || cp::egg().phase() == Phase::Done || (banner.prompt && bannerOn())) return false;
+  if (model::nav().page != Page::App || cp::alarm().ringing() || cp::egg().phase() == Phase::Done || (banner.prompt && bannerOn())) return false;
   if (!Apps_TouchDown(x, y)) return false;
   auto_page.touched(nowMs());
   state.dirty = true;
@@ -586,11 +592,11 @@ void Gadget_Gesture(Gesture g, int x, int y)
 {
   auto_page.touched(nowMs());
   model::RouteIn in;
-  in.page = pageOf(state.mode);
+  in.page = model::nav().page;
   in.prompt_on = banner.prompt && bannerOn();
   in.ringing = cp::alarm().ringing();
   in.timer_done = cp::egg().phase() == Phase::Done;
-  in.app_open = state.mode == Mode::App;
+  in.app_open = model::nav().page == Page::App;
   in.app_declined = false;
   in.volume = Radio_Volume();
   int arg = 0;
@@ -621,54 +627,54 @@ void Gadget_Gesture(Gesture g, int x, int y)
     case model::Route::SettingsStep: SettingsUi_Step(arg); break;
     case model::Route::Volume: changeVolume(arg); return;
     case model::Route::PageHold:
-      if (state.mode == Mode::Clock) {
+      if (model::nav().page == Page::Clock) {
         cp::alarm().on = !cp::alarm().on;
         cp::saveAlarm();
         Radio_Beep(cp::alarm().on ? 1046 : 523, 60);
-      } else if (state.mode == Mode::Timer) {
+      } else if (model::nav().page == Page::Timer) {
         cp::timerReset();
-      } else if (state.mode == Mode::Study) {
+      } else if (model::nav().page == Page::Study) {
         Study_Reset();
-      } else if (state.mode == Mode::Hourglass) {
+      } else if (model::nav().page == Page::Hourglass) {
         Hourglass_Reset();
-      } else if (state.mode == Mode::Snow) {
+      } else if (model::nav().page == Page::Snow) {
         Snowglobe_Hold();
-      } else if (state.mode == Mode::Aquarium) {
+      } else if (model::nav().page == Page::Aquarium) {
         Fishtank_Hold();
-      } else if (state.mode == Mode::Fire) {
+      } else if (model::nav().page == Page::Fire) {
         Fireplace_Hold();
-      } else if (state.mode == Mode::Sea) {
+      } else if (model::nav().page == Page::Sea) {
         Seaside_Hold();
-      } else if (state.mode == Mode::Wave) {
+      } else if (model::nav().page == Page::Wave) {
         Wave_Hold();
-      } else if (state.mode == Mode::Radio) {
+      } else if (model::nav().page == Page::Radio) {
         radioHold(x, y);
-      } else if (state.mode == Mode::Settings) {
+      } else if (model::nav().page == Page::Settings) {
         SettingsUi_Hold();
       }
       break;
     case model::Route::PageTap:
-      switch (state.mode) {
-        case Mode::Clock: tapClock(x, y); break;
-        case Mode::Radio: tapRadio(x, y); break;
-        case Mode::Weather:  // the next days for 12 s; a second tap goes back
+      switch (model::nav().page) {
+        case Page::Clock: tapClock(x, y); break;
+        case Page::Radio: tapRadio(x, y); break;
+        case Page::Weather:  // the next days for 12 s; a second tap goes back
           forecast_until = forecast_until && (esp_timer_get_time() / 1000) - forecast_until < 0 ? 0 : (esp_timer_get_time() / 1000) + 12000;
           break;
-        case Mode::Aquarium: Fishtank_Feed(x); break;
-        case Mode::Snow: Snowglobe_Tap(x, y); break;
-        case Mode::Fire: Fireplace_Tap(x, y); break;
-        case Mode::Sea: Seaside_Tap(x, y); break;
-        case Mode::Study: Study_Tap(); break;
-        case Mode::Wave: Wave_Tap(x); break;
-        case Mode::Lava: Lava_Tap(); break;
-        case Mode::Hourglass: Hourglass_Tap(); break;
-        case Mode::Timer: tapTimer(x, y); break;
-        case Mode::Settings: SettingsUi_Tap(x, y); break;
-        case Mode::Tools:
-        case Mode::Play: Apps_TapMenu(state.mode, x, y); break;
+        case Page::Aquarium: Fishtank_Feed(x); break;
+        case Page::Snow: Snowglobe_Tap(x, y); break;
+        case Page::Fire: Fireplace_Tap(x, y); break;
+        case Page::Sea: Seaside_Tap(x, y); break;
+        case Page::Study: Study_Tap(); break;
+        case Page::Wave: Wave_Tap(x); break;
+        case Page::Lava: Lava_Tap(); break;
+        case Page::Hourglass: Hourglass_Tap(); break;
+        case Page::Timer: tapTimer(x, y); break;
+        case Page::Settings: SettingsUi_Tap(x, y); break;
+        case Page::Tools:
+        case Page::Play: Apps_TapMenu(model::nav().page, x, y); break;
         default:
-          if (!Gadget_Draws(state.mode)) {  // message, info, image: back home
-            state.mode = Mode::Clock;
+          if (!Gadget_Draws(model::nav().page)) {  // message, info, image: back home
+            model::nav().page = Page::Clock;
           }
           break;
       }
@@ -711,7 +717,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
 #if CONFIG_PHOSPHOR_UI_GALLERY
   } else if (name == "gallery") {
     gallery_mode = arg == "on" ? 1 : arg == "overlays" ? 2 : 0;
-    state.mode = Mode::Clock;
+    model::nav().page = Page::Clock;
     state.dirty = true;
 #endif
   } else if (name == "vol") {
@@ -729,6 +735,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
       cp::alarm().on = true;
     } else if (arg == "ring") {
       cp::startAlarm();
+      takeWantedPage();
     } else if (arg == "stop") {
       cp::stopAlarm();
     }
@@ -755,17 +762,17 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
     // settings page at item N (help page after a dot: "8.3"), for screenshots
     size_t dot = arg.find('.');
     SettingsUi_Select(atol(arg.c_str()), dot != std::string::npos && dot > 0 ? atol(arg.c_str() + dot + 1) : 0);
-    state.mode = Mode::Settings;
+    model::nav().page = Page::Settings;
   } else if (name == "snow") {
     // snow page: "globe" toggles the snow globe; "auto" | "on" | "off" = holiday lights; "sleigh" | "star" = now
     if (arg == "globe") Snowglobe_Hold();
     else if (arg == "sleigh" || arg == "star" || arg == "deer") Snowglobe_Show(arg.c_str());
     else if (arg == "auto" || arg == "on" || arg == "off") SettingsUi_SetHolidays(arg == "auto" ? 0 : arg == "on" ? 1 : 2);
-    state.mode = Mode::Snow;
+    model::nav().page = Page::Snow;
   } else if (name == "radioface") {
     // radio page looks: "eq" | "comp" = next equalizer / companion, "eq<n>" | "comp<n>" = that one
     radio_looks::command(arg);
-    state.mode = Mode::Radio;
+    model::nav().page = Page::Radio;
   } else if (name == "sky") {
     // preview: Sky index (1 clear .. 9 storm), "n" after it for night; empty or -1 = the real sky
     sky_force = arg.length() ? std::clamp<long>(atol(arg.c_str()), -1, 9) : -1;

@@ -2,6 +2,8 @@
 
 namespace model {
 
+Nav nav_state;
+
 #define N_(en) en  // marks text for the translation tables (tools/check_i18n.py); translated by the caller
 
 const PageInfo PAGES[PAGE_COUNT] = {

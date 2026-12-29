@@ -36,10 +36,10 @@ struct App {
   bool (*show)();
 };
 
-// Menu pages: Mode::Tools or Mode::Play.
-int Apps_Count(Mode menu);
-void Apps_MenuView(Mode menu, model::MenuView &v);
-void Apps_TapMenu(Mode menu, int x, int y);  // a tile was tapped: open its app
+// Menu pages: Page::Tools or Page::Play.
+int Apps_Count(Page menu);
+void Apps_MenuView(Page menu, model::MenuView &v);
+void Apps_TapMenu(Page menu, int x, int y);  // a tile was tapped: open its app
 
 bool Apps_Open(const char *key);  // HTTP /cmd name=app; false for an unknown key
 void Apps_Close();                // back to the menu it was opened from
@@ -49,7 +49,7 @@ bool Apps_FullScreen();
 bool Apps_ToolView(model::ToolView &v);
 // Shows the open game's native screen; false when it has none or in Degraded.
 bool Apps_Show();
-// Gesture while Mode::App; true = used (a left/right swipe closes the app).
+// Gesture while Page::App; true = used (a left/right swipe closes the app).
 bool Apps_Gesture(Gesture g, int x, int y);
 bool Apps_TouchDown(int x, int y);  // see App::touch_down
 void Apps_Tick();

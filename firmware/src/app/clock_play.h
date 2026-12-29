@@ -38,6 +38,11 @@ void startAlarm();      // rings now (by hand)
 void stopAlarm();
 void alarmTick(const DateTime &now);
 
+// The page the alarm (ringing: the clock) or the timer (finished: the timer page) puts on screen; the UI model takes
+// it once and shows it until further notice.
+enum class Wanted : uint8_t { None, Clock, Timer };
+Wanted takeWantedPage();
+
 // The countdown timer
 const EggTimer &egg();
 int32_t eggLeftMs();

@@ -10,6 +10,9 @@
 
 enum class ApiResult : uint8_t { Ok, Invalid, Busy, Unsupported };  // Busy -> 503, Unsupported -> 501
 
+// Page ids of /status and POST /page: the order of model::Page (the composition root asserts that they match).
+constexpr int DEVICE_PAGE_COUNT = 20;
+
 // What /status reports of the UI task's state, published by that task (no round trip).
 struct DeviceStatus {
   char name[32];
@@ -22,7 +25,7 @@ struct DeviceStatus {
 struct DeviceApi {
   virtual DeviceStatus status() = 0;
   virtual ApiResult command(const std::string &name, const std::string &arg, std::string &reply) = 0;  // POST /cmd
-  virtual ApiResult showPage(int mode) = 0;  // POST /page, a Mode; -1 = the home page (POST /clock)
+  virtual ApiResult showPage(int mode) = 0;  // POST /page, a page id; -1 = the home page (POST /clock)
   virtual ApiResult showMessage(std::string text, std::string title, uint32_t ttl_s) = 0;
   // POST /image: the buffer the request may fill (frameBytes() long), nullptr while none is free; showImage hands it
   // over (the one it replaces becomes the next free one). On Busy the buffer stays the caller's.

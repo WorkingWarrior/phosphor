@@ -5,6 +5,7 @@
 // and draws the result. Owned by the UI task (architecture/gui-lvgl/02-target-architecture.md 4.7).
 
 #include <cstdint>
+#include <string>
 
 namespace model {
 
@@ -13,6 +14,16 @@ enum class Page : uint8_t {
   Clock, Info, Message, Image, Aquarium, AquariumNight, Radio, Weather, Timer, Snow, Fire, Sea, Study, Wave, Lava,
   Hourglass, Settings, Tools, Play, App
 };
+
+// The page on screen, owned by the UI task (until GUI refactor stage 4 it was DeviceState in core/state.h).
+struct Nav {
+  Page page = Page::Clock;
+  Page home = Page::Clock;  // where taps on a message or image and timeouts return
+  int64_t until_ms = 0;     // 0 = a message or image stays until a key
+  std::string message, message_title;
+};
+extern Nav nav_state;  // the one instance (ui_model.cpp)
+inline Nav &nav() { return nav_state; }
 
 // The swipe ring, in order. key is what "hide=" in the settings file and the web page use; en is the English name
 // (translated by the caller).
