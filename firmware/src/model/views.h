@@ -4,7 +4,11 @@
 #include <cstdint>
 #include <string>
 
+struct WeatherNow;
+enum class Sky;
 namespace app {
+class Alarm;
+class EggTimer;
 class Level;
 class Coin;
 class Breathe;
@@ -54,6 +58,21 @@ struct TimerView {
   int progress = 0;        // 0..1000 of the set time gone
 };
 
+// "14:05", or "02:05" on the 12-hour clock; "M:SS" (negative: 0:00).
+std::string hhmm(int hour, int minute, bool h24);
+std::string mss(int32_t secs);
+
+// The clock page's inputs besides the alarm: the local time and what the status corner shows.
+struct ClockIn {
+  int weekday = 0, day = 1, month = 1, hour = 0, minute = 0, second = 0;  // weekday 0 = Sunday
+  bool h24 = true;
+  int battery = -1;  // percent, -1: no reading
+  bool charging = false;
+  std::string update;  // a newer release's tag, empty if none
+};
+void clockView(const ClockIn &in, const app::Alarm &alarm, int64_t now_ms, ClockView &v);
+void timerView(const app::EggTimer &timer, int32_t left_ms, int64_t now_ms, TimerView &v);
+
 // The weather page (batch 3a). Sky follows the weather service's order.
 enum class Sky : uint8_t { Unknown, Clear, PartCloud, Cloud, Fog, Drizzle, Rain, Shower, Snow, Storm };
 
@@ -74,6 +93,9 @@ struct WeatherView {
     bool rain_hot = false;    // 50 % or more
   } days[3];
 };
+
+// sky and day: what is shown (the /cmd sky preview may replace the service's); fahrenheit: the unit setting.
+void weatherView(const WeatherNow &w, ::Sky sky, bool day, bool fahrenheit, WeatherView &v);
 
 // The radio page (batch 3a): the station, what plays, the tuning dial, the genre presets and the visualizer.
 struct RadioView {

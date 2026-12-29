@@ -5,6 +5,11 @@
 #include "../app/games/fener.h"
 #include "../app/games/runner.h"
 #include "../app/tools.h"
+#include "../app/alarm.h"
+#include "../app/egg_timer.h"
+#include "../app/weather/Weather.h"
+#include <algorithm>
+#include <cstring>
 #include "../app/lang/Lang.h"
 
 // Views built from app state (02 section 3). Each takes the state it shows and the time, so it runs on the host too.
@@ -416,6 +421,123 @@ void lampView(const app::Lamp &lamp, int64_t now, ToolView &v)
   l.name_shown = lamp.nameShown(now);
   l.dark_ink = lamp.darkInk();
   l.name = T(LAMP_NAMES[lamp.index()]);
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Clock, timer, weather (batch 3a)
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string two(int v)
+{
+  char b[4];
+  snprintf(b, sizeof(b), "%02d", v);
+  return b;
+}
+
+bool blinkOn(int64_t now_ms, uint32_t period = 500) { return (now_ms / period) % 2 == 0; }
+
+const char *weekdayName(int d, bool long_name = false)
+{
+  d = std::clamp(d, 0, 6);
+  return long_name ? Lang().weekday_long[d] : Lang().weekday_short[d];
+}
+const char *monthName(int m) { return Lang().month_upper[std::clamp(m, 1, 12) - 1]; }
+
+const char *const COUNT_LABELS[] = { N_("-1 MIN"), N_("+1 MIN"), N_("+5 MIN"), N_("+10 MIN"), "RESET" };
+const char *countLabel(int i) { return i == 4 ? TCTX("count", "RESET") : T(COUNT_LABELS[i]); }
+
+}  // namespace
+
+std::string hhmm(int hour, int minute, bool h24)
+{
+  int h = hour;
+  if (!h24) h = h % 12 == 0 ? 12 : h % 12;
+  return two(h) + ":" + two(minute);
+}
+
+std::string mss(int32_t secs)
+{
+  if (secs < 0) secs = 0;
+  char b[12];
+  snprintf(b, sizeof(b), "%d:%02d", (int)(secs / 60), (int)(secs % 60));
+  return b;
+}
+
+void clockView(const ClockIn &in, const app::Alarm &alarm, int64_t now_ms, ClockView &v)
+{
+  v.time = hhmm(in.hour, in.minute, in.h24);
+  v.second = in.second;
+  v.h24 = in.h24;
+  v.period = v.h24 ? "24H" : in.hour < 12 ? "AM" : "PM";
+  v.weekday = weekdayName(in.weekday);
+  v.weekday_long = weekdayName(in.weekday, true);
+  v.date = std::to_string(in.day) + " " + monthName(in.month);
+  v.date_line = v.weekday + " " + v.date;
+  v.ringing = alarm.ringing();
+  v.alarm_on = alarm.on;
+  v.alarm_lit = alarm.on && (!v.ringing || blinkOn(now_ms, 300));
+  v.alarm_time = two(alarm.hour) + ":" + two(alarm.minute);
+  v.alarm_label = v.ringing ? T("WAKE UP!") : "ALARM";
+  v.cursor = in.second % 2 == 0;
+  v.battery = in.battery;
+  v.charging = in.charging;
+  v.update = in.update;
+  v.new_label = T("NEW");
+  v.update_line = std::string(T("NEW ")) + v.update;
+  v.batt_label = T("BATT ");
+}
+
+void timerView(const app::EggTimer &timer, int32_t left_ms, int64_t now_ms, TimerView &v)
+{
+  using S = TimerView::State;
+  using Phase = app::EggTimer::Phase;
+  Phase ph = timer.phase();
+  bool done = ph == Phase::Done;
+  v.state = ph == Phase::Running ? S::Running : ph == Phase::Paused ? S::Paused : done ? S::Done : S::Idle;
+  int32_t left_s = (left_ms + 999) / 1000;
+  v.digits = mss(left_s);
+  if (v.digits.length() < 5) v.digits = " " + v.digits;
+  v.digits_lit = ph != Phase::Paused || blinkOn(now_ms, 400);
+  if (done && !blinkOn(now_ms, 300)) v.digits_lit = false;
+  v.state_lit = !done || blinkOn(now_ms, 300);
+  v.title = T("TIMER");
+  v.setting = std::string(T("SET ")) + mss(timer.setS());
+  v.armed = timer.setS() > 0;
+  v.state_line = ph == Phase::Running ? T("RUNNING") : ph == Phase::Paused ? T("PAUSED") :
+                 done ? T("TIME'S UP!") : v.armed ? T("TAP: START") : T("PICK A TIME");
+  int32_t total = std::max<int32_t>(1, timer.setS() * 1000);
+  v.progress = ph == Phase::Idle ? 0 : done ? 1000 : std::clamp((int)(1000 * (1 - (float)left_ms / total)), 0, 1000);
+  for (int i = 0; i < 5; i++) v.buttons[i] = countLabel(i);
+}
+
+void weatherView(const WeatherNow &w, ::Sky s, bool day, bool fahrenheit, WeatherView &v)
+{
+  v.valid = w.valid;
+  char t[8];
+  if (w.valid) snprintf(t, sizeof(t), "%2d", w.temp);
+  else strcpy(t, "--");
+  v.temp = t;
+  v.sky = (Sky)s;
+  v.day = day;
+  v.condition = s != ::Sky::Unknown ? Weather_SkyName(s) : T("WAIT");
+  std::string hum = Percent(w.humidity);
+  v.hum_line = std::string(T("HUM ")) + hum;
+  v.wind_line = std::string(T("WIND ")) + std::to_string(w.wind);
+  v.compact_line = hum + "  " + std::to_string(w.wind) + (fahrenheit ? " MPH" : T(" KM/H"));
+  for (int i = 0; i < 3; i++) {
+    const WeatherDay &d = w.next[i];
+    v.days[i].shown = d.weekday >= 0;
+    if (!v.days[i].shown) continue;
+    v.days[i].sky = (Sky)d.sky;
+    v.days[i].name = weekdayName(d.weekday);
+    v.days[i].t_max = std::to_string(d.t_max);
+    v.days[i].t_min = std::to_string(d.t_min);
+    v.days[i].rain = d.rain >= 0 ? std::string(T("RAIN ")) + Percent(d.rain) : std::string();
+    v.days[i].rain_hot = d.rain >= 50;
+  }
 }
 
 }  // namespace model

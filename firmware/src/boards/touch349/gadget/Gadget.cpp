@@ -73,14 +73,6 @@ static model::RingFilter ringFilter()
 }
 static bool pageInRing(int i) { return model::inRing(i, ringFilter()); }
 
-static const char *weekdayName(int d, bool long_name = false)
-{
-  d = std::clamp(d, 0, 6);
-  return long_name ? Lang().weekday_long[d] : Lang().weekday_short[d];
-}
-static const char *monthName(int m) { return Lang().month_upper[std::clamp(m, 1, 12) - 1]; }
-// For the long date of the machine themes, whose fonts have lower case ("Saturday 21 Nov").
-
 static int64_t nowMs() { return esp_timer_get_time() / 1000; }
 
 // Volume overlay
@@ -109,28 +101,13 @@ using Phase = app::EggTimer::Phase;
 
 static std::string two(int v)
 {
-  char b[4];
+  char b[12];
   snprintf(b, sizeof(b), "%02d", v);
   return b;
 }
 
 // "14:05", or "02:05" with the 12-hour clock chosen in settings
-static std::string hhmm(const DateTime &now)
-{
-  int h = now.hour;
-  if (!settings::h24()) h = h % 12 == 0 ? 12 : h % 12;
-  return two(h) + ":" + two(now.minute);
-}
-
-static std::string mss(int32_t secs)
-{
-  if (secs < 0) secs = 0;
-  char b[12];
-  snprintf(b, sizeof(b), "%d:%02d", (int)(secs / 60), (int)(secs % 60));
-  return b;
-}
-
-static bool blinkOn(uint32_t period = 500) { return ((esp_timer_get_time() / 1000) / period) % 2 == 0; }
+static std::string hhmm(const DateTime &now) { return model::hhmm(now.hour, now.minute, settings::h24()); }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Pages
@@ -138,27 +115,18 @@ static bool blinkOn(uint32_t period = 500) { return ((esp_timer_get_time() / 100
 
 void Gadget_ClockView(const DateTime &now, model::ClockView &v)
 {
-  int wd = weekday(now.year, now.month, now.day);
-  v.time = hhmm(now);
-  v.second = now.second;
-  v.h24 = settings::h24();
-  v.period = v.h24 ? "24H" : now.hour < 12 ? "AM" : "PM";
-  v.weekday = weekdayName(wd);
-  v.weekday_long = weekdayName(wd, true);
-  v.date = std::to_string(now.day) + " " + monthName(now.month);
-  v.date_line = v.weekday + " " + v.date;
-  v.ringing = cp::alarm().ringing();
-  v.alarm_on = cp::alarm().on;
-  v.alarm_lit = cp::alarm().on && (!v.ringing || blinkOn(300));
-  v.alarm_time = two(cp::alarm().hour) + ":" + two(cp::alarm().minute);
-  v.alarm_label = v.ringing ? T("WAKE UP!") : "ALARM";
-  v.cursor = now.second % 2 == 0;
-  v.battery = state.batt_pct >= 0 && state.batt_v > 0 ? state.batt_pct : -1;
-  v.charging = state.charging;
-  v.update = UpdateCheck_Newer();
-  v.new_label = T("NEW");
-  v.update_line = std::string(T("NEW ")) + v.update;
-  v.batt_label = T("BATT ");
+  model::ClockIn in;
+  in.weekday = weekday(now.year, now.month, now.day);
+  in.day = now.day;
+  in.month = now.month;
+  in.hour = now.hour;
+  in.minute = now.minute;
+  in.second = now.second;
+  in.h24 = settings::h24();
+  in.battery = state.batt_pct >= 0 && state.batt_v > 0 ? state.batt_pct : -1;
+  in.charging = state.charging;
+  in.update = UpdateCheck_Newer();
+  model::clockView(in, cp::alarm(), nowMs(), v);
 }
 
 const uint16_t *Gadget_ClockArt()
@@ -284,30 +252,7 @@ static bool shownDay(const WeatherNow &w) { return sky_force >= 0 ? !sky_night :
 void Gadget_WeatherView(model::WeatherView &v)
 {
   WeatherNow w = Weather_Get();
-  Sky s = shownSky(w);
-  v.valid = w.valid;
-  char t[8];
-  if (w.valid) snprintf(t, sizeof(t), "%2d", w.temp);
-  else strcpy(t, "--");
-  v.temp = t;
-  v.sky = (model::Sky)s;
-  v.day = shownDay(w);
-  v.condition = s != Sky::Unknown ? Weather_SkyName(s) : T("WAIT");
-  std::string hum = Percent(w.humidity);
-  v.hum_line = std::string(T("HUM ")) + hum;
-  v.wind_line = std::string(T("WIND ")) + std::to_string(w.wind);
-  v.compact_line = hum + "  " + std::to_string(w.wind) + (settings::fahrenheit() ? " MPH" : T(" KM/H"));
-  for (int i = 0; i < 3; i++) {
-    const WeatherDay &d = w.next[i];
-    v.days[i].shown = d.weekday >= 0;
-    if (!v.days[i].shown) continue;
-    v.days[i].sky = (model::Sky)d.sky;
-    v.days[i].name = weekdayName(d.weekday);
-    v.days[i].t_max = std::to_string(d.t_max);
-    v.days[i].t_min = std::to_string(d.t_min);
-    v.days[i].rain = d.rain >= 0 ? std::string(T("RAIN ")) + Percent(d.rain) : std::string();
-    v.days[i].rain_hot = d.rain >= 50;
-  }
+  model::weatherView(w, shownSky(w), shownDay(w), settings::fahrenheit(), v);
 }
 
 void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art)
@@ -329,30 +274,8 @@ void Gadget_WeatherArt(bool fresh, ui::screens::WeatherArt &art)
 }
 
 static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };
-static const char *const COUNT_LABELS[] = { N_("-1 MIN"), N_("+1 MIN"), N_("+5 MIN"), N_("+10 MIN"), "RESET" };
-static const char *countLabel(int i) { return i == 4 ? TCTX("count", "RESET") : T(COUNT_LABELS[i]); }
 
-void Gadget_TimerView(model::TimerView &v)
-{
-  using S = model::TimerView::State;
-  Phase ph = cp::egg().phase();
-  bool done = ph == Phase::Done;
-  v.state = ph == Phase::Running ? S::Running : ph == Phase::Paused ? S::Paused : done ? S::Done : S::Idle;
-  int32_t left_s = (cp::eggLeftMs() + 999) / 1000;
-  v.digits = mss(left_s);
-  if (v.digits.length() < 5) v.digits = " " + v.digits;
-  v.digits_lit = ph != Phase::Paused || blinkOn(400);
-  if (done && !blinkOn(300)) v.digits_lit = false;
-  v.state_lit = !done || blinkOn(300);
-  v.title = T("TIMER");
-  v.setting = std::string(T("SET ")) + mss(cp::egg().setS());
-  v.armed = cp::egg().setS() > 0;
-  v.state_line = ph == Phase::Running ? T("RUNNING") : ph == Phase::Paused ? T("PAUSED") :
-                 done ? T("TIME'S UP!") : v.armed ? T("TAP: START") : T("PICK A TIME");
-  int32_t total = std::max<int32_t>(1, cp::egg().setS() * 1000);
-  v.progress = ph == Phase::Idle ? 0 : done ? 1000 : std::clamp((int)(1000 * (1 - (float)cp::eggLeftMs() / total)), 0, 1000);
-  for (int i = 0; i < 5; i++) v.buttons[i] = countLabel(i);
-}
+void Gadget_TimerView(model::TimerView &v) { model::timerView(cp::egg(), cp::eggLeftMs(), nowMs(), v); }
 
 // The timer's legacy layer: the theme's picture (machines) and the rocket, redrawn only when it can have changed
 // (fresh: the canvas may hold another page; a theme switch; the launch running).
@@ -902,7 +825,7 @@ std::string Gadget_Command(const std::string &name, const std::string &arg)
            "{\"theme\":\"%s\",\"natural_scenes\":%s,\"radio\":\"%s\",\"station\":%d,\"station_name\":\"%s\",\"title\":\"%s\",\"volume\":%d,"
            "\"alarm\":\"%02d:%02d\",\"alarm_on\":%s,\"ringing\":%s,\"timer\":\"%s\",\"timer_state\":%d,\"accel\":[%.2f,%.2f,%.2f],%s}",
            theme::def().key, theme::naturalScenes() ? "true" : "false", RS[(int)Radio_State()], Radio_Station(), settings::station(Radio_Station()).name.c_str(), title.c_str(), Radio_Volume(), cp::alarm().hour,
-           cp::alarm().minute, cp::alarm().on ? "true" : "false", cp::alarm().ringing() ? "true" : "false", mss((cp::eggLeftMs() + 999) / 1000).c_str(), (int)cp::egg().phase(), ax, ay, az, radio_looks::status().c_str());
+           cp::alarm().minute, cp::alarm().on ? "true" : "false", cp::alarm().ringing() ? "true" : "false", model::mss((cp::eggLeftMs() + 999) / 1000).c_str(), (int)cp::egg().phase(), ax, ay, az, radio_looks::status().c_str());
   return json;
 }
 
