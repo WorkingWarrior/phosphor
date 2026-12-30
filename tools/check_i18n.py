@@ -267,7 +267,7 @@ class Check:
             if not re.search(r'^const ' + code.upper() + r' = \{', page, re.M): self.error(f'{self.rel(p)}: no "const {code.upper()} = {{" texts')
             if not re.search(r'^\s*' + code + r': \{', page, re.M): self.error(f'{self.rel(p)}: no "{code}: {{" in W')
         rows = re.search(r'const PAGES = \[(.*?)\];', page, re.S)
-        fw = dict(re.findall(r'\{ Mode::\w+, "(\w+)", N_\("([^"]*)"\)', self.read(self.find('Gadget.cpp'))))
+        fw = dict(re.findall(r'\{ Page::\w+, "(\w+)", N_\("([^"]*)"\)', self.read(self.find('ui_model.cpp'))))
         for row in re.findall(r'\[([^\[\]]*)\]', rows[1] if rows else ''):
             cells = re.findall(r"'([^']*)'", row)
             if len(cells) != 1 + len(self.codes):

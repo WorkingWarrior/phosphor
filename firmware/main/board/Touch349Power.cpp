@@ -25,7 +25,8 @@
 #include <string.h>
 #include <algorithm>
 #include <stdlib.h>
-#include "../pages/Gadget.h"
+#include "../model_host.h"
+#include "../../src/model/ui_model.h"
 #include "../../src/app/lang/Lang.h"
 #include "../../src/app/motion/Motion.h"
 #include "../../src/app/settings/Settings.h"
@@ -37,7 +38,7 @@ std::string Touch349Board::command(const std::string &name, const std::string &a
 {
   if (name == "touch") return injectTouch(arg);
   if (name == "battsim") return power_.battsim(arg);
-  return Gadget_Command(name, arg);
+  return model::pages::command(name, arg);
 }
 
 // Off: the picture collapses, the light goes out, the backlight supply is switched off; the board keeps running (Wi-Fi,
@@ -101,7 +102,7 @@ void Touch349Board::displayOffNow()
 
 void Touch349Board::notice(const char *title, const char *line) { showNotice(T(title), T(line)); }
 
-NightInputs Touch349Board::nightInputs(const DateTime &t) { return Gadget_NightInputs(t); }
+NightInputs Touch349Board::nightInputs(const DateTime &t) { return pagesNightInputs(t); }
 
 void Touch349Board::sensorsSleep(bool asleep) { Motion_Sleep(asleep); }
 

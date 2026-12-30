@@ -5,7 +5,7 @@
 // Mounted as a landscape strip: the firmware works in 640x172 and the driver rotates into the native portrait
 // panel. Frames are RGB565 little endian, row major.
 //
-// The bar runs as the retro desk gadget (main/pages/Gadget.h): swipe left/right = page, swipe up/down = volume, taps act on
+// The bar runs as the retro desk gadget (model/pages.cpp): swipe left/right = page, swipe up/down = volume, taps act on
 // the page. The two buttons on the back are the board's own: PWR (GPIO16) tap = screen off/on, hold 3 s = power off on
 // battery; BOOT (GPIO0) tap = next brightness step, hold 5 s = Wi-Fi reset; RESET restarts. Either button first stops a
 // ringing alarm. Touch never resets Wi-Fi: a palm resting on the glass must not wipe the setup.
@@ -18,11 +18,16 @@
 #include <freertos/semphr.h>
 #include "../../src/core/Board.h"
 #include "../../src/hal/i2c_bsp.h"
-#include "../pages/Gadget.h"
+#include "../../src/app/NightPolicy.h"
+#include "../../src/core/Board.h"
+#include "../../src/hal/i2c_bsp.h"
+#include "../../src/model/ui_model.h"
 #include "../../src/ui/runtime/gesture.h"
 #include "../../src/ui/fx/crt_transition.h"
 #include <algorithm>
 #include <string>
+
+using model::Page;  // the page vocabulary (model/ui_model.h)
 
 // Blends two RGB565 colors: w = 0 gives a, 256 gives b.
 static inline uint16_t mix565(uint16_t a, uint16_t b, int w)
@@ -73,7 +78,7 @@ class Touch349Board : public Board, private app::PowerHost {
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out);
   void tick(const DateTime &now);
-  uint32_t frameIntervalMs() const { return display_on_ ? Gadget_FrameMs(model::nav().page) : 0; }
+  uint32_t frameIntervalMs() const { return display_on_ ? model::pages::frameMs(model::nav().page) : 0; }
   uint32_t idleMs();
   void sleepIfDue();
   // "battsim" (Touch349Power.cpp) is the board's own; everything else is the gadget's.

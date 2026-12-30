@@ -21,8 +21,9 @@
 #include <esp_system.h>
 #include <algorithm>
 #include <esp_timer.h>
-#include "../pages/Apps.h"
-#include "../pages/Gadget.h"
+#include "../model_host.h"
+#include "../../src/model/ui_model.h"
+#include "../../src/ui/screens/page_art.h"
 #include "../../src/app/settings/Settings.h"
 #include "../../src/app/radio/Radio.h"
 #include "../../src/app/motion/Motion.h"
@@ -89,7 +90,7 @@ void Touch349Board::begin()
   light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
   prefs.end();
   power_.begin(this);
-  Gadget_Begin(canvas_, &i2c_, [](bool on) { hal::expander::setAmp(on); });
+  pagesBegin(canvas_, &i2c_, [](bool on) { hal::expander::setAmp(on); });
   if (touch_irq_) Motion_UseWakeInterrupt();
 }
 
@@ -112,7 +113,7 @@ void Touch349Board::initPanel()
     else diag::flushTimeout(us);
   };
   hooks.composed = [](uint32_t us) {  // a scene drawing itself in the refresh is content (render), not compose
-    uint32_t scene = Gadget_TakeSceneUs();
+    uint32_t scene = ui::screens::takeSceneUs();
     diag::frameComposed(us > scene ? us - scene : 0);
   };
   diag::setUiHeapSource([] {
@@ -324,15 +325,15 @@ void Touch349Board::ownSpeakerBeep(int hz, int ms)
 
 // Touch down/up into gestures for the gadget: horizontal swipe, vertical swipe, long press (fires while held), tap.
 // The classification is the pure gesture::Tracker (ui/runtime/gesture.h, host-tested); this delivers its results.
-static Gesture toGadget(gesture::Kind k)
+static model::Gesture toGadget(gesture::Kind k)
 {
   switch (k) {
-    case gesture::Kind::LongPress: return Gesture::LongPress;
-    case gesture::Kind::SwipeLeft: return Gesture::SwipeLeft;
-    case gesture::Kind::SwipeRight: return Gesture::SwipeRight;
-    case gesture::Kind::SwipeUp: return Gesture::SwipeUp;
-    case gesture::Kind::SwipeDown: return Gesture::SwipeDown;
-    default: return Gesture::Tap;
+    case gesture::Kind::LongPress: return model::Gesture::LongPress;
+    case gesture::Kind::SwipeLeft: return model::Gesture::SwipeLeft;
+    case gesture::Kind::SwipeRight: return model::Gesture::SwipeRight;
+    case gesture::Kind::SwipeUp: return model::Gesture::SwipeUp;
+    case gesture::Kind::SwipeDown: return model::Gesture::SwipeDown;
+    default: return model::Gesture::Tap;
   }
 }
 
@@ -340,20 +341,20 @@ static Gesture toGadget(gesture::Kind k)
 void Touch349Board::touchDown(int x, int y, int64_t ms)
 {
   gesture_.down(x, y, ms);
-  Apps_Touch(true, x, y);
-  if (Gadget_TouchDown(x, y)) gesture_.markUsed();
+  model::apps::touch(true, x, y);
+  if (model::pages::touchDown(x, y)) gesture_.markUsed();
 }
 
 void Touch349Board::touchMove(int x, int y, int64_t ms)
 {
-  if (gesture_.move(x, y, ms)) Gadget_Gesture(Gesture::LongPress, gesture_.x0(), gesture_.y0());
+  if (gesture_.move(x, y, ms)) model::pages::gesture(model::Gesture::LongPress, gesture_.x0(), gesture_.y0());
 }
 
 void Touch349Board::touchUp()
 {
-  Apps_Touch(false, gesture_.x(), gesture_.y());
+  model::apps::touch(false, gesture_.x(), gesture_.y());
   gesture::Kind k = gesture_.up();
-  if (k != gesture::Kind::None) Gadget_Gesture(toGadget(k), gesture_.x0(), gesture_.y0());
+  if (k != gesture::Kind::None) model::pages::gesture(toGadget(k), gesture_.x0(), gesture_.y0());
 }
 
 // "tap,x,y" (also hold, left, right, up, down, and the bare finger edges press and release) in screen pixels: a gesture
@@ -378,7 +379,7 @@ void Touch349Board::checkButtons(int64_t now_ms)
   for (app::Buttons::Event e : { app::Buttons::PwrHold, app::Buttons::PwrTap, app::Buttons::BootHold, app::Buttons::BootTap }) {
     if (!(ev & e)) continue;
     bool tap = e == app::Buttons::PwrTap || e == app::Buttons::BootTap;
-    switch (app::buttonResponse(e, tap && Gadget_ButtonPressed(), display_on_)) {
+    switch (app::buttonResponse(e, tap && model::pages::buttonPressed(), display_on_)) {
       case app::ButtonResponse::ScreenOn: setDisplayOn(true); break;
       case app::ButtonResponse::ScreenOff: setDisplayOn(false); break;
       case app::ButtonResponse::StepBrightness: stepBrightness(); break;
@@ -409,7 +410,7 @@ void Touch349Board::tick(const DateTime &now)
 {
   pumpTransition((esp_timer_get_time() / 1000));
   pollInput();
-  Gadget_Tick(now);
+  model::pages::tick(modelTime(now));
 }
 
 // The buttons every loop round, the glass every TOUCH_POLL_MS; with the screen off a touch only wakes it.

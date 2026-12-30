@@ -8,7 +8,7 @@ file(GLOB_RECURSE srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/../src/*.c" "${CM
 file(GLOB root_srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/board/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/pages/*.cpp")
 
 idf_component_register(
-  SRCS "main.cpp" "device_api.cpp" "scene_host.cpp" ${root_srcs} ${srcs}
+  SRCS "main.cpp" "device_api.cpp" "scene_host.cpp" "model_host.cpp" ${root_srcs} ${srcs}
   INCLUDE_DIRS "."
   PRIV_REQUIRES
     app_update esp_adc esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_ledc esp_driver_spi

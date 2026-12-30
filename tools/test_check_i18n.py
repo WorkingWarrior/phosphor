@@ -97,7 +97,7 @@ class CheckI18n(unittest.TestCase):
 
     def test_struct_key_missing(self):  # a text in a struct, translated with T(variable), marked with N_()
         self.edit(src('LangTr.cpp'), '  { "WI-FI", "WI-FI" },\n', '')
-        self.fails('LangTr.cpp', "no entry for 'WI-FI'", 'SettingsUi.cpp')
+        self.fails('LangTr.cpp', "no entry for 'WI-FI'", 'settings_items.cpp')
 
     def test_new_key_without_entries(self):
         self.edit(src('study.cpp'), 'T("BREAK")', 'T("SHORT BREAK")')

@@ -6,7 +6,11 @@
 
 #include <cstdint>
 
-namespace app::settings_menu {
+namespace model {
+struct SettingsView;
+}
+
+namespace model::settings_menu {
 
 constexpr int ROWS = 5;  // list rows on screen
 
@@ -36,4 +40,22 @@ int cycleStep(int minutes, int dir);
 // dir steps through n choices, wrapping.
 int wrapStep(int i, int dir, int n);
 
-}  // namespace app::settings_menu
+// ---------------------------------------------------------------------------------------------------------------------
+// The page itself (settings_items.cpp): the items, their values and what changing them does. Swipe up/down walks the
+// list; Help holds the gesture tutorial; Wi-Fi and About say where the phone settings live.
+// ---------------------------------------------------------------------------------------------------------------------
+
+void view(SettingsView &v);  // what the page shows (ui/screens/settings_screen draws it)
+const char *alert();  // the banner over the page (the Wi-Fi hold asking for a second hold), or nullptr
+void tap(int x, int y);
+void step(int dir);   // +1 = next item, -1 = previous
+void select(int item, int help_page = 0);  // HTTP /cmd menu: for screenshots
+void hold();          // long press: on the Wi-Fi view, "change Wi-Fi" (asks to hold again within 5 s)
+bool busy();          // something changes on its own (a lookup, a note): redraw often
+void tick();          // every loop: saves a city picked from the list once the stepping stops
+
+int cycleMin();       // auto page: minutes between the ambient pages, 0 = off
+bool holidays();      // holiday lights on the snow page: by the date (Dec 1 - Jan 6), always or never
+void setHolidays(int mode);  // 0 = by date, 1 = always, 2 = never
+
+}  // namespace model::settings_menu

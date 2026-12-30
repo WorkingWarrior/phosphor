@@ -1,7 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 // The system pages (batch 3e): information, message, pushed image, setup and notices are native screens
-// (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from main/pages/SettingsUi) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
+// (ui/screens/system_screen), the settings page too (ui/screens/settings_screen, its view from model/settings_menu) built from views made here; the runtime's Degraded mode (no LVGL) gets a plain text page
 // (ui/screens/degraded) drawn into the canvas instead. The brightness, volume and banner
 // overlays follow the board's state (syncOverlays).
 
@@ -22,9 +22,11 @@
 #include "../../src/ui/theme/styles.h"
 #include "../../src/core/net.h"
 
-#include "../pages/Apps.h"
 #include "../../src/app/settings/Settings.h"
-#include "../pages/SettingsUi.h"
+#include "../../src/model/settings_menu.h"
+#include "../../src/model/ui_model.h"
+#include "../../src/ui/screens/page_art.h"
+#include "../model_host.h"
 #include "../pages/Theme.h"
 #include "../../src/hal/weekday.h"
 
@@ -140,7 +142,7 @@ static void degradedInfo(uint16_t *cv, const DateTime &now)
 static void degradedSettings(uint16_t *cv)
 {
   model::SettingsView v;
-  SettingsUi_View(v);
+  model::settings_menu::view(v);
   std::string text = v.panel == model::SettingsView::Panel::Value ? v.what + "\n" + v.value + "\n" + v.note
                                                                    : v.lines[0] + "\n" + v.lines[1] + "\n" + v.lines[2] + "\n" + v.lines[3];
   degradedPage(cv, v.panel == model::SettingsView::Panel::Value ? v.rows[v.sel - v.top] : v.title, text, std::string());
@@ -177,7 +179,7 @@ void Touch349Board::render(const DateTime &now)
 bool Touch349Board::renderNative(const DateTime &now)
 {
   ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
-  if (int g = Gadget_Gallery()) {
+  if (int g = model::pages::gallery()) {
     if (!ui::screens::gallery(g == 2)) return false;
     if (display_on_) ui::commit();
     return true;
@@ -197,51 +199,52 @@ bool Touch349Board::renderNative(const DateTime &now)
     overlays = false;  // a picture as it was sent (the brightness overlay still shows over it)
   } else if (model::nav().page == Page::Settings) {
     model::SettingsView v;
-    SettingsUi_View(v);
+    model::settings_menu::view(v);
     ui::screens::settings(v);
   } else if (model::nav().page == Page::Timer) {
     model::TimerView v;
-    Gadget_TimerView(v);
+    model::pages::timerView(v);
     bool changed = false;
-    const uint16_t *art = Gadget_TimerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
+    const uint16_t *art = ui::screens::timerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
     ui::screens::timer(v, art, changed);
   } else if (model::nav().page == Page::Weather) {
     model::WeatherView v;
-    Gadget_WeatherView(v);
-    if (Gadget_ForecastOn()) {
+    model::pages::weatherView(v);
+    if (model::pages::forecastOn()) {
       ui::screens::forecast(v);
     } else {
       ui::screens::WeatherArt art;
-      Gadget_WeatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
+      ui::screens::weatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
       ui::screens::weather(v, art);
     }
   } else if (model::nav().page == Page::Tools || model::nav().page == Page::Play) {
-    if (Apps_Count(model::nav().page) == 0) {  // /page play while no game is listed
+    if (model::apps::count(model::nav().page) == 0) {  // /page play while no game is listed
       model::nav().page = Page::Clock;
       state.dirty = true;
       return true;
     }
     model::MenuView v;
-    Apps_MenuView(model::nav().page, v);
+    model::apps::menuView(model::nav().page, v);
     ui::screens::menu(v);
   } else if (model::nav().page == Page::App) {
     model::ToolView v;
-    if (Apps_ToolView(v)) ui::screens::tool(v);
-    else if (!Apps_Show()) return false;
-  } else if (Gadget_IsScene(model::nav().page)) {
+    if (model::apps::toolView(v)) ui::screens::tool(v);
+    else if (!ui::screens::app()) return false;
+  } else if (model::pages::isScene(model::nav().page)) {
     model::SceneView v;
-    Gadget_SceneView(now, v);
-    ui::screens::scene(v, Gadget_SceneArt());
+    ui::screens::sceneView(modelTime(now), v);
+    ui::screens::scene(v, ui::screens::sceneArt());
   } else if (model::nav().page == Page::Radio) {
     model::RadioView v;
-    Gadget_RadioView(now, v);
+    model::pages::radioView(modelTime(now), v);
+    ui::screens::radioStep(v);
     ui::screens::RadioArt art;
-    Gadget_RadioArt(ui::screens::current() != ui::screens::Kind::Radio, art);
+    ui::screens::radioArt(ui::screens::current() != ui::screens::Kind::Radio, art);
     ui::screens::radio(v, art);
   } else {
     model::ClockView v;
-    Gadget_ClockView(now, v);
-    ui::screens::clock(v, Gadget_ClockArt());
+    model::pages::clockView(modelTime(now), v);
+    ui::screens::clock(v, ui::screens::clockArt());
   }
   presentNative(overlays);
   return true;
@@ -270,7 +273,7 @@ void Touch349Board::syncOverlays(bool native)
   }
   int volume = -1;
   std::string banner;
-  if (native) Gadget_Overlays(volume, banner);
+  if (native) model::pages::overlays(volume, banner);
   if (volume >= 0) ui::components::volumeShow(*ui::screens::themeDef(), volume, T("VOL"));
   else ui::components::volumeHide();
   if (!banner.empty()) ui::components::bannerShow(*ui::screens::themeDef(), banner.c_str());

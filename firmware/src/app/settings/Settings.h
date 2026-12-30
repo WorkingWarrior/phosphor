@@ -46,6 +46,7 @@ constexpr int MAX_STATIONS = 60;
 void begin();                                // mount the file system, load the file or the defaults
 std::string text();                               // all settings in the file format
 bool apply(const std::string &body, std::string &err); // parse, check, save, take effect
+void applyOrWarn(const std::string &body);  // apply, an error only logged (the on-device pages' own lines)
 uint32_t version();                          // goes up on every apply (weather refetches, radio reloads)
 
 // All settings, as the file holds them. Other tasks than the main loop read them only through snapshot().

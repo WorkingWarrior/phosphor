@@ -9,8 +9,6 @@
 #include "alarm.h"
 #include "egg_timer.h"
 
-struct DateTime;
-
 namespace app::clock_play {
 
 int64_t nowMs();  // monotonic ms
@@ -36,7 +34,7 @@ void saveAlarm();       // the alarm, the station and the volume
 Alarm &alarm();
 void startAlarm();      // rings now (by hand)
 void stopAlarm();
-void alarmTick(const DateTime &now);
+void alarmTick(int year, int month, int day, int hour, int minute);  // every loop, with the time of day
 
 // The page the alarm (ringing: the clock) or the timer (finished: the timer page) puts on screen; the UI model takes
 // it once and shows it until further notice.

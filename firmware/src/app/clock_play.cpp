@@ -102,11 +102,11 @@ void startAlarm()
   alarmStarted();
 }
 
-void alarmTick(const DateTime &now)
+void alarmTick(int year, int month, int mday, int hour, int minute)
 {
-  int day = now.year * 400 + now.month * 32 + now.day;
+  int day = year * 400 + month * 32 + mday;
   bool stream = radio_by_alarm && Radio_State() == RadioState::Playing;
-  uint8_t ev = clock_alarm.tick(now.hour, now.minute, day, nowMs(), stream);
+  uint8_t ev = clock_alarm.tick(hour, minute, day, nowMs(), stream);
   if (ev & Alarm::Start) alarmStarted();
   if (ev & Alarm::Stop) stopAlarm();
   if (ev & Alarm::Beep) Radio_Beep(1046, 140, 3, 90);  // no stream: plain beeps

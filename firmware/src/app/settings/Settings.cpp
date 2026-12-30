@@ -325,6 +325,12 @@ bool apply(const std::string &body, std::string &err)
   return true;
 }
 
+void applyOrWarn(const std::string &body)
+{
+  std::string err;
+  if (!apply(body, err)) ESP_LOGW("settings", "%s", err.c_str());
+}
+
 uint32_t version() { return ver.load(std::memory_order_acquire); }
 lang::Id language() { return cur.language; }
 bool h24() { return cur.h24; }

@@ -3,7 +3,7 @@
 #include "../src/app/radio/Radio.h"
 #include "../src/app/settings/Settings.h"
 #include "../src/app/weather/Weather.h"
-#include "pages/SettingsUi.h"
+#include "../src/model/settings_menu.h"
 #include "../src/ui/scenes/host.h"
 
 static bool raining()
@@ -25,7 +25,7 @@ static const scenes::Host HOST = {
   settings::longMin,
   settings::version,
   raining,
-  SettingsUi_Holidays,
+  model::settings_menu::holidays,
   [](const char *key) { return T(key); },
 };
 

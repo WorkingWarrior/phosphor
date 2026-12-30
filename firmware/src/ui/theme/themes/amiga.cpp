@@ -10,7 +10,7 @@ const Rgb CHROME[] = { rgb(255, 255, 255), rgb(255, 255, 238), rgb(255, 238, 204
                        rgb(255, 187, 102), rgb(170, 68, 68),   rgb(238, 119, 119), rgb(221, 85, 136),
                        rgb(204, 85, 153),  rgb(170, 68, 153),  rgb(136, 51, 136),  rgb(119, 51, 136) };
 const Rgb HOT[] = { rgb(255, 153, 0) };
-// The blackjack wall's copper sky: deep red through orange to blue (legacy GameBlackjack.cpp).
+// The blackjack wall's copper sky: deep red through orange to blue (legacy blackjack screen).
 const Rgb COPPER[] = { rgb(68, 0, 68),     rgb(119, 0, 68),    rgb(170, 34, 34),
                        rgb(221, 85, 0),    rgb(255, 136, 0),   rgb(255, 187, 68),
                        rgb(255, 221, 136), rgb(136, 187, 221), rgb(68, 136, 204) };

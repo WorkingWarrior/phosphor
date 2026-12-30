@@ -2,7 +2,7 @@
 
 // When the bar may go into its night light sleep, and for how long it may sleep before it has to look again. Plain
 // functions of their inputs, no hardware and no globals, so the host test (firmware/test/night_policy_host_test.cpp)
-// runs the same code as the board. Gadget_NightInputs() fills the inputs from the gadget's state, the power manager
+// runs the same code as the board. pagesNightInputs() (main/model_host) fills the inputs from the pages' state, the power manager
 // (app/power.cpp) asks it before and after every light-sleep step.
 
 #include <algorithm>

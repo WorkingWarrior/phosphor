@@ -1,8 +1,8 @@
-// Host test of the settings page's interaction rules (app/settings_menu).
-//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/settings_menu_test firmware/test/settings_menu_host_test.cpp firmware/src/app/settings_menu.cpp && /tmp/settings_menu_test
+// Host test of the settings page's interaction rules (model/settings_menu).
+//   g++ -std=c++17 -O1 -Wall -Wextra -fsanitize=address,undefined -I firmware/src -o /tmp/settings_menu_test firmware/test/settings_menu_host_test.cpp firmware/src/model/settings_menu.cpp && /tmp/settings_menu_test
 #include <cstdio>
 
-#include "app/settings_menu.h"
+#include "model/settings_menu.h"
 
 static int fails = 0;
 #define CHECK(cond, ...)                                   \
@@ -15,7 +15,7 @@ static int fails = 0;
     }                                                      \
   } while (0)
 
-using namespace app::settings_menu;
+using namespace model::settings_menu;
 
 static void list()
 {

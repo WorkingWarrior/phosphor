@@ -1,6 +1,6 @@
 #include "settings_menu.h"
 
-namespace app::settings_menu {
+namespace model::settings_menu {
 
 namespace {
 constexpr uint8_t CYCLES[] = { 0, 1, 5, 15 };
@@ -48,4 +48,4 @@ int cycleStep(int minutes, int dir)
 
 int wrapStep(int i, int dir, int n) { return n > 0 ? ((i + dir) % n + n) % n : 0; }
 
-}  // namespace app::settings_menu
+}  // namespace model::settings_menu
