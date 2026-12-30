@@ -629,7 +629,7 @@ address), so **no [HW] evidence exists for stage 4**; every [HW] item below is a
 | Host tests | `ui_cmd_host_test` (sequential, plus a 20 000-iteration two-thread race of claim/cancel/finish) under ASan+UBSan and TSan; `crt_transition_host_test` under ASan+UBSan. All CI host steps pass locally |
 | `Board` reduced to HAL | **Done: removed** (521ddef). See "Stages 4 and 5: the board code dissolved" below |
 | Buttons -> `app/`, night sleep -> `app/power`, `ui::suspend/resume` | **Done.** `app::Buttons`/`app::buttonResponse` (e4a1d9c, host-tested) and `app::keys` (sampling and acting, 521ddef); `app::Power` over `hal/sleep` and `hal/usb` with `main/device_host.cpp` as its `PowerHost`; `ui::suspend/resume` (231f231) at display off/on, now called by `app::display` |
-| [HW] smoke (`/page`, `/cmd`, `/text`, `/image`, `/screen` during an animated page; PWR tap off/on with the transition; touch wakes a dark screen without acting) | **Open** (board not connected) |
+| [HW] smoke (`/page`, `/cmd`, `/text`, `/image`, `/screen` during an animated page; PWR tap off/on with the transition; touch wakes a dark screen without acting) | **HTTP part done** at 521ddef, 2026-12-30 (see "[HW] smoke at 521ddef" below). **Open:** PWR tap, touch wake (need a hand at the board); the OTA upload of the same build is not run on the owner's board |
 | [HW] OTA of the same build while the clock animates | **Open**, and not to be run on the owner's board without their go-ahead |
 | [CLOSURE] items of stage 4 | Open (stage 6) |
 
@@ -657,7 +657,7 @@ App image 0x1ea200 (end of 3e) -> 0x1eb1f0 after DeviceApi (+4 KB: queue, reply 
 | `Mode::AquariumNight`, `/page aquarium-night` | Kept (not declared dead by the owner) |
 | No `theme::current`/theme ids in `ui/screens`, `ui/components` | **Done.** The theme reaches every screen and overlay as a parameter (`screens::setTheme(const ThemeDef &)`, 8f841e0); what the screens did per theme is data in `ThemeDef.looks` (`theme_def.h` `Looks`: clock, timer, weather, menu, scene, runner, radio, blackjack; d98579f, 83208fa). Enforced by `check_layers.py --strict` (3416753; an injected `theme::currentId()` fails with exit 1). [HOST] pixel identity: `tools/ui_render/render.sh` (1e9f69d) renders 190 frames (every screen and state in the four themes and a switch back) with LVGL built from the firmware's sdkconfig; all 190 hashes identical before and after each of these commits |
 | Size vs baseline | App image 0x1eb530 (end of the stage 4 work above) -> 0x1eb6d0 (+416 B: the looks tables) -> 0x1ec0e0 at 521ddef (+2 576 B over the rest of stage 5); 0x1fcb80 before 3e, 0x1ea200 at its end. Build 0 warnings, `check_layers.py` 0 violations |
-| [HW] smoke: every page once in one theme | **Open.** The last [HW] run was a USB boot smoke at 231f231 (boot, panel, LVGL up); the page tests need HTTP, and the board did not join the Wi-Fi then (`AUTH_EXPIRE` at the router; 88b05e7 retries the saved network before opening the portal) |
+| [HW] smoke: every page once in one theme | **Done** at 521ddef, 2026-12-30: `tools/hil/capture_screens.py --themes atari`, 93 captures, 0 failures, every page, app, settings item, sky and the message page drawn as in the stage 0 set (inspected; menu-05 and menu-11 show the owner's city and network and stay out of the repository) |
 
 ### Stages 4 and 5: the board code dissolved [HOST]
 
@@ -685,10 +685,34 @@ steps pass locally; `check_i18n.py` 0 errors (282 keys); `check_nvs_keys.py` mat
 namespaces + plog). The moved code keeps its order and timings (collapse 10 frames at 21 ms, fade 100 ms, level overlay
 1.5 s, touch poll 30 ms, loop idle at most 50 ms). Not checked on hardware: every [HW] item of stages 4 and 5 is open.
 
+### [HW] smoke at 521ddef (2026-12-30)
+
+Board V2 (`v2 te=18`), USB powered, app 521ddef flashed with `app-flash`, home Wi-Fi (RSSI -28 dBm), HIL lock held.
+
+| Check | Result |
+|---|---|
+| Boot | Up in about 9 s, no panic; `Core dump data check failed` at boot predates this work (an empty core dump partition) |
+| Wi-Fi | The 2026-12-29 outage was the router: the board joined a phone hotspot through Improv over USB (auth, association, DHCP; weather, NTP and the update check worked) and the home network after the owner reset the router. NVS backed up before and written back after, read back identical |
+| Every screen, one theme (atari) | 93 captures, 0 failures (`capture_screens.py`) |
+| `/image` then `/screen` | 220 160 B back, byte-identical to the frame sent; a short upload answers 400 |
+| Concurrent HTTP on an animated page (aquarium): 8 `/screen`, 40 `/status`, 40 `/cmd state`, 40 `/page` switches, four clients at once, twice | 256/256 answered 200, no reset; `/status` p50 0.13 s, `/screen` p50 2.1–2.2 s (max 16 s when queued behind other `/screen`s); with six clients and a 10 s client timeout requests time out while `/screen`s queue (one HTTP task), the board stays up |
+| `/display` 0 then 1 on the aquarium | No frame rendered, composed or pushed in 11 s off; frames resume after on |
+| `/brightness` 50, 80 | Applied and read back |
+| Radio, station 5, with page switches and three `/screen` reads | Plays; underruns 0, dry 0 |
+| Memory | PSRAM free 6 459 616 B after all pages were visited, unchanged over a second load run (one-time caches, no leak). Internal heap minimum 13 248 B while the radio played and `/screen` ran (17 672 B without the radio); main task stack 2 064 B free |
+| Owner's state after the run | Theme atari, page clock, station 5, radio off, volume 100, brightness 80 |
+
+Seen and not changed: `/page aquarium-night` shows the clock. `AquariumNight` has never had a screen (the stage 0
+capture was blank, the native fall-back is the clock); the name stays until the owner declares it dead.
+
+Open, need a hand at the board: PWR tap off/on with the transition; a touch on the dark screen wakes it and does
+nothing else; BOOT brightness steps with the level overlay. [CLOSURE]: night sleep on battery, alarm and timer with the
+screen off, OTA and asset upload frame cadence (not on the owner's board without consent).
+
 ### Regressions and risks after stage 5
 
 | Item | State |
 |---|---|
-| The device's behaviour was moved, not rewritten, but no [HW] run covers 521ddef | PWR tap off/on with the transition, touch wake without acting, night sleep wake-up (`wokeByHand` now `ui::touchWoke` + `app::keys`), brightness steps: [HW] open |
+| The device's behaviour was moved, not rewritten | [HW] at 521ddef covers HTTP, pages, `/display` off/on and brightness; PWR tap off/on with the transition, touch wake without acting, BOOT brightness steps and night sleep wake-up are still open |
 | `/brightness` and `/display` never answer "unsupported" any more | The 3.49 always had both controls; the `-1` path existed only for a board without them |
 | A frame buffer that does not fit at boot | Same as before: logged, and nothing after it is started (`deviceBegin` returns false) |
