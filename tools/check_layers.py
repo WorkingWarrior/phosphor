@@ -4,7 +4,7 @@
 Each file under firmware/src/{hal,core,app,model,ui} and firmware/main belongs to a layer by its path. Its
 #include lines (resolved against the including file, then firmware/src) must point only where the rules table of
 02 section 2 allows. Files outside these layers would not be checked; they are counted as unlayered (none since GUI
-refactor stage 5 moved the board code into firmware/main).
+refactor stage 5 dissolved the board code into the layers and firmware/main).
 
 Also the theme rule of 02 section 4.9 (the stage 5 gate): ui/screens and ui/components read the theme they are given
 and its looks; they never ask which theme is on (theme::current(), theme::currentId(), theme ids or keys).

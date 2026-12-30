@@ -108,6 +108,8 @@ jobs:
           /tmp/ui_fx_test
           python3 tools/test_check_nvs_keys.py
           python3 tools/check_nvs_keys.py
+          # Include directions of the layered code and the theme rule (architecture/gui-lvgl/02-target-architecture.md
+          # sections 2 and 4.9): a violation fails the job, as it stops build.sh.
           python3 tools/test_check_layers.py
           python3 tools/check_layers.py --strict
           python3 tools/check_layout.py

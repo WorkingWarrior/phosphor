@@ -33,8 +33,8 @@ VERSION="${PHOSPHOR_VERSION:-$(git describe --tags --always 2>/dev/null || echo 
 python3 tools/check_i18n.py
 # The NVS namespaces, keys and value types (tools/check_nvs_keys.py): a change would lose the owner's settings on update.
 python3 tools/check_nvs_keys.py
-# Include directions of the layered code (architecture/gui-lvgl/02-target-architecture.md section 2): a violation
-# stops the build.
+# Include directions of the layered code and the theme rule (architecture/gui-lvgl/02-target-architecture.md sections 2
+# and 4.9): a violation stops the build.
 python3 tools/check_layers.py --strict
 
 command -v idf.py >/dev/null || { echo "idf.py not found: set up ESP-IDF v6.1 first (. \$IDF_PATH/export.sh)"; exit 1; }
