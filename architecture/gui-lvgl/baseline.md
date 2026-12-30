@@ -629,7 +629,7 @@ address), so **no [HW] evidence exists for stage 4**; every [HW] item below is a
 | Host tests | `ui_cmd_host_test` (sequential, plus a 20 000-iteration two-thread race of claim/cancel/finish) under ASan+UBSan and TSan; `crt_transition_host_test` under ASan+UBSan. All CI host steps pass locally |
 | `Board` reduced to HAL | **Done: removed** (521ddef). See "Stages 4 and 5: the board code dissolved" below |
 | Buttons -> `app/`, night sleep -> `app/power`, `ui::suspend/resume` | **Done.** `app::Buttons`/`app::buttonResponse` (e4a1d9c, host-tested) and `app::keys` (sampling and acting, 521ddef); `app::Power` over `hal/sleep` and `hal/usb` with `main/device_host.cpp` as its `PowerHost`; `ui::suspend/resume` (231f231) at display off/on, now called by `app::display` |
-| [HW] smoke (`/page`, `/cmd`, `/text`, `/image`, `/screen` during an animated page; PWR tap off/on with the transition; touch wakes a dark screen without acting) | **HTTP part done** at 521ddef, 2026-12-30 (see "[HW] smoke at 521ddef" below). **Open:** PWR tap, touch wake (need a hand at the board); the OTA upload of the same build is not run on the owner's board |
+| [HW] smoke (`/page`, `/cmd`, `/text`, `/image`, `/screen` during an animated page; PWR tap off/on with the transition; touch wakes a dark screen without acting) | **Done** at 521ddef, 2026-12-30 (see "[HW] smoke at 521ddef" below): HTTP by script, PWR tap and touch wake by the owner at the board. The OTA upload of the same build is not run on the owner's board |
 | [HW] OTA of the same build while the clock animates | **Open**, and not to be run on the owner's board without their go-ahead |
 | [CLOSURE] items of stage 4 | Open (stage 6) |
 
@@ -700,19 +700,21 @@ Board V2 (`v2 te=18`), USB powered, app 521ddef flashed with `app-flash`, home W
 | `/brightness` 50, 80 | Applied and read back |
 | Radio, station 5, with page switches and three `/screen` reads | Plays; underruns 0, dry 0 |
 | Memory | PSRAM free 6 459 616 B after all pages were visited, unchanged over a second load run (one-time caches, no leak). Internal heap minimum 13 248 B while the radio played and `/screen` ran (17 672 B without the radio); main task stack 2 064 B free |
-| Owner's state after the run | Theme atari, page clock, station 5, radio off, volume 100, brightness 80 |
+| PWR tap off/on, touch on the dark screen, BOOT presses (owner at the board) | All three as specified: the CRT transition both ways, the touch only wakes, BOOT steps the brightness with the level overlay |
+| Night sleep (temporary settings: custom window of 6 min starting now, `sleep=2` so USB does not block, `sleep_after=30`; the owner's settings saved before and written back after, read back identical) | Power log: `NightStart` and `SleepEnter` 10:03:04; `SleepExit` 10:08:00 with cause Policy (end of the night), 295 s asleep, 10 timer steps, 0 stray wake-ups; `NightEnd`; no reset. HTTP answered again 12 s after the exit |
+| HTTP latency late in the run | `/status` p50 0.9 s (0.13 s earlier, 0.04 s on a quiet board) and about 15–50 % ping loss, the same after the sleep and after a fresh boot, at the same RSSI (-28 dBm): the link, not the sleep. Not investigated further (router reset an hour before; the owner's phone hotspot was on the same channel 1) |
+| Owner's state after the run | Theme atari, page clock, station 5, radio off, volume 100, brightness 80 (the BOOT test had left 75), settings as before |
 
 Seen and not changed: `/page aquarium-night` shows the clock. `AquariumNight` has never had a screen (the stage 0
 capture was blank, the native fall-back is the clock); the name stays until the owner declares it dead.
 
-Open, need a hand at the board: PWR tap off/on with the transition; a touch on the dark screen wakes it and does
-nothing else; BOOT brightness steps with the level overlay. [CLOSURE]: night sleep on battery, alarm and timer with the
-screen off, OTA and asset upload frame cadence (not on the owner's board without consent).
+Open, all [CLOSURE] (stage 6): night sleep on battery and left by touch, PWR and BOOT, with Wi-Fi back; alarm and timer
+with the screen off; OTA and asset upload frame cadence (not on the owner's board without consent).
 
 ### Regressions and risks after stage 5
 
 | Item | State |
 |---|---|
-| The device's behaviour was moved, not rewritten | [HW] at 521ddef covers HTTP, pages, `/display` off/on and brightness; PWR tap off/on with the transition, touch wake without acting, BOOT brightness steps and night sleep wake-up are still open |
+| The device's behaviour was moved, not rewritten | [HW] at 521ddef covers HTTP, pages, `/display` off/on, brightness, PWR tap with the transition, touch wake, BOOT steps and a night sleep left by the clock. Night sleep left by touch or a button, and on battery, is [CLOSURE] |
 | `/brightness` and `/display` never answer "unsupported" any more | The 3.49 always had both controls; the `-1` path existed only for a board without them |
 | A frame buffer that does not fit at boot | Same as before: logged, and nothing after it is started (`deviceBegin` returns false) |
