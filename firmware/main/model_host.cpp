@@ -3,6 +3,8 @@
 #include "model_host.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <cctype>
+#include <cstdlib>
 #include <esp_timer.h>
 #include "../src/app/clock_play.h"
 #include "../src/app/lang/Lang.h"
@@ -20,9 +22,11 @@
 #include "../src/ui/scenes/px.h"
 #include "../src/ui/scenes/study.h"
 #include "../src/ui/scenes/surface.h"
-#include "../src/ui/screens/page_art.h"
+#include "../src/ui/scenes/page_art.h"
+#include "../src/ui/screens/pages.h"
 #include "board/Touch349Board.h"
-#include "pages/Theme.h"
+#include "../src/app/settings/ThemePref.h"
+#include "../src/ui/theme/theme_def.h"
 
 namespace cp = app::clock_play;
 
@@ -41,12 +45,36 @@ static void resetWifi()
   Net_ResetWifi();
 }
 
+// The theme: the UI's (ui/theme), saved by app/settings/ThemePref by key, so the list can change without moving
+// anyone's choice.
+namespace th = ui::theme;
+
+static const th::ThemeDef &themeDef() { return th::def(th::inUse()); }
+
+static void themeUse(th::Id id)
+{
+  if ((int)id >= th::COUNT) return;
+  theme_pref::setKey(th::def(id).key);
+  th::use(id, theme_pref::natural());
+}
+
+static void themeStep(int dir) { themeUse((th::Id)(((int)th::inUse() + dir + th::COUNT) % th::COUNT)); }
+
+// A key (case-insensitive) or an index; false when unknown.
 static bool themeSet(const std::string &name)
 {
-  theme::Id t = theme::fromName(name);
-  if (t >= theme::COUNT) return false;
-  theme::set(t);
+  th::Id id = th::fromKey(name.c_str());
+  if ((int)id >= th::COUNT && name.length() && isdigit((unsigned char)name[0]) && atol(name.c_str()) < th::COUNT)
+    id = (th::Id)atol(name.c_str());
+  if ((int)id >= th::COUNT) return false;
+  themeUse(id);
   return true;
+}
+
+static void setNatural(bool on)
+{
+  theme_pref::setNatural(on);
+  th::use(th::inUse(), on);
 }
 
 static const model::Host HOST = {
@@ -66,13 +94,13 @@ static const model::Host HOST = {
   []() { return board().displayOn(); },
   []() { return board().dimLevel(); },
   [](int pct) { board().setDim(pct); },
-  []() { return theme::def().key; },
-  []() { return theme::def().name; },
-  [](int dir) { theme::set((theme::Id)((theme::current() + dir + theme::COUNT) % theme::COUNT)); },
+  []() { return themeDef().key; },
+  []() { return themeDef().name; },
+  themeStep,
   themeSet,
-  theme::naturalScenes,
-  theme::setNaturalScenes,
-  ui::screens::clockFrameMs,
+  theme_pref::natural,
+  setNatural,
+  scenes::clockFrameMs,
   ui::screens::sceneTap,
   ui::screens::sceneHold,
   ui::screens::sceneTick,
@@ -94,8 +122,10 @@ void pagesBegin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   cp::begin();
   px::begin();
   int old_theme = cp::oldTheme();  // pre-1.1 scene colors, migrated once
-  theme::begin(old_theme);
+  theme_pref::begin(old_theme);
   if (old_theme >= 0) cp::dropOldTheme();
+  th::Id id = th::fromKey(theme_pref::key().c_str());
+  th::use((int)id < th::COUNT ? id : th::Id::Vfd, theme_pref::natural());
   cp::loadAlarmAndTimer();
   Radio_Begin(bus, amp);
   Radio_SetVolume(cp::savedVolume());

@@ -5,7 +5,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
   set(glob_opts CONFIGURE_DEPENDS)
 endif()
 file(GLOB_RECURSE srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/../src/*.c" "${CMAKE_CURRENT_LIST_DIR}/../src/*.cpp")
-file(GLOB root_srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/board/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/pages/*.cpp")
+file(GLOB root_srcs ${glob_opts} "${CMAKE_CURRENT_LIST_DIR}/board/*.cpp")
 
 idf_component_register(
   SRCS "main.cpp" "device_api.cpp" "scene_host.cpp" "model_host.cpp" ${root_srcs} ${srcs}

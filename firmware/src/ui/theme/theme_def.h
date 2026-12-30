@@ -176,4 +176,10 @@ const ThemeDef &def(Id id);
 // By key, case-insensitive; COUNT when unknown.
 Id fromKey(const char *key);
 
+// The theme in use (02 5.5): the screens are built for it and the pixel scenes draw in its look; natural: the VFD's
+// scenes in their natural colors. The composition root sets it from the saved choice (app/settings/ThemePref).
+// current.cpp, on the device only.
+void use(Id id, bool natural);
+Id inUse();
+
 }  // namespace ui::theme

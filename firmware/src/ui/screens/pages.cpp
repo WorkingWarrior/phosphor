@@ -1,7 +1,6 @@
 #ifdef BOARD_TOUCH349
 
-#include "page_art.h"
-#include <cstdio>
+#include "pages.h"
 #include <cstring>
 #include <algorithm>
 #include <string>
@@ -11,19 +10,15 @@
 #include "../scenes/fishtank.h"
 #include "../scenes/hourglass.h"
 #include "../scenes/lava.h"
-#include "../scenes/look.h"
+#include "../scenes/page_art.h"
 #include "../scenes/px.h"
 #include "../scenes/radio_art.h"
-#include "../scenes/retro_scene.h"
-#include "../scenes/rocket.h"
 #include "../scenes/runner_world.h"
 #include "../scenes/seaside.h"
-#include "../scenes/sky.h"
 #include "../scenes/snowglobe.h"
 #include "../scenes/study.h"
 #include "../scenes/surface.h"
 #include "../scenes/wave.h"
-#include "../scenes/weather_art.h"
 #include "menu_screen.h"
 #include "screens.h"
 #include "settings_screen.h"
@@ -33,24 +28,9 @@ namespace ui::screens {
 
 using model::Page;
 
-namespace {
-
-int64_t nowMs() { return esp_timer_get_time() / 1000; }
-scenes::Machine machine() { return scenes::look().id; }
-
-}  // namespace
-
 // ---------------------------------------------------------------------------------------------------------------------
-// Clock, radio, weather, timer
+// Radio
 // ---------------------------------------------------------------------------------------------------------------------
-
-const uint16_t *clockArt()
-{
-  if (machine() == scenes::VFD || machine() == scenes::C64) return nullptr;
-  return RetroWorld_Draw() ? surface::pixels() : nullptr;
-}
-
-uint32_t clockFrameMs() { return machine() == scenes::C64 ? 50 : 0; }
 
 void radioStep(model::RadioView &v)
 {
@@ -59,64 +39,6 @@ void radioStep(model::RadioView &v)
   scenes::radioSpectrum(in.bands, v.level, v.peak);
   if (in.vu) scenes::radioVu(in.rms, v.needle);
   else scenes::radioNeedles(v.needle);
-}
-
-void radioArt(bool fresh, RadioArt &art)
-{
-  static uint16_t cells[26 * 32];
-  static scenes::Machine last_theme = scenes::VFD;
-  static bool world = false;  // the backdrop is the moving world (no radio picture in the pack)
-  art.picture = nullptr;
-  if (machine() == scenes::AMIGA) {
-    art.picture_changed = fresh || last_theme != scenes::AMIGA || world;
-    if (art.picture_changed) {
-      world = !RetroPicture_Draw("radio_amiga");
-      if (world && !RetroWorld_Draw()) surface::clear(scenes::look().pal.bg);
-    }
-    art.picture = surface::pixels();
-  }
-  last_theme = machine();
-  model::pages::RadioArtIn in = model::pages::radioArt();
-  scenes::RadioBeat beat = { in.beat_on, in.bpm, in.phase, in.beats };
-  art.companion = scenes::radioCompanion(in.slot, in.playing, beat, nowMs(), cells, art.unlit, art.glow_key, art.glow) ? cells : nullptr;
-}
-
-void weatherArt(bool fresh, WeatherArt &art)
-{
-  static uint16_t sky[scenes::SKY_ROWS][scenes::SKY_COLS];  // the VFD's sky cells (ui/scenes/sky.h)
-  model::Sky s;
-  bool day;
-  model::pages::weatherSky(s, day);
-  if (machine() == scenes::VFD) {
-    scenes::skyCells(sky, s, day, (uint32_t)nowMs());
-    art.sky = &sky[0][0];
-    art.sky_unlit = scenes::look().pal.faint;
-    art.glow_key[0] = scenes::look().pal.lit;
-    art.glow_key[1] = scenes::look().pal.hot;
-    art.glow[0] = scenes::look().pal.halo;
-    art.glow[1] = scenes::look().pal.hoth;
-    return;
-  }
-  art.picture = scenes::weatherArt(s, day, fresh, art.picture_changed);
-}
-
-const uint16_t *timerArt(bool fresh, bool &changed)
-{
-  static int last_theme = -1;
-  static bool last_done = false;
-  uint32_t launch;
-  bool done = model::pages::timerDone(launch);
-  bool launching = done && launch < 4000;
-  changed = fresh || machine() != last_theme || done != last_done || launching;
-  if (changed) {
-    auto id = machine();
-    const char *pic = id == scenes::C64 ? "timer_c64" : id == scenes::AMIGA ? "timer_amiga" : id == scenes::ATARI ? "timer_atari" : nullptr;
-    if (!pic || !RetroPicture_Draw(pic)) surface::clear(scenes::look().pal.bg);
-    Rocket_Draw(done, launch);
-    last_theme = machine();
-    last_done = done;
-  }
-  return surface::pixels();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -236,40 +158,6 @@ void snow(const char *what)
 
 namespace {
 
-const char *const POSE_NAMES[] = { "idle", "blink", "talk", "smug", "sad", "shock" };
-
-const char *themeKey()
-{
-  switch (machine()) {
-    case scenes::C64: return "c64";
-    case scenes::AMIGA: return "amiga";
-    case scenes::ATARI: return "atari";
-    default: return "vfd";
-  }
-}
-
-// The dealer's pose from the asset pack (dealer_<pose>_<theme>); a missing pose falls back to the idle one. No asset
-// pack: no dealer.
-void dealerArt(int pose, BlackjackArt &a)
-{
-  char name[24];
-  snprintf(name, sizeof(name), "dealer_%s_%s", POSE_NAMES[pose], themeKey());
-  const RetroSprite *sp = RetroSprite_Get(name);
-  if (!sp) {
-    snprintf(name, sizeof(name), "dealer_idle_%s", themeKey());
-    sp = RetroSprite_Get(name);
-  }
-  a.id = pose;
-  if (!sp) return;
-  a.pal = sp->pal;
-  a.idx = sp->idx;
-  a.w = sp->w;
-  a.h = sp->h;
-  a.sx = sp->sx;
-  a.sy = sp->sy;
-  a.keyed = sp->keyed;
-}
-
 // The runner's world, drawn the same way as a scene (see sceneRaster).
 bool canvas_has_world = false;
 
@@ -307,7 +195,7 @@ bool app()
       model::BlackjackView v;
       model::apps::blackjackView(v);
       BlackjackArt a;
-      dealerArt(v.pose, a);
+      scenes::dealerArt(v.pose, a);
       return blackjack(v, a);
     }
     case model::AppScreen::Fener: {

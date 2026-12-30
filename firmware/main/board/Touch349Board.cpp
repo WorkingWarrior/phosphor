@@ -23,7 +23,7 @@
 #include <esp_timer.h>
 #include "../model_host.h"
 #include "../../src/model/ui_model.h"
-#include "../../src/ui/screens/page_art.h"
+#include "../../src/ui/screens/pages.h"
 #include "../../src/app/settings/Settings.h"
 #include "../../src/app/radio/Radio.h"
 #include "../../src/app/motion/Motion.h"

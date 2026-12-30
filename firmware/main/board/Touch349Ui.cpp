@@ -25,9 +25,9 @@
 #include "../../src/app/settings/Settings.h"
 #include "../../src/model/settings_menu.h"
 #include "../../src/model/ui_model.h"
-#include "../../src/ui/screens/page_art.h"
+#include "../../src/ui/scenes/page_art.h"
+#include "../../src/ui/screens/pages.h"
 #include "../model_host.h"
-#include "../pages/Theme.h"
 #include "../../src/hal/weekday.h"
 
 static constexpr int W = Touch349Board::WIDTH;
@@ -114,7 +114,7 @@ static void setupView(const char *ap_name, model::SetupView &v)
 // Degraded (no LVGL): plain text pages (ui/screens/degraded) into the board's canvas, sent as they are
 // ---------------------------------------------------------------------------------------------------------------------
 
-static const ui::theme::ThemeDef &degradedTheme() { return ui::theme::def((ui::theme::Id)theme::current()); }
+static const ui::theme::ThemeDef &degradedTheme() { return ui::theme::def(ui::theme::inUse()); }
 
 static void degradedPage(uint16_t *cv, const std::string &title, const std::string &text, const std::string &hint)
 {
@@ -178,7 +178,7 @@ void Touch349Board::render(const DateTime &now)
 // the tools (3c), the games (3d), information, message, pushed image, settings and the forecast (3e). False in Degraded.
 bool Touch349Board::renderNative(const DateTime &now)
 {
-  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
+  ui::screens::setTheme(ui::theme::def(ui::theme::inUse()));
   if (int g = model::pages::gallery()) {
     if (!ui::screens::gallery(g == 2)) return false;
     if (display_on_) ui::commit();
@@ -205,7 +205,7 @@ bool Touch349Board::renderNative(const DateTime &now)
     model::TimerView v;
     model::pages::timerView(v);
     bool changed = false;
-    const uint16_t *art = ui::screens::timerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
+    const uint16_t *art = scenes::timerArt(ui::screens::current() != ui::screens::Kind::Timer, changed);
     ui::screens::timer(v, art, changed);
   } else if (model::nav().page == Page::Weather) {
     model::WeatherView v;
@@ -214,7 +214,7 @@ bool Touch349Board::renderNative(const DateTime &now)
       ui::screens::forecast(v);
     } else {
       ui::screens::WeatherArt art;
-      ui::screens::weatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
+      scenes::weatherArt(ui::screens::current() != ui::screens::Kind::Weather, art);
       ui::screens::weather(v, art);
     }
   } else if (model::nav().page == Page::Tools || model::nav().page == Page::Play) {
@@ -239,12 +239,12 @@ bool Touch349Board::renderNative(const DateTime &now)
     model::pages::radioView(modelTime(now), v);
     ui::screens::radioStep(v);
     ui::screens::RadioArt art;
-    ui::screens::radioArt(ui::screens::current() != ui::screens::Kind::Radio, art);
+    scenes::radioArt(ui::screens::current() != ui::screens::Kind::Radio, art);
     ui::screens::radio(v, art);
   } else {
     model::ClockView v;
     model::pages::clockView(modelTime(now), v);
-    ui::screens::clock(v, ui::screens::clockArt());
+    ui::screens::clock(v, scenes::clockArt());
   }
   presentNative(overlays);
   return true;
@@ -265,7 +265,7 @@ void Touch349Board::presentNative(bool overlays)
 // are hidden while a Degraded page is up.
 void Touch349Board::syncOverlays(bool native)
 {
-  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
+  ui::screens::setTheme(ui::theme::def(ui::theme::inUse()));
   if (level_until_ms_ && display_on_) {
     ui::components::brightnessShow(light_.brightness(), LEVELS, LEVEL_COUNT, T("BRIGHTNESS"));
   } else {
@@ -291,7 +291,7 @@ void Touch349Board::showSetup(const char *ap_name)
     state.dirty = true;
     return;
   }
-  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
+  ui::screens::setTheme(ui::theme::def(ui::theme::inUse()));
   if (ui::screens::setup(v)) {
     presentNative(false);
     return;
@@ -310,7 +310,7 @@ void Touch349Board::showNotice(const char *title, const char *line)
   model::NoticeView v;
   v.title = title;
   v.line = line;
-  ui::screens::setTheme(ui::theme::def((ui::theme::Id)theme::current()));
+  ui::screens::setTheme(ui::theme::def(ui::theme::inUse()));
   if (ui::screens::notice(v)) {
     presentNative(false);
     return;
