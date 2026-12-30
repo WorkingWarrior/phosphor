@@ -5,6 +5,9 @@
 #include <freertos/task.h>
 #include <cctype>
 #include <cstdlib>
+#include <esp_chip_info.h>
+#include <esp_clk_tree.h>
+#include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include "../src/app/clock_play.h"
 #include "../src/app/lang/Lang.h"
@@ -35,6 +38,20 @@ static void battery(int &pct, float &volts, bool &charging)
   pct = state.batt_pct;
   volts = state.batt_v;
   charging = state.charging;
+}
+
+static void systemFacts(model::SystemFacts &f)
+{
+  esp_chip_info_t chip;
+  esp_chip_info(&chip);
+  uint32_t cpu_hz = 0;
+  esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_CPU, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &cpu_hz);
+  f.firmware = FW_VERSION;
+  f.chip_rev = chip.revision;
+  f.cpu_mhz = (unsigned)(cpu_hz / 1000000);
+  f.psram_free_kb = (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
+  f.psram_total_kb = (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024);
+  f.heap_free_kb = (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
 }
 
 static void resetWifi()
@@ -88,6 +105,7 @@ static const model::Host HOST = {
   Wifi_Ssid,
   Net_Ip,
   Net_Rssi,
+  systemFacts,
   resetWifi,
   []() { return board().brightness(); },
   [](int pct, bool show_level) { board().setBrightness(pct, show_level); },

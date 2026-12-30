@@ -145,6 +145,12 @@ bool timerDone(uint32_t &launch_ms);
 bool forecastOn();           // the weather page shows the next days (a tap on it, for a while)
 void weatherView(WeatherView &v);
 void weatherSky(Sky &sky, bool &day);  // the sky the page shows: a /cmd sky preview or the real one
+// The system pages: the status corner, information, the /text message, the Wi-Fi setup steps (ap_name: the setup
+// network).
+StatusView statusView();
+void infoView(const Time &now, InfoView &v);
+void messageView(MessageView &v);
+void setupView(const char *ap_name, SetupView &v);
 // The radio page's view, all but the equalizer's levels, peaks and needles: the screen steps those (ui/scenes/radio_art)
 // from radioEq's input, one step a frame.
 void radioView(const Time &now, RadioView &v);

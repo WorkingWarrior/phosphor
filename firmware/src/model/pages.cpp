@@ -707,6 +707,87 @@ bool buttonPressed()
   return true;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// System pages
+// ---------------------------------------------------------------------------------------------------------------------
+
+StatusView statusView()
+{
+  StatusView v;
+  int pct = -1;
+  float volts = 0;
+  host().battery(pct, volts, v.charging);
+  v.batt_pct = std::clamp(pct, 0, 100);
+  if (host().net_up()) {
+    int rssi = host().rssi();
+    v.wifi_bars = rssi > -60 ? 3 : rssi > -70 ? 2 : 1;
+  }
+  return v;
+}
+
+void infoView(const Time &now, InfoView &v)
+{
+  char text[80];
+  int n = 0;
+  auto row = [&](const char *label, const char *value) {
+    v.label[n] = label;
+    v.value[n] = value;
+    n++;
+  };
+  SystemFacts f = {};
+  host().system(f);
+  int pct = -1;
+  float volts = 0;
+  bool charging = false;
+  host().battery(pct, volts, charging);
+  v.title = T("SYSTEM");
+  v.status = statusView();
+  snprintf(text, sizeof(text), "%s.local", host().device_name().c_str());
+  row(T("Name"), text);
+  if (host().net_up()) {
+    snprintf(text, sizeof(text), "%s  (%d dBm)", host().ip().c_str(), host().rssi());
+  } else {
+    snprintf(text, sizeof(text), "%s", T("not connected"));
+  }
+  row("Wi-Fi", text);
+  row(T("Firmware"), f.firmware);
+  snprintf(text, sizeof(text), "ESP32-S3 rev %d, %u MHz", f.chip_rev, f.cpu_mhz);
+  row(T("Chip"), text);
+  snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", now.year, now.month, now.day, now.hour, now.minute, now.second);
+  row(T("Time"), text);
+  v.left_rows = n;
+  snprintf(text, sizeof(text), T("%u / %u KB free"), f.psram_free_kb, f.psram_total_kb);
+  row("PSRAM", text);
+  snprintf(text, sizeof(text), T("%u KB free"), f.heap_free_kb);
+  row("Heap", text);
+  snprintf(text, sizeof(text), "%.2f V (%d%%)", volts, pct);
+  row(T("Battery"), text);
+  snprintf(text, sizeof(text), T("%lu min"), (unsigned long)(host().now_ms() / 60000));
+  row(T("Uptime"), text);
+  v.rows = n;
+  v.hint = T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi");
+}
+
+void messageView(MessageView &v)
+{
+  v.title = nav().message_title;
+  v.status = statusView();
+  v.text = nav().message;
+  v.hint = T("Tap: back to the clock");
+}
+
+void setupView(const char *ap_name, SetupView &v)
+{
+  v.title = T("Wi-Fi setup");
+  v.steps[0] = T("1. Join this network with your phone, or scan the QR code:");
+  v.steps[1] = T("2. On the page that opens: Configure WiFi, pick your network, enter its password");
+  v.steps[2] = T("3. Device name, e.g. desk (then open desk.local/settings)");
+  v.steps[3] = T("4. Save");
+  v.network = ap_name;
+  v.footer = T("If no page opens, go to 192.168.4.1 in a browser");
+  v.qr = std::string("WIFI:T:nopass;S:") + ap_name + ";;";
+}
+
 }  // namespace pages
 }  // namespace model
 

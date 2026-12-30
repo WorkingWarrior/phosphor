@@ -11,8 +11,16 @@
 
 namespace model {
 
+// The chip and memory facts the information page lists.
+struct SystemFacts {
+  const char *firmware;    // FW_VERSION
+  int chip_rev;
+  unsigned cpu_mhz;
+  unsigned psram_free_kb, psram_total_kb, heap_free_kb;  // heap: internal RAM
+};
+
 struct Host {
-  int64_t (*now_ms)();     // monotonic milliseconds
+  int64_t (*now_ms)();     // monotonic milliseconds since boot
   void (*changed)();       // something on screen changed: render the next loop
   // core: the device state the pages show
   void (*battery)(int &pct, float &volts, bool &charging);  // pct -1 = no reading yet
@@ -23,6 +31,7 @@ struct Host {
   std::string (*wifi_ssid)();
   std::string (*ip)();
   int (*rssi)();
+  void (*system)(SystemFacts &f);
   void (*reset_wifi)();    // a notice, then forget the network and open the setup portal (the BOOT 5 s hold's path)
   // the panel light (core/Board.h): -1 = no such control
   int (*brightness)();

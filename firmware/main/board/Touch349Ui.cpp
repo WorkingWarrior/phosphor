@@ -7,10 +7,6 @@
 
 #include <stdio.h>
 #include <algorithm>
-#include <esp_heap_caps.h>
-#include <esp_chip_info.h>
-#include <esp_clk_tree.h>
-#include <esp_timer.h>
 #include "Touch349Board.h"
 #include "../../src/hal/backlight.h"
 #include "../../src/ui/components/banner.h"
@@ -20,7 +16,6 @@
 #include "../../src/ui/screens/screens.h"
 #include "../../src/ui/runtime/runtime.h"
 #include "../../src/ui/theme/styles.h"
-#include "../../src/core/net.h"
 
 #include "../../src/app/settings/Settings.h"
 #include "../../src/model/settings_menu.h"
@@ -32,83 +27,6 @@
 
 static constexpr int W = Touch349Board::WIDTH;
 static constexpr int H = Touch349Board::HEIGHT;
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Views
-// ---------------------------------------------------------------------------------------------------------------------
-
-static model::StatusView statusView()
-{
-  model::StatusView v;
-  v.batt_pct = std::clamp(state.batt_pct, 0, 100);
-  v.charging = state.charging;
-  if (Net_Connected()) {
-    int rssi = Net_Rssi();
-    v.wifi_bars = rssi > -60 ? 3 : rssi > -70 ? 2 : 1;
-  }
-  return v;
-}
-
-static void infoView(const DateTime &now, model::InfoView &v)
-{
-  char text[80];
-  int n = 0;
-  auto row = [&](const char *label, const char *value) {
-    v.label[n] = label;
-    v.value[n] = value;
-    n++;
-  };
-  v.title = T("SYSTEM");
-  v.status = statusView();
-  snprintf(text, sizeof(text), "%s.local", state.name.c_str());
-  row(T("Name"), text);
-  if (Net_Connected()) {
-    snprintf(text, sizeof(text), "%s  (%d dBm)", Net_Ip().c_str(), Net_Rssi());
-  } else {
-    snprintf(text, sizeof(text), "%s", T("not connected"));
-  }
-  row("Wi-Fi", text);
-  row(T("Firmware"), FW_VERSION);
-  esp_chip_info_t chip;
-  esp_chip_info(&chip);
-  uint32_t cpu_hz = 0;
-  esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_CPU, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &cpu_hz);
-  snprintf(text, sizeof(text), "ESP32-S3 rev %d, %lu MHz", chip.revision, (unsigned long)(cpu_hz / 1000000));
-  row(T("Chip"), text);
-  snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", now.year, now.month, now.day, now.hour, now.minute, now.second);
-  row(T("Time"), text);
-  v.left_rows = n;
-  snprintf(text, sizeof(text), T("%u / %u KB free"), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
-  row("PSRAM", text);
-  snprintf(text, sizeof(text), T("%u KB free"), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
-  row("Heap", text);
-  snprintf(text, sizeof(text), "%.2f V (%d%%)", state.batt_v, state.batt_pct);
-  row(T("Battery"), text);
-  snprintf(text, sizeof(text), T("%lu min"), (unsigned long)((esp_timer_get_time() / 1000) / 60000));
-  row(T("Uptime"), text);
-  v.rows = n;
-  v.hint = T("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi");
-}
-
-static void messageView(model::MessageView &v)
-{
-  v.title = model::nav().message_title;
-  v.status = statusView();
-  v.text = model::nav().message;
-  v.hint = T("Tap: back to the clock");
-}
-
-static void setupView(const char *ap_name, model::SetupView &v)
-{
-  v.title = T("Wi-Fi setup");
-  v.steps[0] = T("1. Join this network with your phone, or scan the QR code:");
-  v.steps[1] = T("2. On the page that opens: Configure WiFi, pick your network, enter its password");
-  v.steps[2] = T("3. Device name, e.g. desk (then open desk.local/settings)");
-  v.steps[3] = T("4. Save");
-  v.network = ap_name;
-  v.footer = T("If no page opens, go to 192.168.4.1 in a browser");
-  v.qr = std::string("WIFI:T:nopass;S:") + ap_name + ";;";
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Degraded (no LVGL): plain text pages (ui/screens/degraded) into the board's canvas, sent as they are
@@ -133,7 +51,7 @@ static void degradedClock(uint16_t *cv, const DateTime &now)
 static void degradedInfo(uint16_t *cv, const DateTime &now)
 {
   model::InfoView v;
-  infoView(now, v);
+  model::pages::infoView(modelTime(now), v);
   std::string text;
   for (int i = 0; i < v.rows; i++) text += v.label[i] + ": " + v.value[i] + "\n";
   degradedPage(cv, v.title, text, v.hint);
@@ -164,7 +82,7 @@ void Touch349Board::render(const DateTime &now)
     degradedInfo(canvas_, now);
   } else if (model::nav().page == Page::Message) {
     model::MessageView v;
-    messageView(v);
+    model::pages::messageView(v);
     degradedPage(canvas_, v.title, v.text, v.hint);
   } else if (model::nav().page == Page::Settings) {
     degradedSettings(canvas_);
@@ -188,11 +106,11 @@ bool Touch349Board::renderNative(const DateTime &now)
   bool overlays = true;
   if (model::nav().page == Page::Info) {
     model::InfoView v;
-    infoView(now, v);
+    model::pages::infoView(modelTime(now), v);
     ui::screens::info(v);
   } else if (model::nav().page == Page::Message) {
     model::MessageView v;
-    messageView(v);
+    model::pages::messageView(v);
     ui::screens::message(v);
   } else if (model::nav().page == Page::Image) {
     ui::screens::image((const uint16_t *)state.image);
@@ -286,7 +204,7 @@ void Touch349Board::showSetup(const char *ap_name)
 {
   setDisplayOn(true);  // the portal needs someone to read it
   model::SetupView v;
-  setupView(ap_name, v);
+  model::pages::setupView(ap_name, v);
   if (!ui::isOwner()) {
     state.dirty = true;
     return;
