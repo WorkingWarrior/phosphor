@@ -151,6 +151,8 @@ StatusView statusView();
 void infoView(const Time &now, InfoView &v);
 void messageView(MessageView &v);
 void setupView(const char *ap_name, SetupView &v);
+// The clock as Degraded's plain page shows it: "HH:MM" and "Wednesday 16 December 2026".
+void plainClock(const Time &now, std::string &time, std::string &date);
 // The radio page's view, all but the equalizer's levels, peaks and needles: the screen steps those (ui/scenes/radio_art)
 // from radioEq's input, one step a frame.
 void radioView(const Time &now, RadioView &v);

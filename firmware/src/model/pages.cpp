@@ -788,6 +788,15 @@ void setupView(const char *ap_name, SetupView &v)
   v.qr = std::string("WIFI:T:nopass;S:") + ap_name + ";;";
 }
 
+void plainClock(const Time &now, std::string &time, std::string &date)
+{
+  char t[8], d[48];
+  snprintf(t, sizeof(t), "%02d:%02d", now.hour, now.minute);
+  snprintf(d, sizeof(d), "%s %d %s %d", Lang().weekday_long[now.weekday], now.day, Lang().month_long[now.month - 1], now.year);
+  time = t;
+  date = d;
+}
+
 }  // namespace pages
 }  // namespace model
 

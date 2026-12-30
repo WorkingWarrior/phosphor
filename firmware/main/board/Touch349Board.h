@@ -107,23 +107,12 @@ class Touch349Board : public Board, private app::PowerHost {
   void clockStale() override;
   void wokeByHand() override;
   void pwrUsed() override;
-  // Shows a finished picture: adds the brightness overlay while it is up, unfolds it after power-on, stays dark while
-  // the screen is off.
-  void show(const uint16_t *landscape);
   // Power off/on transitions (an old CRT: the picture squeezes into a line, the line into a dot; ui/fx/crt_transition).
   // Off runs from the loop a frame at a time (pumpTransition); finishDisplayOff plays the rest at once.
   void pumpTransition(int64_t now_ms);
   void finishDisplayOff();
   void unfold(const uint16_t *to);
-  // Shows, updates or hides the overlays to match the board's state, in the current theme (Touch349Ui.cpp).
-  void syncOverlays(bool native);
-  // Draws the page as a native screen when it has one (Touch349Ui.cpp); false: draw it the old way.
-  bool renderNative(const DateTime &now);
-  // Shows the native screen just built and sends it to the panel now (Touch349Ui.cpp).
-  void presentNative(bool overlays);
   void pushAnimFrame(ui::fx::crt::Kind kind, int i, const uint16_t *picture);  // a transition frame to the panel
-  // Sends the Degraded page drawn into the canvas.
-  void pushCanvas() { show(canvas_); }
 
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM

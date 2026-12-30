@@ -25,6 +25,7 @@
 #include "../model_host.h"
 #include "../../src/model/ui_model.h"
 #include "../../src/ui/screens/pages.h"
+#include "../../src/ui/screens/render.h"
 #include "../../src/app/settings/Settings.h"
 #include "../../src/app/radio/Radio.h"
 #include "../../src/app/motion/Motion.h"
@@ -76,6 +77,24 @@ void Touch349Board::begin()
   light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
   prefs.end();
   power_.begin(this);
+  static Touch349Board *self = this;
+  static const ui::screens::Panel panel = {
+    [] { return self->display_on_; },
+    [] {
+      bool u = self->unfold_next_;
+      self->unfold_next_ = false;
+      return u;
+    },
+    [] { hal::backlight::set(self->lightPct()); },
+    [](const uint16_t *picture) {
+      if (self->anim_) self->unfold(picture);
+      else hal::backlight::set(self->lightPct());
+    },
+    [] { return self->level_until_ms_ ? self->light_.brightness() : -1; },
+    LEVELS,
+    LEVEL_COUNT,
+  };
+  ui::screens::beginRender(panel, canvas_);
   pagesBegin(canvas_, hal::board::bus(), [](bool on) { hal::expander::setAmp(on); });
   if (hal::board::touchIrq()) Motion_UseWakeInterrupt();
 }
@@ -192,31 +211,16 @@ void Touch349Board::unfold(const uint16_t *to)
   }
 }
 
-void Touch349Board::show(const uint16_t *landscape)
+// The page (ui/screens/render.h): the native screen, or Degraded's plain page into the canvas.
+void Touch349Board::render(const DateTime &now) { ui::screens::render(modelTime(now), (const uint16_t *)state.image); }
+
+void Touch349Board::showSetup(const char *ap_name)
 {
-  if (!landscape) {
-    return;
-  }
-  if (!ui::isOwner()) {
-    // Not the main loop, which owns LVGL: HTTP handlers reach the board through DeviceApi's queue (core/DeviceApi.h),
-    // so nothing should come here. Defensive: draw nothing; the loop redraws the page on its next pass.
-    state.dirty = true;
-    return;
-  }
-  ui::screens::leave();  // a Degraded page is up
-  syncOverlays(false);
-  const uint16_t *out = landscape;
-  if (!display_on_) {
-    return;
-  }
-  if (unfold_next_ && anim_) {
-    unfold(out);
-  } else if (unfold_next_) {
-    hal::backlight::set(lightPct());
-  }
-  unfold_next_ = false;
-  ui::present(out);
+  setDisplayOn(true);  // the portal needs someone to read it
+  ui::screens::showSetup(ap_name);
 }
+
+void Touch349Board::showNotice(const char *title, const char *line) { ui::screens::showNotice(title, line); }
 
 // The UI's last completed frame (02-target-architecture.md 4.6): overlays included, transitions never.
 bool Touch349Board::snapshot(uint8_t *out)
