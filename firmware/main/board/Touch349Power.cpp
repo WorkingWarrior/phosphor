@@ -12,6 +12,7 @@
 
 #include "Touch349Board.h"
 #include "../../src/hal/backlight.h"
+#include "../../src/hal/board.h"
 #include "../../src/hal/buttons.h"
 #include "../../src/hal/expander.h"
 #include "../../src/hal/rtc.h"
@@ -89,7 +90,7 @@ void Touch349Board::setDisplayOn(bool on)
 void Touch349Board::sleepIfDue()
 {
   int64_t now_ms = msNow();
-  bool idle = touch_irq_ && hal::expander::present() && now_ms - last_input_ms_ >= settings::sleepAfterS() * 1000LL &&
+  bool idle = hal::board::touchIrq() && hal::expander::present() && now_ms - last_input_ms_ >= settings::sleepAfterS() * 1000LL &&
               !touching_ && !buttons_.down();
   power_.tick(idle);
 }

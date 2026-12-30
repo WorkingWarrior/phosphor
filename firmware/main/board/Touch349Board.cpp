@@ -6,6 +6,7 @@
 #include "Touch349Board.h"
 #include "../../src/ui/screens/screens.h"
 #include "../../src/hal/backlight.h"
+#include "../../src/hal/board.h"
 #include "../../src/hal/buttons.h"
 #include "../../src/hal/expander.h"
 #include "../../src/hal/gpio_input.h"
@@ -42,40 +43,25 @@
 #include "../../src/core/Watchdog.h"
 #include "../../src/hal/battery.h"
 
-#define I2C_SCL_PIN 48
-#define I2C_SDA_PIN 47
-#define TOUCH_SCL_PIN 18
-#define TOUCH_SDA_PIN 17
-
-
 #define TOUCH_POLL_MS 30
 // The main loop sleeps at most this long with nothing to poll.
 #define LOOP_IDLE_MS 50
 
 #define LEVEL_SHOW_MS 1500
 
-Touch349Board::Touch349Board()
-  : i2c_(I2C_SCL_PIN, I2C_SDA_PIN, 0),
-    touch_i2c_(TOUCH_SCL_PIN, TOUCH_SDA_PIN, 1)
-{
-}
+Touch349Board::Touch349Board() {}
 
-// Edges on the expander interrupt line (V2): touch (hal/touch.h) and the IMU's wake-up interrupt share it.
-static void IRAM_ATTR exioIsr(void *)
+// The IMU shares the expander interrupt line with touch (hal/board.h).
+static void IRAM_ATTR expanderEdge()
 {
-  hal::touch::edgeFromIsr();
   Motion_ExpanderEdge();
   Board_WakeLoopFromIsr();
 }
 
 void Touch349Board::begin()
 {
-  hal::buttons::begin(Board_WakeLoopFromIsr);  // either key changed: the loop reads them (checkButtons)
+  hal::board::begin(Board_WakeLoopFromIsr);  // either key changed: the loop reads them (checkButtons)
   buttons_.rearmPwr(hal::buttons::pwr());
-  hal::expander::begin(&i2c_);
-  hal::rtc::begin(&i2c_);
-  Adc_PortInit();
-  hal::touch::begin(touch_i2c_.Get_I2cBusHandle());
 
   canvas_ = (uint16_t *)heap_caps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   anim_ = (uint16_t *)heap_caps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -84,25 +70,21 @@ void Touch349Board::begin()
     return;
   }
   initPanel();
-  hal::backlight::begin(v2_);
+  hal::backlight::begin(hal::board::v2());
   Prefs prefs;
   prefs.begin("rlcd", true);
   light_.setBrightness(prefs.getUChar("bright", light_.brightness()));
   prefs.end();
   power_.begin(this);
-  pagesBegin(canvas_, &i2c_, [](bool on) { hal::expander::setAmp(on); });
-  if (touch_irq_) Motion_UseWakeInterrupt();
+  pagesBegin(canvas_, hal::board::bus(), [](bool on) { hal::expander::setAmp(on); });
+  if (hal::board::touchIrq()) Motion_UseWakeInterrupt();
 }
 
 // The panel (hal/display.h) and the LVGL runtime over it; the revision the panel tells, and what V2 moved onto the
 // expander: the backlight enable and the touch interrupt.
 void Touch349Board::initPanel()
 {
-  hal::display::Revision rev;
-  ESP_ERROR_CHECK(hal::display::begin(rev));
-  v2_ = rev.v2;
-  snprintf(rev_info_, sizeof(rev_info_), "%s te=%d", v2_ ? "v2" : "v1", rev.te_edges);
-  ESP_LOGI("touch349", "board %s", rev_info_);
+  hal::board::beginDisplay();
   static Touch349Board *self = this;
   ui::Hooks hooks = {};
   hooks.down = [](int x, int y, int64_t ms) { self->touchDown(x, y, ms); };
@@ -124,18 +106,7 @@ void Touch349Board::initPanel()
     // ui::init released what it had made and runs Degraded: pictures straight to the panel, touch without LVGL.
     ESP_LOGE("touch349", "UI runtime unavailable (out of memory): running without LVGL");
   }
-  if (v2_) {
-    // Reset is on the expander there and not needed; the backlight enable is too.
-    hal::expander::setOutput(hal::expander::EXIO_V2_BL_EN, true);
-    hal::gpio_input::pullup(hal::expander::V2_INT_PIN, GPIO_INTR_NEGEDGE, exioIsr);
-    touch_irq_ = true;
-    if (hal::expander::present()) {
-      hal::touch::useIrq(hal::expander::V2_INT_PIN, hal::expander::clearIrq);
-      hal::expander::makeOutput(hal::expander::EXIO_V2_BL_EN);
-    } else {
-      hal::touch::useIrq(hal::expander::V2_INT_PIN, nullptr);
-    }
-  }
+  hal::board::beginExpanderLines(expanderEdge);
 }
 
 // Shows the level overlay at once (unless the caller shows the level itself), then the light glides to the new level.

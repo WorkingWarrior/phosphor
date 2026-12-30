@@ -17,10 +17,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "../../src/core/Board.h"
-#include "../../src/hal/i2c_bsp.h"
+#include "../../src/hal/board.h"
 #include "../../src/app/NightPolicy.h"
-#include "../../src/core/Board.h"
-#include "../../src/hal/i2c_bsp.h"
 #include "../../src/model/ui_model.h"
 #include "../../src/ui/runtime/gesture.h"
 #include "../../src/ui/fx/crt_transition.h"
@@ -40,8 +38,8 @@ static inline uint16_t mix565(uint16_t a, uint16_t b, int w)
 
 class Touch349Board : public Board, private app::PowerHost {
  public:
-  static constexpr int WIDTH = 640;
-  static constexpr int HEIGHT = 172;
+  static constexpr int WIDTH = hal::board::WIDTH;
+  static constexpr int HEIGHT = hal::board::HEIGHT;
   // BOOT steps through these (app/display_policy.h); the overlay lights one segment per step.
   static constexpr const int *LEVELS = app::DisplayPolicy::LEVELS;
   static constexpr int LEVEL_COUNT = app::DisplayPolicy::LEVEL_COUNT;
@@ -51,7 +49,7 @@ class Touch349Board : public Board, private app::PowerHost {
 
   Touch349Board();
 
-  const char *model() const override { return "waveshare-touch-lcd-3.49"; }
+  const char *model() const override { return hal::board::MODEL; }
   void begin() override;
 
   int width() const override { return WIDTH; }
@@ -86,7 +84,7 @@ class Touch349Board : public Board, private app::PowerHost {
   const char *settingsPage() const override { return SETTINGS_PAGE; }
   std::string settingsText() { return settings::text(); }
   bool applySettings(const std::string &body, std::string &err) { return settings::apply(body, err); }
-  const char *boardRevision() const override { return rev_info_; }
+  const char *boardRevision() const override { return hal::board::revision(); }
   std::string statusExtra() const override;
 
  private:
@@ -127,10 +125,6 @@ class Touch349Board : public Board, private app::PowerHost {
   // Sends the Degraded page drawn into the canvas.
   void pushCanvas() { show(canvas_); }
 
-  I2cMasterBus i2c_;        // RTC, TCA9554
-  I2cMasterBus touch_i2c_;  // AXS15231B touch
-  bool v2_ = false;
-  char rev_info_[24] = "";
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
   uint16_t *anim_src_ = nullptr;  // the picture that collapses: a copy, as the UI renders on meanwhile (PSRAM)
@@ -150,7 +144,6 @@ class Touch349Board : public Board, private app::PowerHost {
 
   int64_t last_input_ms_ = 0;  // last touch or button press (night sleep waits for a quiet minute)
   int64_t last_poll_ms_ = 0;
-  bool touch_irq_ = false;     // V2: touch reads follow the expander interrupt (touchWanted)
   bool touching_ = false;
   bool swallow_touch_ = false;  // this touch woke the screen (or the board): its release is no gesture
   gesture::Tracker gesture_;
