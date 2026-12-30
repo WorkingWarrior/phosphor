@@ -77,6 +77,10 @@ firmware/
   main/
     main.cpp                    setup/loop wiring only (composition root)
     device_api.cpp              implements core/DeviceApi.h on top of app/, model/ and the UI command queue
+    device_host.cpp             wiring of the device: start-up order, app::display / app::keys / app::PowerHost hosts,
+                                ui::screens::Panel, the loop's device steps (built in stage 5)
+    model_host.cpp              model::Host table (what model/ needs from core, hal and ui) and the pages' start-up
+    scene_host.cpp              scenes::Host table (what ui/scenes needs from app)
     idf_component.yml           + lvgl/lvgl: "~9.6.0" (pinned in dependencies.lock)
   components/
     ricmoo_qrcode/              removed in stage 5 (lv_qrcode)
