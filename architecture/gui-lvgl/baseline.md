@@ -718,3 +718,101 @@ with the screen off; OTA and asset upload frame cadence (not on the owner's boar
 | The device's behaviour was moved, not rewritten | [HW] at 521ddef covers HTTP, pages, `/display` off/on, brightness, PWR tap with the transition, touch wake, BOOT steps and a night sleep left by the clock. Night sleep left by touch or a button, and on battery, is [CLOSURE] |
 | `/brightness` and `/display` never answer "unsupported" any more | The 3.49 always had both controls; the `-1` path existed only for a board without them |
 | A frame buffer that does not fit at boot | Same as before: logged, and nothing after it is started (`deviceBegin` returns false) |
+
+## Stage 6 results (in progress)
+
+Firmware: main at cd02498 (`build/phosphor.bin`, md5 `10d3173a…`, rebuilt from the tree with no change), board V2,
+USB, theme atari, brightness 80, radio off unless stated.
+
+### Final acceptance checks [HOST]
+
+| Check | Result |
+|---|---|
+| No u8g2 anywhere outside `managed_components` | Done: no hits |
+| No theme ids or `theme::current` in `ui/screens`, `ui/components` | Done: no hits; the per-theme choices are `ThemeDef.looks` data |
+| No LVGL in `app/`, `model/`, `core/`, `hal/` | Done: only comments and the `/diag` key `"lvgl"` |
+| No effect implemented in a screen file (`sinf`, `cosf`, random sources in `ui/screens`) | Done: no hits |
+| `tools/check_layers.py` | 0 violations, 0 unlayered files |
+| `tools/check_i18n.py`, `tools/check_nvs_keys.py` | 282 keys in PL and TR, 0 errors (11 warnings, as before); NVS keys match the freeze |
+| CI on the merged head | Green (PR 5 head 2e0860e, squash cd02498) |
+| A fifth theme touches only `ui/theme/` | Done, in a throwaway copy (not committed): `themes/test5.cpp` (a copy of atari with another accent and key `test5`), plus `Id::Test5`, `COUNT = 5` and one entry in `DEFS` (`theme_def.h`, `theme.cpp`). It built with 0 errors (app 0x1ea970). Not flashed. Caveat: the pixel scenes (`ui/scenes/look.h` `Machine`, `look.cpp`) still branch on the four machines and fall back to the VFD look for an unknown id; a fifth theme's scenes would need entries there (`ui/scenes`, not `ui/screens`) |
+
+### Per page at cd02498 [HW] V2
+
+Same method as stage 0 (`POST /page`, 2 s, one 10 s `/diag` window). The meaning of `render` changed in stage 2: it is
+now the LVGL refresh of native objects, and the scene drawing is `compose`; the stage 0 render was the whole legacy
+page, so compare the main task CPU, not the render column alone.
+
+| page | fps 0 → 6 | wakes/s 0 → 6 | render max ms (6) | compose max ms (6) | push last ms 0 → 6 | main task CPU % 0 → 6 |
+|---|---|---|---|---|---|---|
+| clock | 2.0 → 2.0 | 20.5 → 18.2 | 11.2 | 33.4 | 14.2 → 13.9 | 3.5 → 5.9 |
+| info | 0.9 → 1.0 | 19.3 → 19.6 | 2.4 | 3.1 | 13.9 → 13.8 | 1.9 → 1.2 |
+| aquarium | 20.0 → 19.9 | 20.1 → 20.1 | 15.9 | 5.2 | 14.0 → 14.3 | 27.9 → 32.5 |
+| fire | 19.9 → 20.0 | 20.0 → 20.0 | 23.7 | 4.0 | 13.7 → 14.8 | 29.0 → 32.6 |
+| snow | 20.0 → 20.1 | 20.1 → 20.1 | 14.5 | 4.0 | 14.6 → 14.5 | 26.3 → 29.6 |
+| sea | 19.9 → 20.0 | 20.0 → 20.0 | 22.3 | 4.3 | 14.7 → 15.2 | 29.7 → 33.4 |
+| lava | 18.8 → 20.0 | 18.8 → 20.0 | 35.9 | 2.0 | 14.4 → 14.7 | 47.6 → 47.1 |
+| wave | 20.0 → 20.0 | 20.1 → 20.0 | 27.4 | 6.2 | 15.1 → 14.2 | 37.0 → 40.5 |
+| weather (atari, still sky) | 16.5 → 16.6 | 16.6 → **33.2** | 0.8 | 0.0 | 17.9 → 14.9 | 22.1 → 1.2 |
+| radio (radio off) | 19.9 → 20.0 | 20.0 → 20.1 | 1.2 | 0.0 | 18.2 → 13.7 | 22.4 → 1.3 |
+| timer | 2.5 → 2.5 | 22.0 → 20.1 | 0.4 | 0.0 | 14.4 → 14.0 | 4.5 → 0.4 |
+| hourglass | 19.7 → 19.9 | 19.8 → 20.1 | 14.6 | 1.1 | 14.4 → 14.1 | 23.0 → 25.0 |
+| settings | 1.0 → 1.0 | 20.3 → 20.0 | 0.4 | 0.0 | 14.0 → 14.1 | 1.2 → 0.4 |
+| tools | 0.0 → 0.0 | 20.0 → 20.0 | 0.0 | 0.0 | 14.4 → 14.6 | 0.1 → 0.4 |
+| play | 0.0 → 0.0 | 20.0 → 20.1 | 0.0 | 0.0 | 14.6 → 14.4 | 0.1 → 0.4 |
+
+The ambient scenes cost 2-5 points of main task CPU more than stage 0 (lava and wave reach 20 fps again, stage 1 lost
+frames there); the native pages cost far less. **Weather wakes the loop 33.2 times a second against 16.6** (repeated:
+33.1 and 33.3), above the closure bound of baseline + 10 %. It draws nothing (pushes 0/s, CPU 1.2 %), so the cost is
+wake-ups, not work. Hypothesis, not yet verified: the page's 60 ms frame period and the 50 ms idle cap
+(`LOOP_IDLE_MS`, `main/device_host.cpp`) both set the loop's wait (`main/main.cpp`), so a frame period that is not a
+multiple of 50 ms wakes twice per frame. Open; to be fixed and measured in stage 6.
+
+Memory after the run (clock page, radio off): internal free 57 232 B, internal minimum since boot 28 148 B (stage 0:
+38 940 after a radio run; not the same history, so not comparable), largest internal block 31 744 B (stage 0: 31 744),
+PSRAM free 7 127 992 B (stage 0: 7 149 520), LVGL heap used 7 564 B (peak 39 480 B). Stack free: main 2 048 B (stage 0:
+5 952), radio 4 612 (4 600), radio_net 3 900 (3 980), httpd 6 912.
+
+### Build size [HOST]
+
+| | audit/after | stage 1 | stage 6 (cd02498) |
+|---|---|---|---|
+| phosphor.bin | 1 779 072 | 2 047 040 | 2 015 456 (44 % of the 4.5 MB app slot) |
+| Flash code (.text) | 1 152 940 | 1 398 620 | 1 446 016 |
+| Flash data (.rodata) | 500 008 | 522 076 | 442 016 |
+| DIRAM used | 205 479 | 208 239 | 214 911 (.bss 104 112, .data 26 800) |
+| IRAM | 16 384 (full) | 16 384 (full) | 16 384 (full) |
+
+For reference, e6e1add (before stages 4-5) built to 2 008 464 B with the same sdkconfig.
+
+### HTTP latency: e6e1add against cd02498 [HW] V2
+
+`/status` 40 times at 1 s intervals and 30 pings, 75 s after each flash, two interleaved rounds, same position, RSSI
+-26/-27:
+
+| round | firmware | /status p50 / p90 / max s | ping avg ms | notes |
+|---|---|---|---|---|
+| 1 | e6e1add | 3.09 / 3.09 / 6.01 | 268 | 35 of 40 requests timed out (6 s) |
+| 1 | cd02498 | 0.91 / 1.40 / 1.92 | 522 | 40/40 |
+| 2 | e6e1add | 0.43 / 0.64 / 1.12 | 167 | 40/40 |
+| 2 | cd02498 | 0.40 / 1.23 / 1.71 | 277 | 40/40 |
+
+The firmware does not decide it: the same build moves from 0.9 to 0.4 s p50 between rounds, and the old build had the
+worst round. Ping times of 170-520 ms on a -27 dBm link point at the radio link or the AP; earlier today on the same
+board `/status` took 0.04 s. `/screen` (220 KB) went from 25-90 KB/s around 11:30 to 170-340 KB/s at 11:40-11:50.
+Verified: no difference between the versions beyond the link's own spread. Not verified: the cause on the link side.
+
+### Radio during the link problem [HW] V2
+
+At 11:20, with the slow link, station 5 rebuffered every few seconds: `dry` rose from 29 to 43 in 50 s, underruns 0
+(the stream starved, the I2S output did not). Earlier the same day (the 521ddef smoke) and at 11:46 on e6e1add with
+the faster link, `dry` stayed 0 over 3 minutes. The A/B on the radio was stopped before the cd02498 rounds finished,
+at the owner's request (the test turned the volume up). Open: repeat at volume 0.
+
+### Functional items done over HTTP [HW] V2
+
+| Item | Result |
+|---|---|
+| Gestures (`/cmd touch`) | Clock → left → radio, → right → clock, → right → settings, ← back to clock; swipe down on the clock: volume 100 → 90, up → 100; tap on the first Tools tile opens it, a side swipe returns to Tools; in the runner a press and release changes the frame and a side swipe leaves to Play |
+| `/text` in Polish and Turkish | Title and a long body with ą ć ę ł ń ó ś ź ż, İ ı ğ ü ş ö ç wrap over three lines with every letter (`/screen` capture checked) |
+| Theme switch while the radio plays | 12 switches through the four themes and one from the settings page with station 5 playing; no reset, underruns 0, LVGL heap back to 14 268 B used. The stream rebuffered during it (`dry` 7 → 26; the link problem above), so audio continuity under theme switches is not proven by this run |
