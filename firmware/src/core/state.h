@@ -9,17 +9,9 @@
 #define FW_VERSION "dev"
 #endif
 
-// Keep App last and MODE_NAMES (net.cpp) in the same order.
-enum class Mode { Clock, Info, Message, Image, Aquarium, AquariumNight, Radio, Weather, Timer, Snow, Fire, Sea, Study, Wave, Lava, Hourglass, Settings, Tools, Play, App };
-
 struct DeviceState {
-  Mode mode = Mode::Clock;
-  Mode home = Mode::Clock;        // where taps on a message or image and timeouts return
   std::string name;                    // hostname and mDNS name, e.g. phosphor-1a2b
-  std::string message;
-  std::string message_title;
-  int64_t mode_until_ms = 0;     // 0 = message/image stays until KEY
-  uint8_t *image = nullptr;       // pushed image, board().frameBytes() in PSRAM
+  uint8_t *image = nullptr;       // pushed image, hal::board::FRAME_BYTES in PSRAM
   bool dirty = true;              // full redraw requested
   float temp_c = NAN;
   float humi = NAN;

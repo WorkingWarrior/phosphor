@@ -19,13 +19,6 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.14.0
-  espressif/qrcode:
-    component_hash: 3b493771bc5d6ad30cbf87c25bf784aada8a08c941504355b55d6b75518ed7bc
-    dependencies: []
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 0.1.0~2
   idf:
     source:
       type: idf
@@ -74,10 +67,9 @@ dependencies:
 direct_dependencies:
 - espressif/esp_audio_codec
 - espressif/mdns
-- espressif/qrcode
 - idf
 - joltwallet/littlefs
 - lvgl/lvgl
-manifest_hash: 8437316e2fe341469ef0eecdeeaf26d5df190337dfe7add5a383c636a7a6caa0
+manifest_hash: 07d12d384dcdac5da6145f84ee2aca5cb8a831ef8a6476b64fb17688b025d3ff
 target: esp32s3
 version: 3.0.0

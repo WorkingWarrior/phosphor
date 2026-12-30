@@ -1,0 +1,356 @@
+#include "radio_art.h"
+#include <math.h>
+#include <string.h>
+#include <algorithm>
+#include "look.h"
+#include "px.h"
+
+namespace scenes {
+
+static constexpr int BANDS = RADIO_ART_BANDS;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Companion slot: a 26 x 32 dot matrix, 3 px pitch (the page draws it: ui/screens/radio_screen)
+// ---------------------------------------------------------------------------------------------------------------------
+
+static constexpr int CW = 26, CH = 32, PITCH = 3;
+
+// Paint grid with the shapes the figures are made of (same geometry as the design mockups).
+struct Cells {
+  uint8_t v[CH][CW];
+  void clear() { memset(v, 0, sizeof(v)); }
+  void set(float x, float y, uint8_t k = 1)
+  {
+    int i = (int)lroundf(x), j = (int)lroundf(y);
+    if (i >= 0 && j >= 0 && i < CW && j < CH) v[j][i] = k;
+  }
+  void rect(int x, int y, int w, int h, uint8_t k = 1)
+  {
+    for (int j = y; j < y + h; j++)
+      for (int i = x; i < x + w; i++) set(i, j, k);
+  }
+  void disc(float cx, float cy, float r, uint8_t k = 1)
+  {
+    for (int j = 0; j < CH; j++)
+      for (int i = 0; i < CW; i++) {
+        float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
+        if (dx * dx + dy * dy <= r * r) v[j][i] = k;
+      }
+  }
+  void line(float x0, float y0, float x1, float y1, int t = 1, uint8_t k = 1)
+  {
+    int n = (int)(fmaxf(fabsf(x1 - x0), fabsf(y1 - y0)) * 2) + 1;
+    for (int s = 0; s <= n; s++) {
+      float x = x0 + (x1 - x0) * s / n, y = y0 + (y1 - y0) * s / n;
+      rect((int)lroundf(x - (t - 1) / 2.0f), (int)lroundf(y - (t - 1) / 2.0f), t, t, k);
+    }
+  }
+  void poly(const float (*p)[2], int n, uint8_t k = 1)
+  {
+    for (int j = 0; j < CH; j++)
+      for (int i = 0; i < CW; i++) {
+        float x = i + 0.5f, y = j + 0.5f;
+        bool in = false;
+        for (int a = 0, b = n - 1; a < n; b = a++) {
+          if ((p[a][1] > y) != (p[b][1] > y) && x < (p[b][0] - p[a][0]) * (y - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0])
+            in = !in;
+        }
+        if (in) v[j][i] = k;
+      }
+  }
+};
+
+// The couple: he (left) leads, she (right) wears a flared skirt. Poses by tempo:
+//   still       standing hand in hand (nothing playing, or no steady beat)
+//   sway L/C/R  slow dance, close together, leaning with the beat (under 95 BPM)
+//   step A/B    he leads her into a turn under their raised hands, one pose a beat (95-130 BPM)
+//   spin        her turn with the skirt flying, mixed into the steps (over 130 BPM)
+enum Pose : uint8_t { STILL, SWAY_L, SWAY_C, SWAY_R, STEP_A, STEP_B, SPIN, POSE_COUNT };
+
+static void him(Cells &g, float b, bool wide_arm)
+{
+  g.disc(7.5f, 6.5f + b, 2.6f);
+  const float torso[][2] = { { 4.5f, 10 + b }, { 10.5f, 10 + b }, { 9.8f, 19 + b }, { 5.2f, 19 + b } };
+  g.poly(torso, 4);
+  g.line(10, 11 + b, 13, 1.5f, 2);  // raised arm to the joined hands
+  g.line(5, 11 + b, wide_arm ? 1.5f : (b ? 3 : 2), wide_arm ? 14 : 17, 2);
+}
+
+static void buildPose(Cells &g, Pose p)
+{
+  g.clear();
+  switch (p) {
+    case STILL: {
+      g.disc(7.5f, 6.5f, 2.6f);
+      const float t1[][2] = { { 4.5f, 10 }, { 10.5f, 10 }, { 9.8f, 19 }, { 5.2f, 19 } };
+      g.poly(t1, 4);
+      g.line(6, 19, 6, 31, 2);
+      g.line(9, 19, 9, 31, 2);
+      g.line(5, 11, 4, 18, 2);
+      g.line(10, 11, 12.5f, 18, 2);
+      g.disc(18.5f, 8, 2.4f);
+      g.disc(20.6f, 6.5f, 1.2f);
+      const float t2[][2] = { { 16.4f, 11.5f }, { 20.6f, 11.5f }, { 20, 18 }, { 17, 18 } };
+      g.poly(t2, 4);
+      const float sk[][2] = { { 17, 17 }, { 20, 17 }, { 22, 25 }, { 15, 25 } };
+      g.poly(sk, 4);
+      g.line(17.5f, 26, 17.5f, 31, 1);
+      g.line(19.5f, 26, 19.5f, 31, 1);
+      g.line(16.5f, 12.5f, 13.5f, 18, 1);
+      g.line(20.5f, 13, 21.5f, 18, 1);
+      g.rect(12, 17, 2, 2);
+      break;
+    }
+    case SWAY_L:
+    case SWAY_C:
+    case SWAY_R: {
+      float s = p == SWAY_L ? -1 : p == SWAY_R ? 1 : 0, u = s * 0.6f;
+      g.disc(9 + s, 6.5f, 2.6f);
+      const float t1[][2] = { { 6 + u, 10 }, { 12 + u, 10 }, { 11.3f, 19 }, { 6.7f, 19 } };
+      g.poly(t1, 4);
+      g.line(7.5f, 19, 7 + s * 0.5f, 31, 2);
+      g.line(10.5f, 19, 11 + s * 0.5f, 31, 2);
+      g.line(6.5f + u, 11, 3.5f + s, 7, 2);  // joined hands held out
+      g.rect((int)lroundf(2.5f + s), 5, 2, 2);
+      g.disc(14.8f + s, 8.2f, 2.4f);  // her head on his shoulder
+      g.disc(16.9f + s, 6.7f, 1.2f);
+      const float t2[][2] = { { 13 + u, 11.5f }, { 17.4f + u, 11.5f }, { 16.8f, 18 }, { 13.6f, 18 } };
+      g.poly(t2, 4);
+      const float sk[][2] = { { 13.6f, 17 }, { 16.8f, 17 }, { 19 + s, 25 }, { 11.8f + s, 25 } };
+      g.poly(sk, 4);
+      g.line(14, 26, 14, 31, 1);
+      g.line(16.5f, 26, 16.5f, 31, 1);
+      g.line(11.5f + u, 12, 17.5f + u, 14.5f, 2);  // his arm around her
+      g.line(13.5f + u, 12, 6.5f + u, 11, 1);       // hers across to his hand
+      break;
+    }
+    case STEP_A:
+    case STEP_B: {
+      float b = p == STEP_B ? 1 : 0;
+      him(g, b, false);
+      g.line(6, 19 + b, b ? 4 : 6, 31, 2);
+      g.line(9, 19 + b, b ? 10 : 11, 31, 2);
+      g.disc(18.5f, 8 - b, 2.4f);
+      g.disc(20.6f, 6.5f - b, 1.2f);
+      const float t2[][2] = { { 16.4f, 11.5f - b }, { 20.6f, 11.5f - b }, { 20, 18 }, { 17, 18 } };
+      g.poly(t2, 4);
+      if (b) {
+        const float sk[][2] = { { 17, 17 }, { 20, 17 }, { 25, 26 }, { 13.5f, 25 } };
+        g.poly(sk, 4);
+      } else {
+        const float sk[][2] = { { 17, 17 }, { 20, 17 }, { 23.5f, 25 }, { 12, 26 } };
+        g.poly(sk, 4);
+      }
+      g.line(17.5f, 26, b ? 17 : 16, 31, 1);
+      g.line(19.5f, 26, b ? 21 : 20, 31, 1);
+      g.line(16.5f, 12.5f - b, 13, 1.5f, 1);  // her raised arm
+      g.line(20.5f, 13 - b, 22.5f, 18, 1);
+      g.rect(12, 0, 3, 3);  // hands
+      break;
+    }
+    case SPIN: {
+      him(g, 0, true);
+      g.line(6, 19, 5, 31, 2);
+      g.line(9, 19, 11, 31, 2);
+      g.disc(18.5f, 7, 2.4f);  // seen turning: the bun on the other side
+      g.disc(16.4f, 5.5f, 1.2f);
+      const float t2[][2] = { { 17, 10.5f }, { 20, 10.5f }, { 19.6f, 16.5f }, { 17.4f, 16.5f } };
+      g.poly(t2, 4);
+      const float sk[][2] = { { 16.8f, 16 }, { 20.2f, 16 }, { 26, 21 }, { 24.5f, 23 }, { 13, 23 }, { 11, 21 } };
+      g.poly(sk, 6);
+      g.line(17.5f, 23, 16.5f, 31, 1);
+      g.line(19.5f, 23, 21, 30, 1);
+      g.line(18, 11.5f, 13, 1.5f, 1);
+      g.line(20, 12, 24, 14.5f, 1);
+      g.rect(12, 0, 3, 3);
+      break;
+    }
+    default: break;
+  }
+}
+
+// Poses are built once, 26 bits a row.
+static uint32_t poses[POSE_COUNT][CH];
+static bool poses_built = false;
+
+static void buildPoses()
+{
+  static Cells g;
+  for (int p = 0; p < POSE_COUNT; p++) {
+    buildPose(g, (Pose)p);
+    for (int j = 0; j < CH; j++) {
+      uint32_t row = 0;
+      for (int i = 0; i < CW; i++)
+        if (g.v[j][i]) row |= 1u << i;
+      poses[p][j] = row;
+    }
+  }
+  poses_built = true;
+}
+
+static Cells cells;
+
+// The cells as colors for the page's dot matrix: lit, waiting (dim) and hot. The Workbench DIM is near-black text ink:
+// waiting figures on the Amiga picture take a light grey instead.
+static void colors(uint16_t *out)
+{
+  const uint16_t waiting = look().id == AMIGA ? px::rgb(153, 153, 170) : look().pal.dim;
+  const uint16_t ink[4] = { 0, look().pal.lit, waiting, look().pal.hot };
+  for (int j = 0; j < CH; j++)
+    for (int i = 0; i < CW; i++) out[j * CW + i] = ink[cells.v[j][i] & 3];
+}
+
+static int tempo_set = 1;  // 0 slow, 1 steps, 2 fast; with a little hysteresis
+
+static void dancers(bool playing, const RadioBeat &b, int64_t now_ms)
+{
+  if (!poses_built) buildPoses();
+  static int64_t on_ms = 0;  // a beat lost for a moment (a break in the song) does not stop the dance at once
+  if (b.on) on_ms = now_ms;
+  bool dancing = playing && on_ms && now_ms - on_ms < 2000;
+  Pose p = STILL;
+  int hop = 0;
+  if (dancing) {
+    if (b.bpm < (tempo_set == 0 ? 100 : 92)) tempo_set = 0;
+    else if (b.bpm > (tempo_set == 2 ? 126 : 134)) tempo_set = 2;
+    else tempo_set = 1;
+    if (tempo_set == 0) {
+      static const Pose SWAY[4] = { SWAY_L, SWAY_C, SWAY_R, SWAY_C };
+      p = SWAY[(b.count % 2) * 2 + (b.phase >= 0.5f)];
+    } else if (tempo_set == 1) {
+      p = b.count % 2 ? STEP_B : STEP_A;
+      hop = b.phase < 0.18f;
+    } else {
+      static const Pose FAST[4] = { STEP_A, STEP_B, SPIN, STEP_B };
+      p = FAST[b.count % 4];
+      hop = b.phase < 0.3f;
+    }
+  }
+  uint8_t ink = playing ? 1 : 2;  // waiting for music: dim
+  cells.clear();
+  for (int j = 0; j < CH; j++) {
+    int y = j - hop;
+    if (y < 0) continue;
+    for (int i = 0; i < CW; i++)
+      if (poses[p][j] >> i & 1) cells.v[y][i] = ink;
+  }
+}
+
+// Tape counter digits, 3 x 5 cells.
+static const uint16_t MINI[10] = { 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF };
+
+static void miniDigit(int d, int x, int y, uint8_t k)
+{
+  for (int j = 0; j < 5; j++)
+    for (int i = 0; i < 3; i++)
+      if (MINI[d] >> (14 - (j * 3 + i)) & 1) cells.set(x + i, y + j, k);
+}
+
+static uint32_t tape_ms = 0;
+static int64_t tape_last = 0;  // how long the tape has been playing
+
+static void cassette(bool playing, int64_t now)
+{
+  if (playing && tape_last) tape_ms += (uint32_t)(now - tape_last);
+  tape_last = now;
+
+  cells.clear();
+  // shell, label stripe, window, the slanted bottom with its two holes; it sits high, the counter under it
+  const int T = 2;  // top row of the shell
+  cells.rect(0, T, CW, 1, 2);
+  cells.rect(0, T + 17, CW, 1, 2);
+  cells.rect(0, T, 1, 18, 2);
+  cells.rect(CW - 1, T, 1, 18, 2);
+  cells.rect(2, T + 2, 22, 2, 1);
+  cells.rect(4, T + 5, 18, 1, 2);
+  cells.rect(4, T + 13, 18, 1, 2);
+  cells.rect(4, T + 5, 1, 9, 2);
+  cells.rect(21, T + 5, 1, 9, 2);
+  cells.rect(7, T + 14, 12, 1, 2);
+  cells.set(6, T + 15, 2);
+  cells.set(19, T + 15, 2);
+  cells.set(9, T + 16, 1);
+  cells.set(16, T + 16, 1);
+
+  // tape (accent color) moves from the left reel to the right one over 30 minutes, then starts again
+  float p = (tape_ms % 1800000) / 1800000.0f;
+  const float cx[2] = { 8, 17 }, pack[2] = { 1.8f + 1.7f * (1 - p), 1.8f + 1.7f * p };
+  const float cy = T + 9;
+  int step = playing ? (tape_ms / 420) % 8 : 0;  // a slow, steady turn
+  for (int r = 0; r < 2; r++) {
+    cells.disc(cx[r] + 0.5f, cy + 0.5f, pack[r], 3);
+    for (int k = 0; k < 8; k++) {  // the hub: alternate dots chase round while it turns
+      float a = k * M_PI / 4;
+      cells.set(cx[r] + cosf(a) * 1.4f, cy + sinf(a) * 1.4f, (k + step) % 2 ? 1 : 0);
+    }
+    cells.set(cx[r], cy, 1);
+  }
+  cells.rect(9, (int)cy + 3, 8, 1, 3);  // the tape crossing the window between the reels
+
+  // counter: minutes of tape played
+  int n = (tape_ms / 60000) % 1000;
+  miniDigit(n / 100, 7, T + 21, 2);
+  miniDigit(n / 10 % 10, 11, T + 21, 2);
+  miniDigit(n % 10, 15, T + 21, 2);
+}
+
+bool radioCompanion(int slot, bool playing, const RadioBeat &beat, int64_t now_ms, uint16_t *out, uint16_t &unlit,
+                    uint16_t glow_key[2], uint16_t glow[2])
+{
+  if (slot == 0) dancers(playing, beat, now_ms);
+  else if (slot == 1) cassette(playing, now_ms);
+  else return false;
+  colors(out);
+  unlit = look().pal.faint;
+  glow_key[0] = look().pal.lit;
+  glow_key[1] = look().pal.hot;
+  glow[0] = look().pal.halo;
+  glow[1] = look().pal.hoth;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Equalizer: 14 bands, their levels and falling peaks
+// ---------------------------------------------------------------------------------------------------------------------
+
+static uint8_t spec_level[BANDS], spec_peak[BANDS], spec_hold[BANDS];
+
+void radioSpectrum(const uint8_t lv[BANDS], uint8_t level[BANDS], uint8_t peak[BANDS])
+{
+  for (int i = 0; i < BANDS; i++) {
+    spec_level[i] = lv[i] >= spec_level[i] ? lv[i] : spec_level[i] - 1;
+    if (spec_level[i] >= spec_peak[i]) {
+      spec_peak[i] = spec_level[i];
+      spec_hold[i] = 12;
+    } else if (spec_hold[i]) {
+      spec_hold[i]--;
+    } else if (spec_peak[i]) {
+      spec_peak[i]--;
+      spec_hold[i] = 2;
+    }
+  }
+  memcpy(level, spec_level, BANDS);
+  memcpy(peak, spec_peak, BANDS);
+}
+
+// Two analog VU meters' needles, left and right channel, with their ballistics (quick up, slow down).
+static float needle[2];
+
+void radioVu(const float lv[2], float vu[2])
+{
+  for (int c = 0; c < 2; c++) {
+    float db = 20 * log10f(fmaxf(lv[c], 0.001f));
+    float target = std::clamp((db + 20) / 23, 0.0f, 1.0f);
+    needle[c] += (target - needle[c]) * (target > needle[c] ? 0.35f : 0.12f);
+  }
+  vu[0] = needle[0];
+  vu[1] = needle[1];
+}
+
+void radioNeedles(float vu[2])
+{
+  vu[0] = needle[0];
+  vu[1] = needle[1];
+}
+
+}  // namespace scenes

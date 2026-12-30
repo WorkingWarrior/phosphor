@@ -14,6 +14,7 @@ using theme::Ink;
 using model::Sky;
 
 struct WeatherScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *matrix = nullptr, *digits = nullptr, *degree = nullptr;
   lv_obj_t *cond_big = nullptr, *cond_small = nullptr, *hum = nullptr, *wind = nullptr, *compact = nullptr;
   struct Day {
@@ -21,7 +22,6 @@ struct WeatherScreen {
     Sky sky = Sky::Unknown;
   } days[3];
   Picture art;
-  bool vfd = false;
   fx::DotLook big, small, second;
   lv_color_t ink, accent;
 };
@@ -85,12 +85,11 @@ lv_obj_t *ring(lv_obj_t *parent, int size, int b, lv_color_t ink, bool rim, bool
 
 }  // namespace
 
-WeatherScreen *weatherCreate(lv_obj_t *parent)
+WeatherScreen *weatherCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new WeatherScreen;
-  s->vfd = theme::currentId() == theme::Id::Vfd;
-  bool atari = theme::currentId() == theme::Id::Atari;
+  s->t = &t;
+  const theme::WeatherLook &k = t.looks->weather;
 
   s->root = lv_obj_create(parent);
   lv_obj_remove_style_all(s->root);
@@ -100,24 +99,24 @@ WeatherScreen *weatherCreate(lv_obj_t *parent)
   lv_obj_add_style(s->root, &theme::styles().surface, 0);
   pictureInit(s->art, s->root);
 
-  if (atari) box(s->root, 0, 120, W, 52, lv_color_black());  // the 2600 reads its lines off a black strip
+  if (k.strip) box(s->root, 0, 120, W, 52, lv_color_black());  // the lines off a black strip
 
-  // The texts: the VFD in its inks; the machines in white and a light secondary color, with a dark rim (the glow layer
-  // in black) so they read on the light sky pictures. The 2600's strip is black already.
-  if (s->vfd) {
+  // The texts: over the dot sky in the palette's inks; over a picture in the look's colors, with a dark rim (the glow
+  // layer in black) where they must read on a light sky.
+  if (k.dot_sky) {
     s->ink = C(t.pal.ink);
     s->accent = C(t.pal.accent);
     s->big = theme::textLook(t, Ink::Ink, 3, 2);
     s->small = theme::textLook(t, Ink::Ink, 2);
     s->second = theme::textLook(t, Ink::Dim, 2);
   } else {
-    s->ink = lv_color_make(236, 236, 236);
-    s->accent = atari ? lv_color_make(252, 188, 148) : lv_color_make(255, 153, 0);
-    lv_color_t second = atari ? lv_color_make(252, 188, 148) : lv_color_make(136, 204, 255);
+    s->ink = C(k.ink);
+    s->accent = C(k.accent);
+    lv_color_t second = C(k.second);
     s->big = theme::textLook(t, Ink::Ink, 3);
     s->big.ink = s->ink;
     s->big.shadow = false;
-    s->big.glow = !atari;
+    s->big.glow = k.rim;
     s->big.glow_c = lv_color_black();
     s->small = s->big;
     s->small.p = s->small.d = 2;
@@ -125,7 +124,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent)
     s->second.ink = second;
   }
 
-  if (s->vfd) {
+  if (k.dot_sky) {
     lv_color32_t b = lv_color_to_32(C(t.pal.surface), LV_OPA_COVER);
     uint16_t surface = (uint16_t)(((b.red >> 3) << 11) | ((b.green >> 2) << 5) | (b.blue >> 3));
     fx::DotMatrixLook m = { SKY_C, SKY_R, 4, 3, surface, 0, {}, {} };
@@ -137,7 +136,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent)
   s->digits = fx::digits(s->root, dl);
   lv_obj_set_pos(s->digits, 20, 22);
   lv_obj_set_size(s->digits, 200, 92);
-  s->degree = ring(s->root, 18, 4, s->ink, !s->vfd && !atari, s->vfd, C(t.pal.halo));
+  s->degree = ring(s->root, 18, 4, s->ink, k.rim, t.glow, C(t.pal.halo));
 
   s->cond_big = text(s->root, s->big, 20, 132);
   s->cond_small = text(s->root, s->small, 20, 126);
@@ -152,7 +151,7 @@ WeatherScreen *weatherCreate(lv_obj_t *parent)
     lv_obj_set_pos(d.icon, x, DAY_Y + 1);
     d.name = text(s->root, s->second, x + 26, DAY_Y);
     d.temp = text(s->root, s->small, x + 72, DAY_Y);
-    d.ring = ring(s->root, 6, 2, s->ink, !s->vfd && !atari, false, lv_color_black());
+    d.ring = ring(s->root, 6, 2, s->ink, k.rim, false, lv_color_black());
   }
   return s;
 }
@@ -168,7 +167,7 @@ void weatherUpdate(WeatherScreen *s, const model::WeatherView &v, const WeatherA
 
   fx::digitsSet(s->digits, v.temp.c_str());
   fx::digitsOff(s->digits, !v.valid);
-  int dw = fx::digitsWidth(geom(theme::current().digits.face), v.temp.c_str());
+  int dw = fx::digitsWidth(geom((*s->t).digits.face), v.temp.c_str());
   setPos(s->degree, 20 + dw + 8, 20);
 
   // A short condition in big letters with the readings beside it; a long one takes the line, the readings under it.
@@ -221,6 +220,7 @@ void weatherDelete(WeatherScreen *s)
 // ---------------------------------------------------------------------------------------------------------------------
 
 struct ForecastScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   struct Col {
     lv_obj_t *icon = nullptr;
     Text name, hi, lo, rain, none;
@@ -228,10 +228,10 @@ struct ForecastScreen {
   lv_obj_t *root = nullptr;
 };
 
-ForecastScreen *forecastCreate(lv_obj_t *parent)
+ForecastScreen *forecastCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new ForecastScreen;
+  s->t = &t;
   s->root = screenRoot(parent);
   for (int i = 0; i < 3; i++) {
     ForecastScreen::Col &c = s->cols[i];
@@ -257,7 +257,7 @@ ForecastScreen *forecastCreate(lv_obj_t *parent)
 
 void forecastUpdate(ForecastScreen *s, const model::WeatherView &v)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   for (int i = 0; i < 3; i++) {
     ForecastScreen::Col &c = s->cols[i];
     const model::WeatherView::Day &d = v.days[i];

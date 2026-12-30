@@ -14,10 +14,9 @@ lv_obj_t *bars_[BARS] = {};
 int lit_ = -1;
 }  // namespace
 
-void volumeShow(int volume, const char *label)
+void volumeShow(const theme::ThemeDef &t, int volume, const char *label)
 {
   if (!nativeLayer()) return;
-  const theme::ThemeDef &t = theme::current();
   if (!root_) {
     root_ = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(root_);

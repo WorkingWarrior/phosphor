@@ -4,6 +4,7 @@
 // Internal to ui/screens.
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 
 namespace ui::screens {
 
@@ -11,7 +12,7 @@ namespace ui::screens {
 constexpr int SCORE_KEY_X = 262, SCORE_KEY_Y = 8, SCORE_KEY_W = 116, SCORE_KEY_H = 28;
 
 struct ToolScreen;
-ToolScreen *toolCreate(lv_obj_t *parent, model::ToolView::Kind kind);
+ToolScreen *toolCreate(lv_obj_t *parent, const theme::ThemeDef &t, model::ToolView::Kind kind);
 model::ToolView::Kind toolKind(const ToolScreen *s);
 void toolUpdate(ToolScreen *s, const model::ToolView &v);
 void toolDelete(ToolScreen *s);

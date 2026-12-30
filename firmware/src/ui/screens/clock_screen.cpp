@@ -13,7 +13,6 @@
 namespace ui::screens {
 
 using theme::Ink;
-using theme::Id;
 
 namespace {
 
@@ -38,7 +37,7 @@ void perimeter(int i, int &x, int &y)
 // The VFD's faint marks at the empty stops: one object for all 60, drawn only where something under them changed.
 void marksDraw(lv_event_t *e)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *(const theme::ThemeDef *)lv_event_get_user_data(e);
   lv_layer_t *layer = lv_event_get_layer(e);
   lv_draw_fill_dsc_t d;
   lv_draw_fill_dsc_init(&d);
@@ -54,8 +53,7 @@ void marksDraw(lv_event_t *e)
 }  // namespace
 
 struct ClockScreen {
-  Id id;
-  bool machine, amiga, atari, c64;
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *digits = nullptr;
   Picture art;
   lv_obj_t *sec_glow = nullptr, *sec_dot = nullptr;
@@ -72,23 +70,24 @@ struct ClockScreen {
 static void buildColumn(ClockScreen *c, const theme::ThemeDef &t)
 {
   lv_obj_t *r = c->root;
-  const bool vfd = !c->machine;
+  const theme::ClockLook &k = t.looks->clock;
+  const bool seg = k.segments;
   lv_color_t bright = C(t.pal.ink), dim = C(t.pal.ink_dim), hot = C(t.pal.accent);
-  if (c->amiga) {
+  if (k.column_panel) {
     bevel(r, 402, 14, 230, 152, t);
-  } else if (c->atari) {  // dark glass over the scene: 3/8 of it shows through
-    box(r, 400, 0, 240, H, lv_color_black(), 160);
+  } else if (k.column_shade) {  // dark glass over the scene
+    box(r, 400, 0, 240, H, lv_color_black(), k.column_shade);
   }
   fx::DotLook small = theme::textLook(t, Ink::Dim, 2), big = theme::textLook(t, Ink::Ink, 3, 2);
   c->al = text(r, small, COL, 26, "AL");
   c->period = text(r, small, COL, 48);
   c->weekday = text(r, big, COL2, 26);
-  c->date = text(r, vfd ? small : theme::textLook(t, Ink::Ink, 2), COL2, 54);
-  box(r, COL2, 80, 132, c->atari ? 2 : 1, vfd ? C(t.pal.ghost) : dim);
+  c->date = text(r, seg ? small : theme::textLook(t, Ink::Ink, 2), COL2, 54);
+  box(r, COL2, 80, 132, k.rule_h, seg ? C(t.pal.ghost) : dim);
   c->arrow = fx::sprite(r, ARROW, 5, 2, hot);
   lv_obj_set_pos(c->arrow, COL, 88);
-  c->new_lbl = text(r, vfd ? small : theme::textLook(t, Ink::Accent, 2), 428, 88);
-  if (vfd) {  // the lit bell glows: the same bell in the glow color one pixel up-left and down-right
+  c->new_lbl = text(r, seg ? small : theme::textLook(t, Ink::Accent, 2), 428, 88);
+  if (seg) {  // the lit bell glows: the same bell in the glow color one pixel up-left and down-right
     c->bell_g1 = fx::sprite(r, BELL, 7, 2, C(t.pal.accent_glow));
     lv_obj_set_pos(c->bell_g1, COL2 - 1, 93);
     c->bell_g2 = fx::sprite(r, BELL, 7, 2, C(t.pal.accent_glow));
@@ -97,7 +96,7 @@ static void buildColumn(ClockScreen *c, const theme::ThemeDef &t)
   c->bell = fx::sprite(r, BELL, 7, 2, hot);
   lv_obj_set_pos(c->bell, COL2, 94);
   c->alarm_lbl = text(r, small, 512, 96);
-  if (vfd) {
+  if (seg) {
     fx::DigitsLook dl = { { theme::DigitFace::Seg7, 24, 40, 5, 5 }, &t, false, false };
     c->alarm_time = fx::digits(r, dl);
     lv_obj_set_pos(c->alarm_time, COL2, 120);
@@ -107,16 +106,16 @@ static void buildColumn(ClockScreen *c, const theme::ThemeDef &t)
   }
   // Battery: an outline with a nub, the fill by percent, the number, a bolt while charging.
   c->batt = box(r, COL, 122, 60, 46, lv_color_black(), LV_OPA_TRANSP);
-  int bw = vfd ? 1 : 2;
+  int bw = seg ? 1 : 2;
   c->batt_frame = box(c->batt, 0, 0, 34, 18, lv_color_black(), LV_OPA_TRANSP);
   lv_obj_set_style_border_width(c->batt_frame, bw, 0);
-  lv_obj_set_style_border_color(c->batt_frame, vfd ? dim : bright, 0);
-  lv_obj_t *nub = box(c->batt, 34, vfd ? 5 : 6, vfd ? 3 : 4, 8, vfd ? dim : bright);
+  lv_obj_set_style_border_color(c->batt_frame, seg ? dim : bright, 0);
+  lv_obj_t *nub = box(c->batt, 34, seg ? 5 : 6, seg ? 3 : 4, 8, seg ? dim : bright);
   lv_obj_set_user_data(c->batt_frame, nub);
-  c->batt_fill = box(c->batt, vfd ? 3 : 4, vfd ? 3 : 4, 0, vfd ? 12 : 10, vfd ? dim : C(t.pal.plant));
-  c->batt_pct = text(c->batt, vfd ? small : theme::textLook(t, Ink::Ink, 2), 0, 26);
+  c->batt_fill = box(c->batt, seg ? 3 : 4, seg ? 3 : 4, 0, seg ? 12 : 10, seg ? dim : C(t.pal.plant));
+  c->batt_pct = text(c->batt, seg ? small : theme::textLook(t, Ink::Ink, 2), 0, 26);
   c->bolt = fx::sprite(c->batt, BOLT, 5, 2, hot);
-  lv_obj_set_pos(c->bolt, vfd ? 42 : 44, 4);
+  lv_obj_set_pos(c->bolt, seg ? 42 : 44, 4);
 }
 
 static void buildBasic(ClockScreen *c, const theme::ThemeDef &t)
@@ -143,15 +142,11 @@ static void buildBasic(ClockScreen *c, const theme::ThemeDef &t)
   lv_obj_set_style_margin_left(c->line_bolt, 6 - 48, 0);
 }
 
-ClockScreen *clockCreate(lv_obj_t *parent)
+ClockScreen *clockCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   ClockScreen *c = new ClockScreen();
-  c->id = theme::currentId();
-  c->amiga = c->id == Id::Amiga;
-  c->atari = c->id == Id::Atari;
-  c->c64 = c->id == Id::C64;
-  c->machine = c->amiga || c->atari || c->c64;
+  c->t = &t;
+  const theme::ClockLook &k = t.looks->clock;
 
   c->root = lv_obj_create(parent);
   lv_obj_remove_style_all(c->root);
@@ -162,14 +157,14 @@ ClockScreen *clockCreate(lv_obj_t *parent)
 
   pictureInit(c->art, c->root);
 
-  if (!c->c64) {
-    if (!c->machine) {
+  if (!k.basic) {
+    if (k.marks) {
       lv_obj_t *marks = lv_obj_create(c->root);
       lv_obj_remove_style_all(marks);
       lv_obj_set_clickable(marks, false);
       lv_obj_set_scrollable(marks, false);
       lv_obj_set_size(marks, W, H);
-      lv_obj_add_event_cb(marks, marksDraw, LV_EVENT_DRAW_MAIN, nullptr);
+      lv_obj_add_event_cb(marks, marksDraw, LV_EVENT_DRAW_MAIN, (void *)c->t);
     }
     buildColumn(c, t);
   } else {
@@ -185,9 +180,9 @@ ClockScreen *clockCreate(lv_obj_t *parent)
     case theme::DigitFace::FlatBlock: dl.geom = { theme::DigitFace::FlatBlock, 26, 120, 0, 12 }; break;
     case theme::DigitFace::BasicBlock: dl.geom = { theme::DigitFace::BasicBlock, 8, 56, 0, 0 }; break;
   }
-  dl.centered = c->c64;  // the C64 centers its block digits on the screen
+  dl.centered = k.basic;  // the C64 centers its block digits on the screen
   c->digits = fx::digits(c->root, dl);
-  if (c->c64) {
+  if (k.basic) {
     lv_obj_set_pos(c->digits, 0, 56);
     lv_obj_set_size(c->digits, W, 56);
   } else {
@@ -195,10 +190,9 @@ ClockScreen *clockCreate(lv_obj_t *parent)
     lv_obj_set_size(c->digits, 380, 124);
   }
 
-  if (!c->c64) {  // the seconds
-    if (!c->machine) c->sec_glow = box(c->root, 0, 0, 12, 12, C(t.pal.accent_glow));
-    else if (c->amiga) c->sec_glow = box(c->root, 0, 0, 8, 8, lv_color_black());
-    c->sec_dot = box(c->root, 0, 0, c->amiga ? 6 : 8, c->machine && !c->amiga ? 4 : (c->amiga ? 6 : 8), C(t.pal.accent));
+  if (!k.basic) {  // the seconds
+    if (k.sec_glow) c->sec_glow = box(c->root, 0, 0, k.sec_glow, k.sec_glow, C(k.sec_glow_c));
+    c->sec_dot = box(c->root, 0, 0, k.sec_w, k.sec_h, C(t.pal.accent));
   }
   if (t.border_w) {  // the theme's frame on top of everything
     lv_obj_t *f = box(c->root, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
@@ -209,10 +203,11 @@ ClockScreen *clockCreate(lv_obj_t *parent)
 
 static void updateColumn(ClockScreen *c, const model::ClockView &v, const theme::ThemeDef &t)
 {
-  const bool vfd = !c->machine;
+  const theme::ClockLook &k = t.looks->clock;
+  const bool seg = k.segments;
   lv_color_t bright = C(t.pal.ink), dim = C(t.pal.ink_dim), hot = C(t.pal.accent), ghost = C(t.pal.ghost);
   lv_color_t hot_glow = C(t.pal.accent_glow);
-  if (vfd) {
+  if (seg) {
     setInk(c->al, v.alarm_on ? hot : ghost, v.alarm_on, hot_glow);
     setInk(c->period, v.h24 ? ghost : dim);
   } else {
@@ -221,26 +216,26 @@ static void updateColumn(ClockScreen *c, const model::ClockView &v, const theme:
   fx::dotLabelText(c->period, v.period.c_str());
   const fx::DotLook wl = theme::textLook(t, Ink::Ink, 3, 2);
   // The machines spell the day out where it fits the column.
-  const std::string &day = !vfd && fx::dotTextWidth(wl, v.weekday_long.c_str()) <= 138 ? v.weekday_long : v.weekday;
+  const std::string &day = !seg && fx::dotTextWidth(wl, v.weekday_long.c_str()) <= 138 ? v.weekday_long : v.weekday;
   fx::dotLabelText(c->weekday, day.c_str());
   fx::dotLabelText(c->date, v.date.c_str());
-  if (!vfd) fx::dotLabelSpace(c->date, fx::dotTextWidth(theme::textLook(t, Ink::Ink, 2), v.date.c_str()) > 138 ? -2 : 0);
+  if (!seg) fx::dotLabelSpace(c->date, fx::dotTextWidth(theme::textLook(t, Ink::Ink, 2), v.date.c_str()) > 138 ? -2 : 0);
 
   bool update = !v.update.empty();
   show(c->arrow, update);
   show(c->new_lbl, update);
   if (update) fx::dotLabelText(c->new_lbl, v.new_label.c_str());
 
-  lv_color_t alarm_c = v.alarm_lit ? hot : vfd ? ghost : hot_glow;
+  lv_color_t alarm_c = v.alarm_lit ? hot : seg ? ghost : hot_glow;
   fx::spriteColor(c->bell, alarm_c);
   if (c->bell_g1) {
     show(c->bell_g1, v.alarm_lit);
     show(c->bell_g2, v.alarm_lit);
   }
-  setInk(c->alarm_lbl, alarm_c, vfd && v.alarm_lit, hot_glow);
+  setInk(c->alarm_lbl, alarm_c, seg && v.alarm_lit, hot_glow);
   fx::dotLabelText(c->alarm_lbl, v.alarm_label.c_str());
-  if (c->amiga) fx::dotLabelSpace(c->alarm_lbl, v.ringing ? -2 : 0);
-  if (vfd) {
+  if (k.ringing_space) fx::dotLabelSpace(c->alarm_lbl, v.ringing ? k.ringing_space : 0);
+  if (seg) {
     fx::digitsSet(c->alarm_time, v.alarm_time.c_str(), v.alarm_on);
     fx::digitsOff(c->alarm_time, !v.alarm_on);
   } else {
@@ -251,14 +246,14 @@ static void updateColumn(ClockScreen *c, const model::ClockView &v, const theme:
   show(c->batt, v.battery >= 0);
   if (v.battery >= 0) {
     int pct = v.battery < 0 ? 0 : v.battery > 100 ? 100 : v.battery;
-    bool low = pct <= 15 && (!vfd || !v.charging);
-    int w = vfd ? 28 * pct / 100 : 26 * pct / 100;
-    if (c->atari) w = w / 4 * 4;
+    bool low = pct <= 15 && (!seg || !v.charging);
+    int w = seg ? 28 * pct / 100 : 26 * pct / 100;
+    w = w / k.grid_x * k.grid_x;
     if (w != c->batt_w) {
       lv_obj_set_width(c->batt_fill, w);
       c->batt_w = w;
     }
-    if (vfd) {
+    if (seg) {
       lv_color_t ink = low ? hot : dim;
       if (!lv_color_eq(lv_obj_get_style_border_color(c->batt_frame, LV_PART_MAIN), ink)) lv_obj_set_style_border_color(c->batt_frame, ink, 0);
       bgColor((lv_obj_t *)lv_obj_get_user_data(c->batt_frame), ink);
@@ -309,10 +304,11 @@ static void updateBasic(ClockScreen *c, const model::ClockView &v, const theme::
 
 void clockUpdate(ClockScreen *c, const model::ClockView &v, const uint16_t *art)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *c->t;
   pictureSet(c->art, art, true);  // the scene moves: redrawn every frame, as the legacy page was
   fx::digitsSet(c->digits, v.time.c_str());
-  if (c->c64) {
+  const theme::ClockLook &k = t.looks->clock;
+  if (k.basic) {
     updateBasic(c, v, t);
     return;
   }
@@ -321,15 +317,8 @@ void clockUpdate(ClockScreen *c, const model::ClockView &v, const uint16_t *art)
     c->second = v.second;
     int x, y;
     perimeter(v.second, x, y);
-    if (!c->machine) {
-      lv_obj_set_pos(c->sec_glow, x - 6, y - 6);
-      lv_obj_set_pos(c->sec_dot, x - 4, y - 4);
-    } else if (c->amiga) {
-      lv_obj_set_pos(c->sec_glow, x - 4, y - 4);
-      lv_obj_set_pos(c->sec_dot, x - 3, y - 3);
-    } else {
-      lv_obj_set_pos(c->sec_dot, (x - 4) / 4 * 4, (y - 2) / 2 * 2);
-    }
+    if (c->sec_glow) lv_obj_set_pos(c->sec_glow, x - k.sec_glow / 2, y - k.sec_glow / 2);
+    lv_obj_set_pos(c->sec_dot, (x - k.sec_w / 2) / k.grid_x * k.grid_x, (y - k.sec_h / 2) / k.grid_y * k.grid_y);
   }
 }
 

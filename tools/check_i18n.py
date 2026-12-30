@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the screen texts of the firmware against its language tables (firmware/src/boards/touch349/gadget/Lang*.cpp).
+"""Checks the screen texts of the firmware against its language tables (firmware/src/app/lang/Lang*.cpp).
 
 build.sh runs it before compiling; any error stops the build (exit 1). Checked:
 - the language registry: lang::Id in Lang.h, ALL[] in Lang.cpp and the DATA_XX of each LangXx.cpp agree, codes unique;
@@ -9,8 +9,8 @@ build.sh runs it before compiling; any error stops the build (exit 1). Checked:
 - calls: T()/TCTX()/N_() with one string literal; a name like T..., Tc or N_ that is not one of them (a typo such as
   TC("x", "y") would not compile, or would not be a key); the old L("en", "tr") and settings::tr();
 - printf conversions: a translation has the same % conversions in the same order as its key;
-- characters: valid UTF-8, no control characters, and every letter can be drawn: by the VFD font (after Vfd.cpp
-  resolve(): upper case, accents as dots) and by the C64 and Amiga fonts (glyph data in ui/fx/glyphs_vfd.h and
+- characters: valid UTF-8, no control characters, and every letter can be drawn: by the VFD font (after ui/fx/glyphs.cpp
+  vfdMap(): upper case, accents as dots) and by the C64 and Amiga fonts (glyph data in ui/fx/glyphs_vfd.h and
   glyphs_machine.h);
 - the /settings page (SettingsPage.cpp): its language buttons and its tables are the languages of the registry.
 Warnings (no failure): translations much longer than the English, page names of the web page that differ from the screen.
@@ -49,8 +49,8 @@ def specs(s):
 class Check:
     def __init__(self, root, verbose=False):
         self.root = pathlib.Path(root)
-        self.src = self.root / 'firmware/src/boards/touch349'
-        self.gadget = self.src / 'gadget'
+        self.src = self.root / 'firmware/main'
+        self.fw = self.root / 'firmware/src'
         self.verbose = verbose
         self.errors, self.warnings = [], []
 
@@ -68,11 +68,18 @@ class Check:
 
     def rel(self, p): return p.relative_to(self.root)
 
+    def find(self, name):
+        """A source file by its name, wherever it sits under firmware/src or firmware/main (files move between layers)."""
+        hits = sorted(self.fw.rglob(name)) + sorted(self.src.rglob(name))
+        if len(hits) != 1:
+            raise SystemExit(f'check_i18n: {len(hits)} files named {name} under firmware/src and firmware/main, expected one')
+        return hits[0]
+
     # ---- the registry and the tables ---------------------------------------------------------------------------
 
     def load_tables(self):
         self.langs = {}  # name (TR) -> dict(code, keys, entries, data arrays, file)
-        for f in sorted(self.gadget.glob('Lang?*.cpp')):
+        for f in sorted(self.fw.rglob('Lang?*.cpp')):
             text = self.read(f)
             m = re.search(r'^static const lang::Entry LANG_(\w+)\[\] = \{\n(.*?)^\};', text, re.M | re.S)
             d = re.search(r'^extern const Data DATA_(\w+) = \{\n(.*?)^\};', text, re.M | re.S)
@@ -105,8 +112,8 @@ class Check:
                 elif a.encode() > b.encode(): self.error(f'{self.rel(f)}:{lb}: {b!r} is not after {a!r} (strcmp order)')
 
     def check_registry(self):
-        h = self.read(self.gadget / 'Lang.h')
-        c = self.read(self.gadget / 'Lang.cpp')
+        h = self.read(self.find('Lang.h'))
+        c = self.read(self.find('Lang.cpp'))
         e = re.search(r'enum class Id : uint8_t \{([^}]*)\}', h)
         a = re.search(r'ALL\[\] = \{([^}]*)\}', c)
         if not e or not a:
@@ -134,7 +141,7 @@ class Check:
     def scan_code(self):
         self.used = {}  # key -> first place
         self.dynamic = []
-        # the legacy board code and the layers that hold user-visible text (model/ marks its own with N_)
+        # the composition root (its page wiring) and the layers that hold user-visible text (model/ marks its own with N_)
         roots = [self.src] + [self.root / 'firmware/src' / d for d in ('app', 'model', 'ui')]
         files = [f for r in roots if r.is_dir() for f in list(r.rglob('*.cpp')) + list(r.rglob('*.h'))]
         for p in sorted(files):
@@ -203,11 +210,11 @@ class Check:
         for font in ('c64', 'amiga'):
             body = re.search(r'Glyph ' + font + r'_glyphs\[\] = \{(.*?)^\};', tf, re.M | re.S)
             self.machine[font] = {int(x, 16) for x in re.findall(r'\{ 0x([0-9A-Fa-f]+),', body[1])} if body else set()
-        vfd = self.read(self.gadget / 'Vfd.cpp')
-        res = re.search(r'static Resolved resolve\(uint32_t cp\)\n\{(.*?)^\}', vfd, re.M | re.S)
+        vfd = self.read(fx / 'glyphs.cpp')
+        res = re.search(r'^Glyph vfdMap\(uint32_t cp, uint32_t &base\)\n\{(.*?)^\}', vfd, re.M | re.S)
         self.resolve = {}
         for line in (res[1] if res else '').split('\n'):
-            r = re.search(r"return \{ (?:'(\\?.)'|(0x[0-9A-Fa-f]+))", line)
+            r = re.search(r"base = (?:'(\\?.)'|(0x[0-9A-Fa-f]+))", line)
             if not r: continue
             base = ord(r[1][-1]) if r[1] else int(r[2], 16)
             for c in re.findall(r'case (0x[0-9A-Fa-f]+|\'.\'):', line):
@@ -215,7 +222,7 @@ class Check:
         latin = re.search(r'LATIN1\[\] = "([^"]*)"', vfd)
         self.latin1 = latin[1] if latin else ''
         if not res or not self.vfd or not all(self.machine.values()) or len(self.latin1) != 64:
-            self.error('Vfd.cpp/glyphs_vfd.h/glyphs_machine.h: the glyph tables or resolve() did not parse')
+            self.error('ui/fx glyphs.cpp/glyphs_vfd.h/glyphs_machine.h: the glyph tables or vfdMap() did not parse')
 
     def vfd_base(self, cp):
         if ord('a') <= cp <= ord('z'): cp -= 32
@@ -251,7 +258,7 @@ class Check:
     # ---- the web page ------------------------------------------------------------------------------------------
 
     def check_web(self):
-        p = self.gadget / 'SettingsPage.cpp'
+        p = self.find('SettingsPage.cpp')
         page = self.read(p)
         seg = re.search(r'<div class="seg" id="lang">(.*?)</div>', page)
         buttons = re.findall(r'data-v="(\w+)"', seg[1]) if seg else []
@@ -260,7 +267,7 @@ class Check:
             if not re.search(r'^const ' + code.upper() + r' = \{', page, re.M): self.error(f'{self.rel(p)}: no "const {code.upper()} = {{" texts')
             if not re.search(r'^\s*' + code + r': \{', page, re.M): self.error(f'{self.rel(p)}: no "{code}: {{" in W')
         rows = re.search(r'const PAGES = \[(.*?)\];', page, re.S)
-        fw = dict(re.findall(r'\{ Mode::\w+, "(\w+)", N_\("([^"]*)"\)', self.read(self.gadget / 'Gadget.cpp')))
+        fw = dict(re.findall(r'\{ Page::\w+, "(\w+)", N_\("([^"]*)"\)', self.read(self.find('ui_model.cpp'))))
         for row in re.findall(r'\[([^\[\]]*)\]', rows[1] if rows else ''):
             cells = re.findall(r"'([^']*)'", row)
             if len(cells) != 1 + len(self.codes):

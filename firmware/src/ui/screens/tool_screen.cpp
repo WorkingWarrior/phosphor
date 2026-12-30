@@ -123,6 +123,7 @@ struct LampParts {
 }  // namespace
 
 struct ToolScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   Kind kind = Kind::Level;
   lv_obj_t *root = nullptr;
   LevelParts level;
@@ -132,10 +133,10 @@ struct ToolScreen {
   LampParts lamp;
 };
 
-ToolScreen *toolCreate(lv_obj_t *parent, Kind kind)
+ToolScreen *toolCreate(lv_obj_t *parent, const theme::ThemeDef &t, Kind kind)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new ToolScreen;
+  s->t = &t;
   s->kind = kind;
   s->root = screenRoot(parent);
   lv_obj_t *r = s->root;
@@ -326,7 +327,7 @@ static void lampUpdate(ToolScreen *s, const theme::ThemeDef &t, const model::Too
 void toolUpdate(ToolScreen *s, const model::ToolView &v)
 {
   if (!s || v.kind != s->kind) return;
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   switch (v.kind) {
     case Kind::Level: levelUpdate(s, t, v.level); break;
     case Kind::Coin: coinUpdate(s, t, v.coin); break;

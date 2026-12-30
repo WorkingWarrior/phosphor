@@ -12,7 +12,6 @@
 namespace ui::screens {
 
 using theme::Ink;
-using theme::rgb;
 using V = model::BlackjackView;
 
 namespace {
@@ -40,25 +39,7 @@ const int SUIT_ROWS[4] = { 10, 8, 9, 10 };
 const char *const *const SUITS[4] = { SPADE, HEART, DIAMOND, CLUB };
 const char *const RANKS[13] = { "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A" };
 
-// The table's colors per theme (the legacy game's own, beside the theme palette).
-struct Pal {
-  theme::Rgb face, edge, inkb, inkr, felt, felt2, back1, back2, wall;
-};
-
-Pal pal(const theme::ThemeDef &t)
-{
-  const theme::Palette &p = t.pal;
-  switch (theme::currentId()) {
-    case theme::Id::C64:
-      return { 0xFFFFFF, rgb(149, 149, 149), 0x000000, rgb(136, 57, 57), rgb(88, 141, 67), rgb(68, 117, 52), p.halo, p.surface, p.surface };
-    case theme::Id::Amiga:
-      return { 0xFFFFFF, rgb(0, 0, 34), rgb(0, 0, 34), rgb(221, 68, 0), rgb(0, 102, 68), rgb(0, 85, 68), rgb(0, 68, 136), rgb(255, 136, 0), rgb(0, 85, 170) };
-    case theme::Id::Atari:
-      return { rgb(236, 236, 236), rgb(160, 160, 200), rgb(24, 26, 80), rgb(200, 72, 48), rgb(28, 88, 44), rgb(36, 104, 52), rgb(24, 26, 80), rgb(160, 160, 200), 0x000000 };
-    default:
-      return { p.ghost, p.ink_dim, p.ink, p.accent, rgb(2, 14, 14), rgb(4, 24, 24), p.ghost, p.ink_dim, p.surface };
-  }
-}
+using Pal = theme::BlackjackLook;
 
 // Tiles for LVGL's tiled background images (A8: drawn in the object's image recolor).
 const uint8_t DOT10[100] = { 255 };  // one dot in a 10 px cell
@@ -142,8 +123,8 @@ struct Button {
 }  // namespace
 
 struct BlackjackScreen {
-  theme::Id id = theme::Id::Vfd;
-  Pal p = {};
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
+  const Pal *k = nullptr;  // the theme's blackjack look
   lv_obj_t *root = nullptr, *dealer = nullptr, *table = nullptr, *start = nullptr, *over = nullptr;
   lv_image_dsc_t dealer_dsc = {};
   uint8_t *dealer_px = nullptr;
@@ -175,29 +156,28 @@ namespace {
 
 void wall(BlackjackScreen *s, const theme::ThemeDef &t)
 {
-  lv_obj_t *w = box(s->root, 0, 0, DLR_W, H, C(s->p.wall));
-  switch (s->id) {
-    case theme::Id::C64:
-      for (int j = 0; j < H; j += 16) box(w, 0, j, DLR_W, 2, C(rgb(68, 56, 140)));
+  const Pal &k = *s->k;
+  lv_obj_t *w = box(s->root, 0, 0, DLR_W, H, C(k.wall));
+  switch (k.wall_style) {
+    case Pal::Wall::Lines:
+      for (int j = 0; j < H; j += 16) box(w, 0, j, DLR_W, 2, C(k.wall_line));
       break;
-    case theme::Id::Amiga: {  // copper sky: bars from deep red through orange to blue
-      static const theme::Rgb COPPER[] = { rgb(68, 0, 68),     rgb(119, 0, 68),    rgb(170, 34, 34),
-                                           rgb(221, 85, 0),    rgb(255, 136, 0),   rgb(255, 187, 68),
-                                           rgb(255, 221, 136), rgb(136, 187, 221), rgb(68, 136, 204) };
+    case Pal::Wall::Ramp: {  // bars down the sky, the colors in equal parts of the height
+      const int n = k.sky_n;
       int j0 = 0, k0 = 0;
       for (int j = 0; j <= H; j += 6) {
-        int k = j < H ? std::min(8, j * 9 / H) : -1;
-        if (k == k0) continue;
-        box(w, 0, j0, DLR_W, std::min(j, H) - j0, C(COPPER[k0]));
+        int b = j < H ? std::min(n - 1, j * n / H) : -1;
+        if (b == k0) continue;
+        box(w, 0, j0, DLR_W, std::min(j, H) - j0, C(k.sky[k0]));
         j0 = j;
-        k0 = k;
+        k0 = b;
       }
       break;
     }
-    case theme::Id::Atari:
-      for (int j = 0; j < H; j += 24) box(w, 0, j + 4, DLR_W, std::min(8, H - j - 4), C(rgb(24, 26, 80)));
+    case Pal::Wall::Bands:
+      for (int j = 0; j < H; j += 24) box(w, 0, j + 4, DLR_W, std::min(8, H - j - 4), C(k.wall_line));
       break;
-    default:
+    case Pal::Wall::Dots:
       tiled(w, 6, 10, DLR_W - 6, H - 10, &DOT10_DSC, C(t.pal.ghost));
       box(w, DLR_W - 1, 0, 1, H, C(t.pal.ghost));
       break;
@@ -207,32 +187,33 @@ void wall(BlackjackScreen *s, const theme::ThemeDef &t)
 void felt(BlackjackScreen *s, const theme::ThemeDef &t)
 {
   const int x = FELT_X, y = FELT_Y, w = FELT_W, h = FELT_H;
-  lv_obj_t *f = box(s->root, x, y, w, h, C(s->p.felt));
-  switch (s->id) {
-    case theme::Id::C64:
-      lv_obj_set_style_border_color(f, C(t.pal.halo), 0);
+  const Pal &k = *s->k;
+  lv_obj_t *f = box(s->root, x, y, w, h, C(k.felt));
+  switch (k.felt_style) {
+    case Pal::Felt::Framed:
+      lv_obj_set_style_border_color(f, C(k.frame), 0);
       lv_obj_set_style_border_width(f, 2, 0);
       break;
-    case theme::Id::Amiga: {  // a little shading: the light falls from the top
-      const theme::Rgb band[5] = { rgb(0, 119, 85), rgb(0, 110, 77), s->p.felt, rgb(0, 94, 68), s->p.felt2 };
+    case Pal::Felt::Shaded: {  // a little shading: the light falls from the top
+      const theme::Rgb band[5] = { k.shade[0], k.shade[1], k.felt, k.shade[2], k.felt2 };
       int j0 = 0, k0 = 0;
       for (int j = 0; j <= h; j += 4) {
-        int k = j < h ? j * 5 / h : -1;
-        if (k == k0) continue;
+        int b = j < h ? j * 5 / h : -1;
+        if (b == k0) continue;
         box(f, 0, j0, w, std::min(j, h) - j0, C(band[k0]));
         j0 = j;
-        k0 = k;
+        k0 = b;
       }
       lv_obj_t *e = box(s->root, x, y, w, h, lv_color_black(), LV_OPA_TRANSP);
-      raise(e, w, h, lv_color_white(), C(rgb(0, 0, 34)));
+      raise(e, w, h, lv_color_white(), C(k.raised_lo));
       break;
     }
-    case theme::Id::Atari:
-      for (int j = 4; j < h; j += 8) box(f, 0, j, w, std::min(4, h - j), C(s->p.felt2));
-      box(f, 0, 0, w, 4, C(rgb(236, 236, 236)));
-      box(f, 0, h - 4, w, 4, C(rgb(236, 236, 236)));
+    case Pal::Felt::Railed:
+      for (int j = 4; j < h; j += 8) box(f, 0, j, w, std::min(4, h - j), C(k.felt2));
+      box(f, 0, 0, w, 4, C(k.rail));
+      box(f, 0, h - 4, w, 4, C(k.rail));
       break;
-    default: {
+    case Pal::Felt::Glass: {
       lv_obj_set_style_border_color(f, C(t.pal.ink_dim), 0);
       lv_obj_set_style_border_width(f, 1, 0);
       lv_obj_t *in = outline(f, 1, 1, w - 4, h - 4, C(t.pal.ghost));
@@ -245,11 +226,10 @@ void felt(BlackjackScreen *s, const theme::ThemeDef &t)
 
 void cardCreate(BlackjackScreen *s, Card &c, const theme::ThemeDef &t)
 {
-  bool vfd = s->id == theme::Id::Vfd;
-  c.o = box(s->table, 0, 0, CW, CH, C(s->p.face));
-  lv_obj_set_style_border_color(c.o, C(s->p.edge), 0);
+  c.o = box(s->table, 0, 0, CW, CH, C(s->k->face));
+  lv_obj_set_style_border_color(c.o, C(s->k->edge), 0);
   lv_obj_set_style_border_width(c.o, 1, 0);
-  if (vfd) {
+  if (s->k->glass) {
     lv_obj_set_style_outline_color(c.o, C(t.pal.halo), 0);
     lv_obj_set_style_outline_width(c.o, 1, 0);
   }
@@ -260,10 +240,10 @@ void cardCreate(BlackjackScreen *s, Card &c, const theme::ThemeDef &t)
   lv_obj_set_pos(c.small, 6 - 1, 27 - 1);
   c.big = fx::sprite(c.o, SPADE, 10, 3, lv_color_black());
   lv_obj_set_pos(c.big, CW - 31 - 1, CH - 34 - 1);
-  c.back = box(c.o, -1, -1, CW, CH, C(s->p.back1));
-  lv_obj_set_style_border_color(c.back, C(s->p.edge), 0);
+  c.back = box(c.o, -1, -1, CW, CH, C(s->k->back1));
+  lv_obj_set_style_border_color(c.back, C(s->k->edge), 0);
   lv_obj_set_style_border_width(c.back, 1, 0);
-  tiled(c.back, 3, 3, (CW - 8) / 6 * 6, (CH - 8) / 6 * 6, &CHECK12_DSC, C(s->p.back2));
+  tiled(c.back, 3, 3, (CW - 8) / 6 * 6, (CH - 8) / 6 * 6, &CHECK12_DSC, C(s->k->back2));
   show(c.o, false);
 }
 
@@ -279,8 +259,8 @@ void cardSet(BlackjackScreen *s, Card &c, const V::Card &v, int tx, int ty, cons
   c.rank_v = v.rank;
   c.suit = v.suit;
   bool red = v.suit == 1 || v.suit == 2;
-  lv_color_t ink = C(red ? s->p.inkr : s->p.inkb);
-  if (s->id == theme::Id::Vfd) {  // the glowing inks
+  lv_color_t ink = C(red ? s->k->inkr : s->k->inkb);
+  if (s->k->glass) {  // the glowing inks
     fx::DotLook k = theme::textLook(t, red ? Ink::Accent : Ink::Ink, 3);
     fx::dotLabelInk(c.rank, k.ink, k.glow, k.glow_c);
   } else {
@@ -308,14 +288,15 @@ void buttonCreate(BlackjackScreen *s, Button &b, int y, int h, const theme::Them
 {
   b.h = h;
   b.o = box(s->root, SIDE_X, y, SIDE_W, h, lv_color_black(), LV_OPA_COVER);
-  switch (s->id) {
-    case theme::Id::C64:
-      lv_obj_set_style_border_color(b.o, C(t.pal.halo), 0);
+  const Pal &k = *s->k;
+  switch (k.buttons) {
+    case Pal::Buttons::Framed:
+      lv_obj_set_style_border_color(b.o, C(k.frame), 0);
       lv_obj_set_style_border_width(b.o, 1, 0);
       break;
-    case theme::Id::Amiga: raise(b.o, SIDE_W, h, lv_color_white(), C(rgb(0, 0, 34))); break;
-    case theme::Id::Atari: b.deco = box(b.o, 0, h - 4, SIDE_W, 4, lv_color_black()); break;
-    default:
+    case Pal::Buttons::Raised: raise(b.o, SIDE_W, h, lv_color_white(), C(k.raised_lo)); break;
+    case Pal::Buttons::Underlined: b.deco = box(b.o, 0, h - 4, SIDE_W, 4, lv_color_black()); break;
+    case Pal::Buttons::Glass:
       lv_obj_set_style_border_width(b.o, 1, 0);
       lv_obj_set_style_outline_color(b.o, C(t.pal.halo), 0);
       lv_obj_set_style_outline_width(b.o, 1, 0);
@@ -336,29 +317,19 @@ void buttonSet(BlackjackScreen *s, Button &b, const std::string &label, bool on,
   b.on = on;
   lv_color_t ink;
   bool glow = false;
-  switch (s->id) {
-    case theme::Id::C64:
-      bgColor(b.o, C(on ? t.pal.halo : t.pal.surface));
-      ink = on ? lv_color_white() : C(t.pal.halo);
-      break;
-    case theme::Id::Amiga:
-      bgColor(b.o, C(on ? rgb(153, 153, 170) : rgb(0, 68, 136)));
-      ink = C(on ? rgb(0, 0, 34) : rgb(100, 140, 190));
-      break;
-    case theme::Id::Atari:
-      bgColor(b.o, C(on ? rgb(252, 188, 116) : rgb(24, 26, 80)));
-      bgColor(b.deco, C(on ? rgb(208, 128, 92) : rgb(0, 0, 0)));
-      ink = on ? lv_color_black() : C(rgb(160, 160, 200));
-      break;
-    default:
-      lv_obj_set_style_bg_opa(b.o, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-      bgColor(b.o, C(t.pal.ghost));
-      lv_obj_set_style_border_color(b.o, C(on ? t.pal.ink : t.pal.ink_dim), 0);
-      lv_obj_set_style_outline_opa(b.o, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-      show(b.deco, on);
-      ink = C(on ? t.pal.ink : t.pal.ink_dim);
-      glow = on;
-      break;
+  const Pal &bk = *s->k;
+  if (!bk.glass) {
+    bgColor(b.o, C(on ? bk.btn_on : bk.btn_off));
+    if (b.deco) bgColor(b.deco, C(on ? bk.under_on : bk.under_off));
+    ink = C(on ? bk.ink_on : bk.ink_off);
+  } else {
+    lv_obj_set_style_bg_opa(b.o, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    bgColor(b.o, C(t.pal.ghost));
+    lv_obj_set_style_border_color(b.o, C(on ? t.pal.ink : t.pal.ink_dim), 0);
+    lv_obj_set_style_outline_opa(b.o, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    show(b.deco, on);
+    ink = C(on ? t.pal.ink : t.pal.ink_dim);
+    glow = on;
   }
   fx::dotLabelInk(b.l3, ink, glow, C(t.pal.halo));
   fx::dotLabelInk(b.l2, ink, glow, C(t.pal.halo));
@@ -372,7 +343,7 @@ void buttonSet(BlackjackScreen *s, Button &b, const std::string &label, bool on,
   show(b.l2, !big);
   fx::dotLabelText(l, label.c_str());
   int w = fitText(l, k, label.c_str(), SIDE_W - 6), th = 7 * k.p;
-  int dy = s->id == theme::Id::Atari ? -2 : 0;
+  int dy = s->k->label_dy;
   lv_obj_set_pos(l, (SIDE_W - w) / 2 - inner, (b.h - th) / 2 + dy - 2 * k.p - inner);
 }
 
@@ -394,20 +365,16 @@ void pipSet(BlackjackScreen *s, int i, V::Pip p, const theme::ThemeDef &t)
 
 void bubbleCreate(BlackjackScreen *s, const theme::ThemeDef &t)
 {
-  bool vfd = s->id == theme::Id::Vfd;
-  theme::Rgb fill = vfd ? t.pal.surface : 0xFFFFFF;
-  theme::Rgb edge = vfd                         ? t.pal.ink
-                    : s->id == theme::Id::C64   ? t.pal.halo
-                    : s->id == theme::Id::Amiga ? rgb(0, 0, 34)
-                                                : rgb(24, 26, 80);
+  const Pal &k = *s->k;
+  theme::Rgb fill = k.bubble_fill, edge = k.bubble_edge;
   s->bubble = box(s->root, BUBBLE_X, BUBBLE_Y, 40, 30, C(fill));
   lv_obj_set_style_border_color(s->bubble, C(edge), 0);
   lv_obj_set_style_border_width(s->bubble, 2, 0);
   s->tail_fill = fx::sprite(s->root, TAIL_FILL_ROWS, 10, 1, C(fill));
   s->tail_edge = fx::sprite(s->root, TAIL_EDGE_ROWS, 10, 1, C(edge));
   s->bubble_look = theme::textLook(t, Ink::Ink, 2);
-  if (!vfd) {
-    s->bubble_look.ink = C(s->id == theme::Id::C64 ? rgb(53, 40, 121) : edge);
+  if (!k.glass) {
+    s->bubble_look.ink = C(k.bubble_ink);
     s->bubble_look.glow = false;
     s->bubble_look.shadow = false;
   }
@@ -515,13 +482,12 @@ void dealerSet(BlackjackScreen *s, const BlackjackArt &a)
 
 }  // namespace
 
-BlackjackScreen *blackjackCreate(lv_obj_t *parent)
+BlackjackScreen *blackjackCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
   tables();
-  const theme::ThemeDef &t = theme::current();
   auto *s = new BlackjackScreen;
-  s->id = theme::currentId();
-  s->p = pal(t);
+  s->t = &t;
+  s->k = &t.looks->blackjack;
   for (int &p : s->pip_state) p = -1;
   s->root = screenRoot(parent);
   wall(s, t);
@@ -563,7 +529,7 @@ BlackjackScreen *blackjackCreate(lv_obj_t *parent)
   buttonCreate(s, s->main, BTN_Y0, H - 4 - BTN_Y0, t);
   buttonCreate(s, s->hit, BTN_Y0, BTN_H, t);
   buttonCreate(s, s->stand, BTN_Y0 + BTN_PITCH, BTN_H, t);
-  lv_color_t rc = s->id == theme::Id::Vfd ? C(t.pal.accent) : lv_color_white();
+  lv_color_t rc = C(s->k->ring);
   s->ring = outline(s->root, SIDE_X - 3, BTN_Y0 + BTN_PITCH - 3, SIDE_W + 6, BTN_H + 6, rc, 2);
   show(s->ring, false);
 
@@ -577,7 +543,7 @@ BlackjackScreen *blackjackCreate(lv_obj_t *parent)
 
 void blackjackUpdate(BlackjackScreen *s, const model::BlackjackView &v, const BlackjackArt &art)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   dealerSet(s, art);
   show(s->table, v.stage == V::Stage::Table);
   show(s->start, v.stage == V::Stage::Start);

@@ -15,13 +15,12 @@ lv_obj_t *root_ = nullptr;
 std::string text_;
 }  // namespace
 
-void bannerShow(const char *text)
+void bannerShow(const theme::ThemeDef &t, const char *text)
 {
   if (!nativeLayer()) return;
   if (root_ && text_ == text) return;
   bannerHide();
   text_ = text;
-  const theme::ThemeDef &t = theme::current();
   const bool c64 = t.text == theme::TextFace::C64;
   fx::DotLook look = theme::textLook(t, c64 ? theme::Ink::Dim : theme::Ink::Ink, 2);
   int w = fx::dotTextWidth(look, text);

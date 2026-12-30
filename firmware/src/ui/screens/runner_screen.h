@@ -6,6 +6,7 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 #include "../fx/pixel_surface.h"
 
 namespace ui::screens {
@@ -16,7 +17,7 @@ struct RunnerArt {
 };
 
 struct RunnerScreen;
-RunnerScreen *runnerCreate(lv_obj_t *parent, const RunnerArt &art);
+RunnerScreen *runnerCreate(lv_obj_t *parent, const theme::ThemeDef &t, const RunnerArt &art);
 void runnerUpdate(RunnerScreen *s, const model::RunnerView &v);
 void runnerDelete(RunnerScreen *s);
 

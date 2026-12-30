@@ -22,6 +22,7 @@ namespace ui::screens {
 
 namespace {
 Kind kind_ = Kind::None;
+const theme::ThemeDef *theme_ = nullptr;  // the theme the screens are built for (setTheme)
 ClockScreen *clock_ = nullptr;
 TimerScreen *timer_ = nullptr;
 WeatherScreen *weather_ = nullptr;
@@ -99,23 +100,26 @@ void leave()
   kind_ = Kind::None;
 }
 
-void setTheme(theme::Id id)
+void setTheme(const theme::ThemeDef &t)
 {
-  if (id == theme::currentId()) return;
+  if (&t == theme_) return;
   leave();
   components::brightnessHide();
   components::volumeHide();
   components::bannerHide();
-  theme::apply(id);
+  theme::apply(t);
+  theme_ = &t;
 }
+
+const theme::ThemeDef *themeDef() { return theme_; }
 
 bool clock(const model::ClockView &v, const uint16_t *art)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Clock) {
     leave();
-    clock_ = clockCreate(layer);
+    clock_ = clockCreate(layer, *theme_);
     kind_ = Kind::Clock;
   }
   clockUpdate(clock_, v, art);
@@ -125,10 +129,10 @@ bool clock(const model::ClockView &v, const uint16_t *art)
 bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Timer) {
     leave();
-    timer_ = timerCreate(layer);
+    timer_ = timerCreate(layer, *theme_);
     kind_ = Kind::Timer;
   }
   timerUpdate(timer_, v, art, art_changed);
@@ -138,10 +142,10 @@ bool timer(const model::TimerView &v, const uint16_t *art, bool art_changed)
 bool weather(const model::WeatherView &v, const WeatherArt &art)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Weather) {
     leave();
-    weather_ = weatherCreate(layer);
+    weather_ = weatherCreate(layer, *theme_);
     kind_ = Kind::Weather;
   }
   weatherUpdate(weather_, v, art);
@@ -151,10 +155,10 @@ bool weather(const model::WeatherView &v, const WeatherArt &art)
 bool forecast(const model::WeatherView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Forecast) {
     leave();
-    forecast_ = forecastCreate(layer);
+    forecast_ = forecastCreate(layer, *theme_);
     kind_ = Kind::Forecast;
   }
   forecastUpdate(forecast_, v);
@@ -164,10 +168,10 @@ bool forecast(const model::WeatherView &v)
 bool radio(const model::RadioView &v, const RadioArt &art)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Radio || !radioFits(radio_, v)) {
     leave();
-    radio_ = radioCreate(layer, v);
+    radio_ = radioCreate(layer, *theme_, v);
     kind_ = Kind::Radio;
   }
   radioUpdate(radio_, v, art);
@@ -177,10 +181,10 @@ bool radio(const model::RadioView &v, const RadioArt &art)
 bool scene(const model::SceneView &v, const SceneArt &art)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Scene) {
     leave();
-    scene_ = sceneCreate(layer, art);
+    scene_ = sceneCreate(layer, *theme_, art);
     kind_ = Kind::Scene;
   }
   sceneUpdate(scene_, v);
@@ -190,10 +194,10 @@ bool scene(const model::SceneView &v, const SceneArt &art)
 bool menu(const model::MenuView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Menu || !menuFits(menu_, v)) {
     leave();
-    menu_ = menuCreate(layer, v);
+    menu_ = menuCreate(layer, *theme_, v);
     kind_ = Kind::Menu;
   }
   return true;
@@ -202,10 +206,10 @@ bool menu(const model::MenuView &v)
 bool tool(const model::ToolView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Tool || toolKind(tool_) != v.kind) {
     leave();
-    tool_ = toolCreate(layer, v.kind);
+    tool_ = toolCreate(layer, *theme_, v.kind);
     kind_ = Kind::Tool;
   }
   toolUpdate(tool_, v);
@@ -215,23 +219,23 @@ bool tool(const model::ToolView &v)
 bool blackjack(const model::BlackjackView &v, const BlackjackArt &art)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Blackjack) {
     leave();
-    blackjack_ = blackjackCreate(layer);
+    blackjack_ = blackjackCreate(layer, *theme_);
     kind_ = Kind::Blackjack;
   }
   blackjackUpdate(blackjack_, v, art);
   return true;
 }
 
-bool fener(const model::FenerView &v, const FenerArt &art)
+bool fener(const model::FenerView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Fener) {
     leave();
-    fener_ = fenerCreate(layer, art);
+    fener_ = fenerCreate(layer, fenerLcdArt());
     kind_ = Kind::Fener;
   }
   fenerUpdate(fener_, v);
@@ -241,10 +245,10 @@ bool fener(const model::FenerView &v, const FenerArt &art)
 bool runner(const model::RunnerView &v, const RunnerArt &art)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Runner) {
     leave();
-    runner_ = runnerCreate(layer, art);
+    runner_ = runnerCreate(layer, *theme_, art);
     kind_ = Kind::Runner;
   }
   runnerUpdate(runner_, v);
@@ -264,10 +268,10 @@ void systemShow(SystemScreen *s)  // after leave(): one screen at a time
 bool info(const model::InfoView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (!systemUp(SystemKind::Info)) {
     leave();
-    systemShow(infoCreate(layer));
+    systemShow(infoCreate(layer, *theme_));
   }
   infoUpdate(system_, v);
   return true;
@@ -276,10 +280,10 @@ bool info(const model::InfoView &v)
 bool message(const model::MessageView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (!systemShows(systemUp(SystemKind::Message), v)) {
     leave();
-    systemShow(messageCreate(layer, v));
+    systemShow(messageCreate(layer, *theme_, v));
   }
   messageUpdate(system_, v);
   return true;
@@ -288,10 +292,10 @@ bool message(const model::MessageView &v)
 bool notice(const model::NoticeView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (!systemShows(systemUp(SystemKind::Notice), v)) {
     leave();
-    systemShow(noticeCreate(layer, v));
+    systemShow(noticeCreate(layer, *theme_, v));
   }
   return true;
 }
@@ -299,10 +303,10 @@ bool notice(const model::NoticeView &v)
 bool setup(const model::SetupView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (!systemShows(systemUp(SystemKind::Setup), v)) {
     leave();
-    systemShow(setupCreate(layer, v));
+    systemShow(setupCreate(layer, *theme_, v));
   }
   return true;
 }
@@ -310,7 +314,7 @@ bool setup(const model::SetupView &v)
 bool image(const uint16_t *px)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (!systemUp(SystemKind::Image)) {
     leave();
     systemShow(imageCreate(layer));
@@ -322,10 +326,10 @@ bool image(const uint16_t *px)
 bool settings(const model::SettingsView &v)
 {
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Settings) {
     leave();
-    settings_ = settingsCreate(layer);
+    settings_ = settingsCreate(layer, *theme_);
     kind_ = Kind::Settings;
   }
   settingsUpdate(settings_, v);
@@ -336,15 +340,15 @@ bool gallery(bool overlays)
 {
 #if CONFIG_PHOSPHOR_UI_GALLERY
   lv_obj_t *layer = nativeLayer();
-  if (!layer) return false;
+  if (!layer || !theme_) return false;
   if (kind_ != Kind::Gallery) {
     leave();
-    gallery_ = galleryCreate(layer);
+    gallery_ = galleryCreate(layer, *theme_);
     kind_ = Kind::Gallery;
   }
   if (overlays) {
-    components::volumeShow(70, "VOL");
-    components::bannerShow("GALLERY BANNER");
+    components::volumeShow(*theme_, 70, "VOL");
+    components::bannerShow(*theme_, "GALLERY BANNER");
   } else {
     components::volumeHide();
     components::bannerHide();

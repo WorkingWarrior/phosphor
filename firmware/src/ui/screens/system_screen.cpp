@@ -29,6 +29,7 @@ struct Status {
 }  // namespace
 
 struct SystemScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   SystemKind kind;
   lv_obj_t *root = nullptr;
   std::string key;  // the texts it was built from (message, notice, setup)
@@ -135,17 +136,17 @@ std::string keyOf(const model::SetupView &v)
 
 }  // namespace
 
-SystemScreen *infoCreate(lv_obj_t *parent)
+SystemScreen *infoCreate(lv_obj_t *parent, const theme::ThemeDef &t)
 {
-  const theme::ThemeDef &t = theme::current();
   SystemScreen *s = make(parent, SystemKind::Info);
+  s->t = &t;
   frame(s, t);
   return s;
 }
 
 void infoUpdate(SystemScreen *s, const model::InfoView &v)
 {
-  const theme::ThemeDef &t = theme::current();
+  const theme::ThemeDef &t = *s->t;
   if (!s->has_status) {  // the rows are laid out once: the labels set the value column
     header(s, t, v.title);
     s->rows = v.rows < model::InfoView::ROWS ? v.rows : model::InfoView::ROWS;
@@ -175,10 +176,10 @@ void infoUpdate(SystemScreen *s, const model::InfoView &v)
   statusUpdate(s, t, v.status);
 }
 
-SystemScreen *messageCreate(lv_obj_t *parent, const model::MessageView &v)
+SystemScreen *messageCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::MessageView &v)
 {
-  const theme::ThemeDef &t = theme::current();
   SystemScreen *s = make(parent, SystemKind::Message);
+  s->t = &t;
   s->key = keyOf(v);
   int top = 14;
   if (!v.title.empty()) {
@@ -194,12 +195,12 @@ SystemScreen *messageCreate(lv_obj_t *parent, const model::MessageView &v)
   return s;
 }
 
-void messageUpdate(SystemScreen *s, const model::MessageView &v) { statusUpdate(s, theme::current(), v.status); }
+void messageUpdate(SystemScreen *s, const model::MessageView &v) { statusUpdate(s, (*s->t), v.status); }
 
-SystemScreen *noticeCreate(lv_obj_t *parent, const model::NoticeView &v)
+SystemScreen *noticeCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::NoticeView &v)
 {
-  const theme::ThemeDef &t = theme::current();
   SystemScreen *s = make(parent, SystemKind::Notice);
+  s->t = &t;
   s->key = keyOf(v);
   putCentered(s->root, t, Ink::Ink, 5, 48, v.title.c_str(), W - 2 * M);
   putCentered(s->root, t, Ink::Dim, 2, 112, v.line.c_str(), W - 2 * M);
@@ -207,10 +208,10 @@ SystemScreen *noticeCreate(lv_obj_t *parent, const model::NoticeView &v)
   return s;
 }
 
-SystemScreen *setupCreate(lv_obj_t *parent, const model::SetupView &v)
+SystemScreen *setupCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::SetupView &v)
 {
-  const theme::ThemeDef &t = theme::current();
   SystemScreen *s = make(parent, SystemKind::Setup);
+  s->t = &t;
   s->key = keyOf(v);
   Text title = label(s->root, t, Ink::Accent, 2, M, TITLE_Y);
   setText(title, t, v.title, Ink::Accent);

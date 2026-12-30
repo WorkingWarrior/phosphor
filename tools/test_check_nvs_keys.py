@@ -10,7 +10,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_nvs_keys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-G = 'firmware/src/boards/touch349/gadget/'
+
+
+def src(name):
+    """The repo-relative path of a firmware source file by its name (files move between layers)."""
+    hits = sorted((ROOT / 'firmware/src').rglob(name)) + sorted((ROOT / 'firmware/main').rglob(name))
+    assert len(hits) == 1, name
+    return str(hits[0].relative_to(ROOT))
 
 
 class CheckNvsKeys(unittest.TestCase):
@@ -51,19 +57,19 @@ class CheckNvsKeys(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_renamed_key(self):
-        self.edit(G + 'RadioFace.cpp', '"slot"', '"slot2"')
+        self.edit(src('RadioLooks.cpp'), '"slot"', '"slot2"')
         self.fails('radio/slot2: new key')
 
     def test_changed_type(self):
-        self.edit(G + 'ToolApps.cpp', 'getFloat("lvx"', 'getInt("lvx"')
+        self.edit(src('tools_play.cpp'), 'getFloat("lvx"', 'getInt("lvx"')
         self.fails('tools/lvx: accessed as')
 
     def test_changed_namespace(self):
-        self.edit(G + 'GameRunner.cpp', 'begin("games"', 'begin("game")')
+        self.edit(src('runner_play.cpp'), 'begin("games"', 'begin("game")')
         self.fails('game/run_hi2: new key')
 
     def test_variable_key(self):
-        self.edit(G + 'RadioFace.cpp', '"eq"', 'EQ_KEY')
+        self.edit(src('RadioLooks.cpp'), '"eq"', 'EQ_KEY')
         self.fails('key is not a string literal')
 
     def test_plog_slots(self):

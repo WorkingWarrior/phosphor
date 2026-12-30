@@ -5,6 +5,7 @@
 
 #include "lvgl.h"
 #include "../../model/views.h"
+#include "../theme/theme_def.h"
 #include "../fx/pixel_surface.h"
 
 namespace ui::screens {
@@ -16,7 +17,7 @@ struct SceneArt {
 };
 
 struct SceneScreen;
-SceneScreen *sceneCreate(lv_obj_t *parent, const SceneArt &art);
+SceneScreen *sceneCreate(lv_obj_t *parent, const theme::ThemeDef &t, const SceneArt &art);
 // Redraws the surface (the scene moved) and updates the corner text and frame.
 void sceneUpdate(SceneScreen *s, const model::SceneView &v);
 void sceneDelete(SceneScreen *s);

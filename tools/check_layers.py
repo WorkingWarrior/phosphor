@@ -3,17 +3,22 @@
 
 Each file under firmware/src/{hal,core,app,model,ui} and firmware/main belongs to a layer by its path. Its
 #include lines (resolved against the including file, then firmware/src) must point only where the rules table of
-02 section 2 allows. Files outside these layers (the legacy board code in firmware/src/boards, firmware/src/drivers,
-ExternLib) are not checked: they are counted as unlayered until stages 2 to 5 move them.
+02 section 2 allows. Files outside these layers would not be checked; they are counted as unlayered (none since GUI
+refactor stage 5 dissolved the board code into the layers and firmware/main).
 
-Report-only for now (stage 0): prints every violation and exits 0. --strict exits 1 on a violation; the roadmap
-makes it blocking in build.sh and CI at stage 4.
+Also the theme rule of 02 section 4.9 (the stage 5 gate): ui/screens and ui/components read the theme they are given
+and its looks; they never ask which theme is on (theme::current(), theme::currentId(), theme ids or keys).
+
+Prints every violation. --strict exits 1 on a violation: build.sh and CI run it so (GUI refactor stage 5); without
+it, it exits 0 (report only).
 
   python3 tools/check_layers.py [--strict] [--root DIR]
 """
 import argparse, pathlib, re, sys
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
+THEME_ID_RE = re.compile(r'\btheme::(current|currentId|fromKey|Id)\b|\bId::(Vfd|C64|Amiga|Atari)\b')
+THEME_RULE_DIRS = ('firmware/src/ui/screens/', 'firmware/src/ui/components/')
 IDF_DRIVER = re.compile(r'^(driver/|esp_|freertos/|hal/[a-z0-9_]+_(ll|hal|types)\.h|soc/)')
 SOURCES = ('.c', '.cpp', '.h', '.hpp')
 
@@ -113,6 +118,12 @@ def main(argv=None):
                 if why:
                     line = text.count('\n', 0, m.start()) + 1
                     violations.append(f'{rel}:{line}: #include {m.group(1)}{name}: {why}')
+            if str(rel).startswith(THEME_RULE_DIRS):
+                for n, code in enumerate(text.splitlines(), 1):
+                    m = THEME_ID_RE.search(code.split('//', 1)[0])
+                    if m:
+                        violations.append(f'{rel}:{n}: {m.group(0)}: screens and components read the looks, '
+                                          'not which theme is on (02 4.9)')
     for v in violations:
         print('layers:', v)
     counts = ', '.join(f'{k} {v}' for k, v in sorted(layered.items()))

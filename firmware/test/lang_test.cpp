@@ -1,12 +1,12 @@
 // Host test for the screen texts: the language tables (Lang*.cpp, the same files the device runs) and T(), TCTX(),
 // lang::lookup(), lang::fromCode(), and the printf formats in the tables.
-//   g++ -std=c++17 -O2 -Wall -Wextra -Wformat=2 -o /tmp/lang_test firmware/test/lang_test.cpp firmware/src/boards/touch349/gadget/Lang*.cpp && /tmp/lang_test
+//   g++ -std=c++17 -O2 -Wall -Wextra -Wformat=2 -o /tmp/lang_test firmware/test/lang_test.cpp firmware/src/app/lang/Lang*.cpp && /tmp/lang_test
 // tools/check_i18n.py checks the tables against the code; this checks that the code that reads them does what it says.
 
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include "../src/boards/touch349/gadget/Lang.h"
+#include "../src/app/lang/Lang.h"
 
 static lang::Id cur = lang::Id::EN;
 lang::Id lang::current() { return cur; }  // on the device: the settings (Settings.cpp)

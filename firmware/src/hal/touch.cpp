@@ -12,7 +12,7 @@ namespace hal::touch {
 namespace {
 
 constexpr uint8_t ADDR = 0x3b;
-// The same bounds as hw/i2c_bsp (I2cMasterBus), which read the controller before.
+// The same bounds as hal/i2c_bsp (I2cMasterBus), which read the controller before.
 constexpr int BUS_IDLE_TIMEOUT_MS = 1000, TRANSFER_TIMEOUT_MS = 5000;
 constexpr int NATIVE_W = H;  // the native panel is portrait, 172 wide
 
@@ -73,7 +73,7 @@ bool read(int &x, int &y)
   if (!dev_) return false;
   uint8_t cmd[11] = { 0xb5, 0xab, 0xa5, 0x5a, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00 };
   uint8_t buf[32] = { 0 };
-  // Earlier transfers on the bus finish first (as hw/i2c_bsp's i2c_master_write_read_dev).
+  // Earlier transfers on the bus finish first (as hal/i2c_bsp's i2c_master_write_read_dev).
   if (i2c_master_bus_wait_all_done(bus_, BUS_IDLE_TIMEOUT_MS) != ESP_OK) return false;
   if (i2c_master_transmit_receive(dev_, cmd, sizeof(cmd), buf, sizeof(buf), TRANSFER_TIMEOUT_MS) != ESP_OK) return false;
   if (!(buf[1] > 0 && buf[1] < 5)) return false;  // number of touch points

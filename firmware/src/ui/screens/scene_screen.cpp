@@ -6,24 +6,23 @@
 namespace ui::screens {
 
 struct SceneScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *surface = nullptr, *corner = nullptr, *frame = nullptr;
   fx::DotLook look = {};
-  bool machine = false;
   std::string text;
   int y = -1;
   uint32_t ink = 0xffffffff;
 };
 
-SceneScreen *sceneCreate(lv_obj_t *parent, const SceneArt &art)
+SceneScreen *sceneCreate(lv_obj_t *parent, const theme::ThemeDef &t, const SceneArt &art)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new SceneScreen;
-  s->machine = theme::currentId() != theme::Id::Vfd;
+  s->t = &t;
   s->root = box(parent, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
   s->surface = fx::pixelSurface(s->root, 0, 0, W, H, art.raster, art.ctx);
-  // the legacy corner text: the VFD's 2 px font in the scene's ink; on the machines' busy pictures a black rim
+  // the legacy corner text: the VFD's 2 px font in the scene's ink; on busy pictures a black rim
   s->look = theme::textLook(t, theme::Ink::Ink, 2);
-  s->look.glow = s->machine;
+  s->look.glow = t.looks->scene.corner_rim;
   s->look.glow_c = lv_color_black();
   s->look.ghost = false;
   s->corner = fx::dotLabel(s->root, s->look, "");

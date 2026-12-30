@@ -4,6 +4,24 @@
 #include <cstdint>
 #include <string>
 
+struct WeatherNow;
+enum class Sky;
+namespace app {
+class Alarm;
+class EggTimer;
+class Level;
+class Coin;
+class Breathe;
+class Score;
+class Lamp;
+struct Tilt;
+}
+namespace app::games {
+class Blackjack;
+class Fener;
+class Runner;
+}
+
 namespace model {
 
 struct ClockView {
@@ -40,6 +58,21 @@ struct TimerView {
   int progress = 0;        // 0..1000 of the set time gone
 };
 
+// "14:05", or "02:05" on the 12-hour clock; "M:SS" (negative: 0:00).
+std::string hhmm(int hour, int minute, bool h24);
+std::string mss(int32_t secs);
+
+// The clock page's inputs besides the alarm: the local time and what the status corner shows.
+struct ClockIn {
+  int weekday = 0, day = 1, month = 1, hour = 0, minute = 0, second = 0;  // weekday 0 = Sunday
+  bool h24 = true;
+  int battery = -1;  // percent, -1: no reading
+  bool charging = false;
+  std::string update;  // a newer release's tag, empty if none
+};
+void clockView(const ClockIn &in, const app::Alarm &alarm, int64_t now_ms, ClockView &v);
+void timerView(const app::EggTimer &timer, int32_t left_ms, int64_t now_ms, TimerView &v);
+
 // The weather page (batch 3a). Sky follows the weather service's order.
 enum class Sky : uint8_t { Unknown, Clear, PartCloud, Cloud, Fog, Drizzle, Rain, Shower, Snow, Storm };
 
@@ -60,6 +93,9 @@ struct WeatherView {
     bool rain_hot = false;    // 50 % or more
   } days[3];
 };
+
+// sky and day: what is shown (the /cmd sky preview may replace the service's); fahrenheit: the unit setting.
+void weatherView(const WeatherNow &w, ::Sky sky, bool day, bool fahrenheit, WeatherView &v);
 
 // The radio page (batch 3a): the station, what plays, the tuning dial, the genre presets and the visualizer.
 struct RadioView {
@@ -149,6 +185,13 @@ struct ToolView {
   } lamp;
 };
 
+// Each tool's view from its rules at now_ms (views.cpp); the level's from the sensor's raw tilt.
+void levelView(const app::Level &level, const app::Tilt &raw, int64_t now_ms, ToolView &v);
+void coinView(const app::Coin &coin, int64_t now_ms, ToolView &v);
+void breatheView(const app::Breathe &breathe, ToolView &v);
+void scoreView(const app::Score &score, int64_t now_ms, ToolView &v);
+void lampView(const app::Lamp &lamp, int64_t now_ms, ToolView &v);
+
 // Blackjack, "21" (batch 3d): the table, the side column and the dealer's bubble. Texts translated.
 struct BlackjackView {
   enum class Stage : uint8_t { Start, Table, Over };
@@ -176,11 +219,14 @@ struct BlackjackView {
   bool buttons_on = false;     // the buttons take a press now
   bool stand_ring = false;     // one knock heard: STAND unless a second comes
   std::string bubble;          // the dealer's line, empty: no bubble
+  static constexpr int POSES = 6;
   uint8_t pose = 0;            // 0 idle, 1 blink, 2 talk, 3 smug, 4 sad, 5 shock
   std::string title, hands;    // the start screen: "21", "10 HANDS"
   std::string match;           // the match result: "YOU WIN", "HOUSE WINS", "DRAW"
   bool match_hot = false;
 };
+// The table, cards and lines for the game at now_ms (views.cpp). Not const: asking the dealer's pose advances his blink.
+void blackjackView(app::games::Blackjack &game, int64_t now_ms, BlackjackView &v);
 
 // Fener Bekcisi, the lighthouse keeper (batch 3d): an LCD game, the same in every theme. Which LCD segments are lit,
 // and the printed card over the glass on the title and pause screens. Texts translated.
@@ -194,6 +240,8 @@ struct FenerView {
   std::string click;          // title: "CLICK ON" / "CLICK OFF"
   std::string pause, resume, leave;  // pause card: "PAUSE", "TAP: CONTINUE", "SWIPE SIDEWAYS: MENU"
 };
+// The segments lit and the card shown for the game at now_ms (views.cpp).
+void fenerView(const app::games::Fener &game, int64_t now_ms, FenerView &v);
 
 // The endless runner (batch 3d): the world is a picture the game draws; over it the score, the best score, the new
 // zone's name and the title or game-over panel. Texts translated and formatted.
@@ -203,6 +251,31 @@ struct RunnerView {
   std::string title, line1, line2;  // the panel's lines (Dead: line2 empty until a tap may retry)
   bool world_moved = false;         // the world picture changed since the last view
 };
+// The score, the best, the zone banner and the panel for the game at now_ms; world_moved as the caller knows it
+// (views.cpp).
+void runnerView(const app::games::Runner &game, int64_t now_ms, bool world_moved, RunnerView &v);
+
+// The runner's world as its picture (ui/scenes/runner_world) draws it: the obstacles and the runner, in world cells
+// (the rules: app/games/runner_sim.h, whose obstacle types these mirror).
+struct RunnerWorld {
+  enum Type : uint8_t { PUDDLE, CRATE, TALL, BIRD, BUG, ARCHER, BEAM, SWARM, PIT, HOPPER, WASP, LEDGE, ARROW, TYPES };
+  static constexpr int MAX_OBS = 16;
+  struct Ob {
+    float x = 0, w = 0, y = 0, t = 0;  // world left edge, width, bottom height, seconds awake
+    uint8_t type = 0, var = 0;         // ARCHER/ARROW var: 0 = head height, 1 = foot height
+    bool alive = false, active = false, fired = false;
+  };
+  Ob obs[MAX_OBS];
+  int zone = 0;                       // scenery, 0..3: meadow, desert, city, snow
+  float dist = 0, view = 0;           // distance run, cells in sight
+  float y = 0;                        // the runner's height
+  bool on_ground = true, ducking = false;
+  bool ready = false, dead = false;   // the title / the game-over screen
+  float ledge_ht = 0, beam_hb = 0;    // a ledge's height, a beam's bottom
+  float run_x0 = 0;                   // the runner's hit box starts this far from its origin
+  float (*wasp_y)(float dxr) = nullptr;  // a wasp's height dxr cells ahead of the runner: its dive path
+};
+void runnerWorld(const app::games::Runner &game, RunnerWorld &w);
 
 // The system pages (batch 3e): the board's status in a page header, device information, a text message, a short
 // notice, the Wi-Fi setup steps. Texts translated.
@@ -240,6 +313,18 @@ struct SetupView {
   std::string footer;          // "IF NO PAGE OPENS, GO TO 192.168.4.1"
   std::string qr;              // the QR payload (join the network)
 };
+
+// The radio page's text inputs (the visualizer's levels are filled by the caller). The playback state mirrors
+// RadioState (app/radio/Radio.h).
+struct RadioIn {
+  enum class Play : uint8_t { Off, Connecting, Playing, Failed } play = Play::Off;
+  int station = 0, station_count = 1, group = 0, groups = 0;  // groups: at most RadioView::GROUPS
+  std::string station_name, group_name, title;  // title: the stream's, may be empty
+  std::string group_keys[RadioView::GROUPS];
+  std::string time;  // "HH:MM"
+  int volume = -1;   // while it changes, else -1
+};
+void radioView(const RadioIn &in, int64_t now_ms, RadioView &v);
 
 // The settings page (batch 3e): the item list's window on the left; on the right the chosen item's value between two
 // tap zones, or a few lines (help, Wi-Fi, about) with an optional QR code. Texts translated.

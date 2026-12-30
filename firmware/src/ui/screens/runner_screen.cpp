@@ -9,24 +9,9 @@ namespace ui::screens {
 
 namespace {
 
-using theme::rgb;
 
 // The HUD and panel colors per theme (the legacy game's own): the VFD's inks, white on the machines.
-struct Pal {
-  bool vfd;
-  theme::Rgb score, dim, hot, lit, fill, edge;
-};
-
-Pal pal(const theme::ThemeDef &t)
-{
-  const theme::Palette &p = t.pal;
-  switch (theme::currentId()) {
-    case theme::Id::C64: return { false, 0xFFFFFF, 0xFFFFFF, rgb(184, 199, 111), 0xFFFFFF, p.surface, p.halo };
-    case theme::Id::Amiga: return { false, 0xFFFFFF, 0xFFFFFF, rgb(255, 136, 0), 0xFFFFFF, rgb(0, 0, 34), 0xFFFFFF };
-    case theme::Id::Atari: return { false, 0xFFFFFF, rgb(236, 236, 236), rgb(252, 188, 116), 0xFFFFFF, 0x000000, rgb(160, 160, 200) };
-    default: return { true, p.ink, p.ink_dim, p.accent, p.ink, p.surface, p.ink_dim };
-  }
-}
+using Pal = theme::RunnerLook;
 
 constexpr int PANEL_X = 156, PANEL_W = 328;  // clears the score and the best score at the top left (they end at x 152)
 
@@ -40,6 +25,7 @@ struct Line {
 }  // namespace
 
 struct RunnerScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr, *surface = nullptr;
   Line score, hi, zone;
   lv_obj_t *ready = nullptr, *dead = nullptr;
@@ -48,12 +34,12 @@ struct RunnerScreen {
 
 namespace {
 
-// A text in the given role: the theme's dot look in that ink, or on the machines the legacy game's fixed color.
-Line line(lv_obj_t *parent, const theme::ThemeDef &t, const Pal &c, theme::Ink ink, theme::Rgb machine, int p, int x, int y)
+// A text in the given role's dot look, in the theme's runner color for it (the legacy game's own colors).
+Line line(lv_obj_t *parent, const theme::ThemeDef &t, theme::Ink ink, theme::Rgb color, int p, int x, int y)
 {
   Line l;
   l.look = theme::textLook(t, ink, p);
-  if (!c.vfd) l.look.ink = C(machine);
+  l.look.ink = C(color);
   l.obj = text(parent, l.look, x, y);
   l.p = p;
   l.y = y;
@@ -99,28 +85,28 @@ lv_obj_t *panel(lv_obj_t *parent, int y0, int y1, const Pal &c)
 
 }  // namespace
 
-RunnerScreen *runnerCreate(lv_obj_t *parent, const RunnerArt &art)
+RunnerScreen *runnerCreate(lv_obj_t *parent, const theme::ThemeDef &t, const RunnerArt &art)
 {
-  const theme::ThemeDef &t = theme::current();
-  const Pal c = pal(t);
+  const Pal &c = t.looks->runner;
   auto *s = new RunnerScreen;
+  s->t = &t;
   s->root = box(parent, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
   s->surface = fx::pixelSurface(s->root, 0, 0, W, H, art.raster, art.ctx);
   // top left: nothing that comes at the runner ever flies there
-  s->score = line(s->root, t, c, theme::Ink::Ink, c.score, 4, 20, 14);
-  s->hi = line(s->root, t, c, theme::Ink::Dim, c.dim, 2, 20, 46);
-  s->zone = line(s->root, t, c, theme::Ink::Dim, c.dim, 2, 20, 66);
+  s->score = line(s->root, t, theme::Ink::Ink, c.score, 4, 20, 14);
+  s->hi = line(s->root, t, theme::Ink::Dim, c.dim, 2, 20, 46);
+  s->zone = line(s->root, t, theme::Ink::Dim, c.dim, 2, 20, 66);
   // the panels' texts are children of the screen, not of the bordered boxes (no border offset to undo)
   s->ready = box(s->root, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
   panel(s->ready, 28, 138, c);
-  s->r_title = line(s->ready, t, c, theme::Ink::Ink, c.lit, 5, 0, 40);
-  s->r_1 = line(s->ready, t, c, theme::Ink::Accent, c.hot, 2, 0, 86);
-  s->r_2 = line(s->ready, t, c, theme::Ink::Accent, c.hot, 2, 0, 108);
+  s->r_title = line(s->ready, t, theme::Ink::Ink, c.lit, 5, 0, 40);
+  s->r_1 = line(s->ready, t, theme::Ink::Accent, c.hot, 2, 0, 86);
+  s->r_2 = line(s->ready, t, theme::Ink::Accent, c.hot, 2, 0, 108);
   s->dead = box(s->root, 0, 0, W, H, lv_color_black(), LV_OPA_TRANSP);
   panel(s->dead, 24, 136, c);
-  s->d_title = line(s->dead, t, c, theme::Ink::Accent, c.hot, 5, 0, 36);
-  s->d_1 = line(s->dead, t, c, theme::Ink::Ink, c.lit, 3, 0, 82);
-  s->d_2 = line(s->dead, t, c, theme::Ink::Accent, c.hot, 2, 0, 112);
+  s->d_title = line(s->dead, t, theme::Ink::Accent, c.hot, 5, 0, 36);
+  s->d_1 = line(s->dead, t, theme::Ink::Ink, c.lit, 3, 0, 82);
+  s->d_2 = line(s->dead, t, theme::Ink::Accent, c.hot, 2, 0, 112);
   show(s->ready, false);
   show(s->dead, false);
   if (t.border_w) {  // the machine's frame (the game covers the whole strip)

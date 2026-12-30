@@ -77,6 +77,10 @@ firmware/
   main/
     main.cpp                    setup/loop wiring only (composition root)
     device_api.cpp              implements core/DeviceApi.h on top of app/, model/ and the UI command queue
+    device_host.cpp             wiring of the device: start-up order, app::display / app::keys / app::PowerHost hosts,
+                                ui::screens::Panel, the loop's device steps (built in stage 5)
+    model_host.cpp              model::Host table (what model/ needs from core, hal and ui) and the pages' start-up
+    scene_host.cpp              scenes::Host table (what ui/scenes needs from app)
     idf_component.yml           + lvgl/lvgl: "~9.6.0" (pinned in dependencies.lock)
   components/
     ricmoo_qrcode/              removed in stage 5 (lv_qrcode)
@@ -454,6 +458,14 @@ A theme file is data. Screens read `active().clock->time` and create a `seg7` wi
 `active().clock->digits`; the widget knows how to draw `ChromeBlock`, the screen does not know which theme asked for it.
 Adding a theme = one `themes/<key>.cpp`, its assets in the pack, an entry in the theme list; a new visual primitive,
 if needed, is added to `ui/fx/` (shared), never to a screen.
+
+As built (stage 5): the per-screen parts are one `Looks` table per theme (`ThemeDef.looks`, `ui/theme/theme_def.h`:
+`ClockLook`, `TimerLook`, `WeatherLook`, `MenuLook`, `SceneLook`, `RunnerLook`, `RadioLook`, `BlackjackLook` and the
+bright text role), filled in `themes/<key>.cpp` next to the palette. Screens do not call `active()`: `ui::screens` is
+given the theme (`screens::setTheme(const ThemeDef &)`) and passes it to every screen's create function, which keeps it
+for its updates; the overlays take it per show. Where a look keeps the VFD's way behind one flag (`glass`, `segments`,
+`dot_sky`), the flag names the style, not the theme. `tools/check_layers.py --strict` fails on `theme::current()`,
+`theme::currentId()`, `theme::fromKey` or a theme id in `ui/screens` and `ui/components`.
 
 ## 5. Concurrency, ownership, lifecycle
 

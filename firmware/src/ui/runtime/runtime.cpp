@@ -13,6 +13,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "../../hal/display.h"
+#include "../../hal/touch.h"
 #include "lvgl.h"
 #include "lv_mem_psram.h"
 
@@ -39,10 +40,8 @@ Mode mode_ = Mode::Off;
 Hooks hooks_ = {};
 lv_display_t *disp_ = nullptr;
 lv_indev_t *indev_ = nullptr;
-lv_obj_t *image_ = nullptr;
 lv_obj_t *native_ = nullptr;  // the layer native screens are made in
 bool dirty_ = false;          // something was invalidated since the last refresh
-lv_image_dsc_t picture_ = {};
 uint16_t *fb_ = nullptr;
 // The last completed frame (the LVGL frame buffer, or in Degraded the picture last presented), nullptr before the
 // first. Read by /screen from the HTTP task while the loop is held off.
@@ -59,7 +58,7 @@ int64_t retry_at_ms_ = 0;
 uint32_t pass_ = 0, attempt_pass_ = UINT32_MAX;
 uint32_t push_us_ = 0;  // push time inside the refresh in progress (not compose time)
 std::atomic<bool> panel_active_{ true };
-std::atomic<uint32_t> activations_{ 0 };  // bumped by setPanelActive(true), any task
+std::atomic<uint32_t> activations_{ 0 };  // bumped by resume(), any task
 uint32_t activations_seen_ = 0;
 
 // The pointer's current sample; the input's read callback reports it.
@@ -155,7 +154,7 @@ void readPointer(lv_indev_t *, lv_indev_data_t *data)
   data->continue_reading = false;
 }
 
-// The bridge screen's touch events, back to the board's touch handling. CLICKED is not used: the board's gesture
+// The screen's touch events (nothing on it is clickable), back to the board's touch handling. CLICKED is not used: the board's gesture
 // classifier decides between a tap, a swipe and a hold.
 void onScreenEvent(lv_event_t *e)
 {
@@ -184,21 +183,29 @@ void feed(bool down, int x, int y, int64_t ms)
     lv_indev_read(indev_);
     return;
   }
-  // Degraded: the same edges the bridge screen's events would give.
+  // Degraded: the same edges the screen's events would give.
   if (down && !was && hooks_.down) hooks_.down(x, y, ms);
   else if (down && was && hooks_.move) hooks_.move(x, y, ms);
   else if (!down && !cancelling_ && hooks_.up) hooks_.up(x, y, ms);
 }
 
+void psramStep(const char *step, size_t &before);
+
 void refresh()
 {
   dirty_ = false;
   if (hal::display::faulted()) return;
+  static size_t first_free = 0;
+  if (!first_free) first_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   int64_t t0 = esp_timer_get_time();
   push_us_ = 0;
   lv_display_refr_timer(nullptr);  // the refresh timer is deleted: refresh the default (only) display now
   uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
   if (hooks_.composed) hooks_.composed(us > push_us_ ? us - push_us_ : 0);
+  if (first_free != SIZE_MAX) {
+    psramStep("first frame", first_free);
+    first_free = SIZE_MAX;
+  }
 }
 
 // Boot log of what each step of the start takes from PSRAM (one line per step, once).
@@ -225,7 +232,7 @@ bool setupLvgl()
   lv_display_set_color_format(disp_, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(disp_, fb_, nullptr, FB_BYTES, LV_DISPLAY_RENDER_MODE_DIRECT);
   lv_display_set_flush_cb(disp_, flush);
-  lv_display_delete_refr_timer(disp_);  // refreshed by present(), commit() and run() only
+  lv_display_delete_refr_timer(disp_);  // refreshed by commit() and run() only
   lv_display_add_event_cb(
       disp_, [](lv_event_t *) { dirty_ = true; }, LV_EVENT_INVALIDATE_AREA, nullptr);
   psramStep("display", free0);
@@ -240,23 +247,12 @@ bool setupLvgl()
   lv_obj_t *scr = lv_display_get_screen_active(disp_);
   lv_obj_set_scrollable(scr, false);
   lv_obj_add_event_cb(scr, onScreenEvent, LV_EVENT_ALL, nullptr);
-  image_ = lv_image_create(scr);
-  if (!image_) return false;
-  lv_obj_set_clickable(image_, false);  // presses land on the screen
-  lv_obj_set_pos(image_, 0, 0);
-  picture_.header.magic = LV_IMAGE_HEADER_MAGIC;
-  picture_.header.cf = LV_COLOR_FORMAT_RGB565;
-  picture_.header.w = W;
-  picture_.header.h = H;
-  picture_.header.stride = W * sizeof(uint16_t);
-  picture_.data_size = FB_BYTES;
   native_ = lv_obj_create(scr);
   if (!native_) return false;
   lv_obj_remove_style_all(native_);
   lv_obj_set_clickable(native_, false);
   lv_obj_set_scrollable(native_, false);
   lv_obj_set_size(native_, W, H);
-  lv_obj_set_hidden(native_, true);
   psramStep("objects", free0);
   return true;
 }
@@ -267,7 +263,6 @@ void teardownLvgl()
   if (lv_is_initialized()) lv_deinit();
   disp_ = nullptr;
   indev_ = nullptr;
-  image_ = nullptr;
   native_ = nullptr;
   heap_caps_free(fb_);
   fb_ = nullptr;
@@ -336,25 +331,15 @@ void present(const uint16_t *landscape)
 {
   ownerOnly("ui::present");
   if (!landscape || mode_ == Mode::Off) return;
-  if (mode_ == Mode::Degraded) {
-    shown_.store(landscape, std::memory_order_release);
-    panel_behind_ = true;
-    pump(nowMs());
+  if (mode_ == Mode::Ready) {  // every page is a native screen: a picture has no place while LVGL runs
+    static bool told = false;
+    if (!told) ESP_LOGW(TAG, "present() while LVGL runs: ignored");
+    told = true;
     return;
   }
-  showNative(false);
-  picture_.data = (const uint8_t *)landscape;
-  // Same descriptor, new pixels: correct only while LVGL caches no images (CONFIG_LV_CACHE_DEF_SIZE=0 and
-  // CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT=0, the defaults); lv_image_cache_drop is not public API in 9.6.
-  lv_image_set_src(image_, &picture_);
-  lv_obj_invalidate(image_);
-  static size_t first_free = 0;
-  if (!first_free) first_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-  refresh();
-  if (first_free != SIZE_MAX) {
-    psramStep("first frame", first_free);
-    first_free = SIZE_MAX;
-  }
+  shown_.store(landscape, std::memory_order_release);
+  panel_behind_ = true;
+  pump(nowMs());
 }
 
 uint32_t run(int64_t now_ms, uint32_t frame_ms)
@@ -365,6 +350,7 @@ uint32_t run(int64_t now_ms, uint32_t frame_ms)
   Injected in;
   while (inject_q_ && xQueueReceive(inject_q_, &in, 0) == pdTRUE) play(in, now_ms);
 
+  if (!panel_active_.load(std::memory_order_acquire)) return UINT32_MAX;  // suspended: no timers, no refresh, no push
   uint32_t wait = mode_ == Mode::Ready ? lv_timer_handler() : LV_NO_TIMER_READY;
   if (wait == LV_NO_TIMER_READY || frame_ms) wait = UINT32_MAX;  // the frame's own wake runs the timers
   // an animation (or anything else) changed what is on screen; with frames, the next one's commit() draws it
@@ -379,25 +365,18 @@ uint32_t run(int64_t now_ms, uint32_t frame_ms)
 
 lv_obj_t *nativeLayer() { return mode_ == Mode::Ready ? native_ : nullptr; }
 
-void showNative(bool on)
-{
-  ownerOnly("ui::showNative");
-  if (mode_ != Mode::Ready) return;
-  if (lv_obj_is_hidden(native_) != on) return;  // already so
-  lv_obj_set_hidden(native_, !on);
-  lv_obj_set_hidden(image_, on);
-}
-
 void commit()
 {
   ownerOnly("ui::commit");
-  if (mode_ == Mode::Ready && dirty_) refresh();
+  if (mode_ == Mode::Ready && dirty_ && panel_active_.load(std::memory_order_acquire)) refresh();
 }
 
-void setPanelActive(bool active)
+void suspend() { panel_active_.store(false, std::memory_order_release); }
+
+void resume()
 {
-  if (active && !panel_active_.load(std::memory_order_relaxed)) activations_.fetch_add(1, std::memory_order_release);
-  panel_active_.store(active, std::memory_order_release);
+  if (!panel_active_.load(std::memory_order_relaxed)) activations_.fetch_add(1, std::memory_order_release);
+  panel_active_.store(true, std::memory_order_release);
 }
 
 bool faulted() { return hal::display::faulted(); }
@@ -429,6 +408,52 @@ bool touchInject(const char *kind, int x, int y)
     }
   }
   return false;
+}
+
+namespace {
+bool touching_ = false;
+bool swallow_touch_ = false;  // this touch woke the screen (or the board): its release is no gesture
+int64_t last_poll_ms_ = 0;
+}  // namespace
+
+TouchPoll pollTouch(int64_t now_ms, bool screen_on)
+{
+  TouchPoll p;
+  if (now_ms - last_poll_ms_ < TOUCH_POLL_MS) return p;
+  last_poll_ms_ = now_ms;
+  int x = 0, y = 0;
+  p.down = hal::touch::wanted(touching_) && hal::touch::read(x, y);
+  if (!screen_on) {
+    p.wake = p.down && !touching_;  // a touch wakes the dark screen, and does nothing else
+    touching_ = p.down;
+    swallow_touch_ = true;  // the release must not turn into a gesture
+    touchCancel();
+  } else if (swallow_touch_) {
+    touching_ = p.down;
+    if (!p.down) swallow_touch_ = false;
+    touchCancel();
+  } else {
+    touching_ = p.down;
+    touchSample(p.down, x, y, now_ms);  // through LVGL's input to the screen: the down, move and up hooks
+  }
+  return p;
+}
+
+bool touching() { return touching_; }
+
+void touchWoke()
+{
+  touching_ = true;
+  swallow_touch_ = true;
+}
+
+uint32_t touchWaitMs(int64_t now_ms, uint32_t wait)
+{
+  if (hal::touch::active(touching_)) {
+    int64_t since = now_ms - last_poll_ms_;
+    wait = std::min(wait, since >= TOUCH_POLL_MS ? 0u : (uint32_t)(TOUCH_POLL_MS - since));
+  }
+  return wait;
 }
 
 }  // namespace ui

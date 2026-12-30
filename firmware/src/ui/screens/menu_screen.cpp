@@ -10,21 +10,21 @@ namespace ui::screens {
 using theme::Ink;
 
 struct MenuScreen {
+  const theme::ThemeDef *t = nullptr;  // the theme it was built for
   lv_obj_t *root = nullptr;
   model::MenuView view;
 };
 
-MenuScreen *menuCreate(lv_obj_t *parent, const model::MenuView &v)
+MenuScreen *menuCreate(lv_obj_t *parent, const theme::ThemeDef &t, const model::MenuView &v)
 {
-  const theme::ThemeDef &t = theme::current();
   auto *s = new MenuScreen;
+  s->t = &t;
   s->view = v;
   s->root = screenRoot(parent);
   // the C64's tiles are its light purple with the icon and name in its BASIC accent (its ink is that purple); the
   // others' tiles the unlit ghost with the ink
-  bool c64 = theme::currentId() == theme::Id::C64;
-  lv_color_t fill = C(c64 ? t.pal.halo : t.pal.ghost);
-  Ink bright = c64 ? Ink::Accent : Ink::Ink;
+  lv_color_t fill = C(t.looks->menu.tile_halo ? t.pal.halo : t.pal.ghost);
+  Ink bright = t.looks->bright;
   int n = v.n < model::MenuView::MAX ? v.n : model::MenuView::MAX;
   for (int i = 0; i < n; i++) {
     const model::MenuView::Tile &tile = v.tiles[i];

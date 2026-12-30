@@ -93,7 +93,7 @@ Build warnings: 0 (`./build.sh`).
 - **LVGL single owner (P1).** The owner is the task that calls `ui::init()` (the main loop task; `setup()` runs in it).
   `ui::present`, `ui::run`, `ui::touchSample` and `ui::touchCancel` check it and stop the board with a log line and a
   core dump (`abort()`) when called from another task. Thread-safe by contract, no check: `isOwner`, `ready`,
-  `faulted`, `frame`, `setPanelActive`, `touchInject` (queue). LVGL is called only from `ui/runtime/runtime.cpp`
+  `faulted`, `frame`, `setPanelActive` (now `suspend`/`resume`, 231f231), `touchInject` (queue). LVGL is called only from `ui/runtime/runtime.cpp`
   (`grep` of `lv_*` calls and `lvgl.h` includes outside `ExternLib`).
   - `/update` and `/assets` no longer draw in the HTTP task. A new optional `before` hook of `http::on` runs before the
     HTTP lock is taken: for an authorized request it asks the loop for the "Updating" notice (atomics plus
@@ -109,7 +109,7 @@ Build warnings: 0 (`./build.sh`).
     request, `400 no firmware file`, page back after the hold): no restart (uptime continuous), 0 flush timeouts.
 - **Retry policy (P2).** One function (`pump`) sends every completed frame, whatever asked for it (a refresh through
   `flush`, or `run`): after a failure at most one attempt per loop pass, a 1 s back-off after three failures in a row,
-  nothing while the panel is inactive (`ui::setPanelActive(false)` from the board's display off, no retry wake-ups
+  nothing while the panel is inactive (`ui::setPanelActive(false)`, since 231f231 `ui::suspend()`, at display off; no retry wake-ups
   then either); switching on clears the failure count and back-off, and an owed frame goes on the next attempt.
 - **GUI init failure (P2).** `ui::init()` is all or nothing: if any step fails, everything made so far is released
   (`lv_deinit`, frame buffer freed, pointers cleared) and the runtime runs **Degraded** for good: `present()` sends the
@@ -563,8 +563,8 @@ the legacy runner of e6a47cd (the commit before the migration; stage 0 has no nu
 
 Information, message, pushed image, Wi-Fi setup and the notices are native screens (`ui/screens/system_screen`, from
 `model::InfoView`, `MessageView`, `NoticeView`, `SetupView`); the settings page is `ui/screens/settings_screen` from
-`model::SettingsView`, filled by `gadget/SettingsUi` (which no longer draws). Its tap zones, list window and stepped
-values moved to `app/settings_menu` (`test/settings_menu_host_test.cpp`, in CI) [HOST]. Word wrap and auto-fit for the
+`model::SettingsView`, filled by `gadget/SettingsUi` (which no longer draws; since 1079280 `model/settings_menu`). Its tap
+zones, list window and stepped values moved to `app/settings_menu` (now `model/settings_menu`) (`test/settings_menu_host_test.cpp`, in CI) [HOST]. Word wrap and auto-fit for the
 dot faces are `ui/fx/text_fit` (tested in `ui_fx_host_test`) [HOST]. Both QR codes are `lv_qrcode`
 (`CONFIG_LV_USE_QRCODE`); U8g2, `espressif/qrcode` and ricmoo QRCode are no longer called (the components are removed in
 stage 5). Setup and notices are committed at once (`presentNative`), since the code that shows them then blocks the
@@ -611,3 +611,110 @@ Theme atari, display on, no radio; 2 s settle, 10 s `/diag` window (`sysbench.py
 | Setup QR and OTA/Wi-Fi notices not checked on a real portal or update | Open closure items |
 | Degraded fallbacks of the system and settings pages not checked on hardware | Open validation item |
 | U8g2, espressif/qrcode, ricmoo QRCode still in the build files | Removed in stage 5 (nothing calls them) |
+
+## Stage 4 results
+
+All [HOST] unless marked. The Phosphor board was not connected while this was done (no USB device, no answer at its
+address), so **no [HW] evidence exists for stage 4**; every [HW] item below is an open validation item.
+
+| Item | State |
+|---|---|
+| `core/DeviceApi.h`, composition root `main/device_api.cpp` | Done (da9dd9d). Every HTTP route that touched `state` or the board's presentation goes through it: `/status` reads a published `DeviceStatus` snapshot; `/screen`, `/text`, `/image`, `/brightness`, `/display`, `/beep`, `/page`, `/clock`, `/cmd`, `/api/settings` GET/POST and the `/update` error redraw run in the UI task |
+| UI command queue and reply slot | Done. `ui/ui_cmd.*`: bounded queue (16), non-blocking post/take; one reply slot guarded by `ui::cmd::Handoff` (state + 24-bit generation in one atomic word): a reply that comes after its requester gave up is discarded. Waits are bounded (250 ms commands, 500 ms screen copy, 1 s asset release, 2 s settings apply); a full queue or an expired wait answers 503 |
+| Image buffer ownership | Done. Two frame buffers swapped by ownership: the HTTP task fills the spare one, the UI task takes it and hands its old one back |
+| `http::lock` removed | Done. `HttpServer` has no mutex; `PowerLog`'s ring got its own lock because `GET /power` now runs beside the loop |
+| Asset release before `/assets` unmaps the pack | Done. `assets::release()` (atomic `readable` flag read by `ok()`, `find()`, `version()`) and `RetroScene_ReleaseAssets()` run in the UI task before `writeBegin` unmaps; `assets::begin()` restores after the upload |
+| `core/net.cpp` free of `state` and board presentation | Done (a74afc8). `Net_Begin` takes `NetUi` hooks from `main.cpp` (name, setup page, notice, redraw); the device name is net.cpp's own copy. Since 521ddef net.cpp has no board object: `hal/board` constants (model, size, format, revision), `hal/rtc`, and `DeviceApi::statusExtra`/`settingsPage` |
+| CRT collapse/unfold as `fx/crt_transition` | Done (4b40417). The collapse is stepped from the loop (`pumpTransition`, 10 frames at 21 ms), no longer blocking `setDisplayOn(false)`; `idleMs()` wakes the loop for the next step. Pixel identity with the old drawing checked by `crt_transition_host_test`. The unfold is still the blocking one, used only by the bridge and Degraded |
+| Host tests | `ui_cmd_host_test` (sequential, plus a 20 000-iteration two-thread race of claim/cancel/finish) under ASan+UBSan and TSan; `crt_transition_host_test` under ASan+UBSan. All CI host steps pass locally |
+| `Board` reduced to HAL | **Done: removed** (521ddef). See "Stages 4 and 5: the board code dissolved" below |
+| Buttons -> `app/`, night sleep -> `app/power`, `ui::suspend/resume` | **Done.** `app::Buttons`/`app::buttonResponse` (e4a1d9c, host-tested) and `app::keys` (sampling and acting, 521ddef); `app::Power` over `hal/sleep` and `hal/usb` with `main/device_host.cpp` as its `PowerHost`; `ui::suspend/resume` (231f231) at display off/on, now called by `app::display` |
+| [HW] smoke (`/page`, `/cmd`, `/text`, `/image`, `/screen` during an animated page; PWR tap off/on with the transition; touch wakes a dark screen without acting) | **Done** at 521ddef, 2026-12-30 (see "[HW] smoke at 521ddef" below): HTTP by script, PWR tap and touch wake by the owner at the board. The OTA upload of the same build is not run on the owner's board |
+| [HW] OTA of the same build while the clock animates | **Open**, and not to be run on the owner's board without their go-ahead |
+| [CLOSURE] items of stage 4 | Open (stage 6) |
+
+App image 0x1ea200 (end of 3e) -> 0x1eb1f0 after DeviceApi (+4 KB: queue, reply slot, the API) -> 0x1eb530 now. Build
+0 warnings, `check_layers.py` 0 violations at each commit.
+
+### Regressions and risks after stage 4 (so far)
+
+| Item | State |
+|---|---|
+| HTTP requests now wait for the loop (bounded) instead of taking the global lock | A loop stalled for longer than a wait bound answers 503 where it used to block; not seen on hardware yet (no [HW] run) |
+| `/status` reads a snapshot published once per loop pass | Its values can be one loop pass old; the API contract does not promise more |
+| Upload notice hold | The notice stays while the upload still moves (`upload_moves`), as the global lock did implicitly; [HW] unverified |
+| Collapse now runs over several loop passes | A command arriving during the 210 ms collapse is handled before the screen is dark; `setDisplayOn(true)` cancels the transition. [HW] unverified |
+
+## Stage 5 results
+
+| Item | State |
+|---|---|
+| `components/u8g2`, `U8g2Canvas.*` | Removed (23fe54c). Gate `grep -rn "u8g2\|U8g2" firmware/ build.sh` (outside `managed_components/`) is empty |
+| `components/ricmoo_qrcode`, `espressif/qrcode` | Removed; `dependencies.lock` regenerated by the build. QR codes are `lv_qrcode` |
+| `check_layers.py` blocking | Done: `--strict` in `build.sh` and CI |
+| README, `build.sh`, CI comments | Updated (LVGL in the credits; U8g2 and the QR libraries out) |
+| `Touch349Ui.cpp`, the `vfd::` drawing API, remaining `ClockFaces.cpp`, the legacy bridge, `boards/touch349/` as a directory | **Done.** Bridge 26af720 (Degraded native, 737b940), `ClockFaces` 02d554e, `vfd::` kit f1c5dfe (scenes draw through `ui/fx/canvas`), `boards/touch349` moved to `main/board` (2b8f4ae) and dissolved (521ddef), `Touch349Ui.cpp` 898d1a4 |
+| `Mode::AquariumNight`, `/page aquarium-night` | Kept (not declared dead by the owner) |
+| No `theme::current`/theme ids in `ui/screens`, `ui/components` | **Done.** The theme reaches every screen and overlay as a parameter (`screens::setTheme(const ThemeDef &)`, 8f841e0); what the screens did per theme is data in `ThemeDef.looks` (`theme_def.h` `Looks`: clock, timer, weather, menu, scene, runner, radio, blackjack; d98579f, 83208fa). Enforced by `check_layers.py --strict` (3416753; an injected `theme::currentId()` fails with exit 1). [HOST] pixel identity: `tools/ui_render/render.sh` (1e9f69d) renders 190 frames (every screen and state in the four themes and a switch back) with LVGL built from the firmware's sdkconfig; all 190 hashes identical before and after each of these commits |
+| Size vs baseline | App image 0x1eb530 (end of the stage 4 work above) -> 0x1eb6d0 (+416 B: the looks tables) -> 0x1ec0e0 at 521ddef (+2 576 B over the rest of stage 5); 0x1fcb80 before 3e, 0x1ea200 at its end. Build 0 warnings, `check_layers.py` 0 violations |
+| [HW] smoke: every page once in one theme | **Done** at 521ddef, 2026-12-30: `tools/hil/capture_screens.py --themes atari`, 93 captures, 0 failures, every page, app, settings item, sky and the message page drawn as in the stage 0 set (inspected; menu-05 and menu-11 show the owner's city and network and stay out of the repository) |
+
+### Stages 4 and 5: the board code dissolved [HOST]
+
+`Touch349Board`, `Touch349Power.cpp`, `Touch349Ui.cpp`, `main/pages` and `core/Board.h` are gone; what they did is in
+the layers of `02` section 2:
+
+| Was | Now |
+|---|---|
+| Pins, buses, panel and touch bring-up, revision, init order | `hal/board` (0236cd8) |
+| Screen off/on with its timing, brightness (NVS `rlcd/bright`), dimming, the level overlay's time | `app::display` in `app/display_policy` (521ddef) |
+| Button sampling and responses | `app::keys` in `app/buttons` (521ddef) |
+| Night sleep, cut-off, the last input time | `app::Power`, one instance `app::power()` (521ddef) |
+| CRT collapse/unfold frames, their buffer | `ui/runtime/transition.cpp` over `ui/fx/crt_transition` (521ddef) |
+| Touch polling, swallowing the touch that woke the screen | `ui::pollTouch` in `ui/runtime` (521ddef) |
+| Gestures to the pages, `/cmd touch` | `ui/screens/input` (521ddef) |
+| Which screen shows the page, notices, setup, Degraded | `ui/screens/render` (898d1a4) |
+| System pages' views | `model` (`statusView`, `infoView`, `messageView`, `setupView`; 37037e6) |
+| Theme in use, per-theme art | `ui/theme` (`use`/`inUse`), `ui/scenes/page_art` (d685ce4) |
+| `DateTime`, loop wake-up | `core/DateTime.h`, `core/Loop.h` (`Loop_Wake`, `Loop_WakeFromIsr`) |
+| `/status` extras, `/settings` page | `DeviceApi::statusExtra`, `DeviceApi::settingsPage` |
+| Start-up order and the host tables (`app::display::Host`, `app::keys::Host`, `app::PowerHost`, `ui::screens::Panel`) | `main/device_host.cpp`; `main/` holds only wiring (`main.cpp`, `device_api.cpp`, `device_host.cpp`, `model_host.cpp`, `scene_host.cpp`) |
+
+Checked at 521ddef: build 0 warnings; `check_layers.py --strict` 0 violations, no unlayered files; all CI host test
+steps pass locally; `check_i18n.py` 0 errors (282 keys); `check_nvs_keys.py` matches the freeze (28 keys in 9
+namespaces + plog). The moved code keeps its order and timings (collapse 10 frames at 21 ms, fade 100 ms, level overlay
+1.5 s, touch poll 30 ms, loop idle at most 50 ms). Not checked on hardware: every [HW] item of stages 4 and 5 is open.
+
+### [HW] smoke at 521ddef (2026-12-30)
+
+Board V2 (`v2 te=18`), USB powered, app 521ddef flashed with `app-flash`, home Wi-Fi (RSSI -28 dBm), HIL lock held.
+
+| Check | Result |
+|---|---|
+| Boot | Up in about 9 s, no panic; `Core dump data check failed` at boot predates this work (an empty core dump partition) |
+| Wi-Fi | The 2026-12-29 outage was the router: the board joined a phone hotspot through Improv over USB (auth, association, DHCP; weather, NTP and the update check worked) and the home network after the owner reset the router. NVS backed up before and written back after, read back identical |
+| Every screen, one theme (atari) | 93 captures, 0 failures (`capture_screens.py`) |
+| `/image` then `/screen` | 220 160 B back, byte-identical to the frame sent; a short upload answers 400 |
+| Concurrent HTTP on an animated page (aquarium): 8 `/screen`, 40 `/status`, 40 `/cmd state`, 40 `/page` switches, four clients at once, twice | 256/256 answered 200, no reset; `/status` p50 0.13 s, `/screen` p50 2.1–2.2 s (max 16 s when queued behind other `/screen`s); with six clients and a 10 s client timeout requests time out while `/screen`s queue (one HTTP task), the board stays up |
+| `/display` 0 then 1 on the aquarium | No frame rendered, composed or pushed in 11 s off; frames resume after on |
+| `/brightness` 50, 80 | Applied and read back |
+| Radio, station 5, with page switches and three `/screen` reads | Plays; underruns 0, dry 0 |
+| Memory | PSRAM free 6 459 616 B after all pages were visited, unchanged over a second load run (one-time caches, no leak). Internal heap minimum 13 248 B while the radio played and `/screen` ran (17 672 B without the radio); main task stack 2 064 B free |
+| PWR tap off/on, touch on the dark screen, BOOT presses (owner at the board) | All three as specified: the CRT transition both ways, the touch only wakes, BOOT steps the brightness with the level overlay |
+| Night sleep (temporary settings: custom window of 6 min starting now, `sleep=2` so USB does not block, `sleep_after=30`; the owner's settings saved before and written back after, read back identical) | Power log: `NightStart` and `SleepEnter` 10:03:04; `SleepExit` 10:08:00 with cause Policy (end of the night), 295 s asleep, 10 timer steps, 0 stray wake-ups; `NightEnd`; no reset. HTTP answered again 12 s after the exit |
+| HTTP latency late in the run | `/status` p50 0.9 s (0.13 s earlier, 0.04 s on a quiet board) and about 15–50 % ping loss, the same after the sleep and after a fresh boot, at the same RSSI (-28 dBm): the link, not the sleep. Not investigated further (router reset an hour before; the owner's phone hotspot was on the same channel 1) |
+| Owner's state after the run | Theme atari, page clock, station 5, radio off, volume 100, brightness 80 (the BOOT test had left 75), settings as before |
+
+Seen and not changed: `/page aquarium-night` shows the clock. `AquariumNight` has never had a screen (the stage 0
+capture was blank, the native fall-back is the clock); the name stays until the owner declares it dead.
+
+Open, all [CLOSURE] (stage 6): night sleep on battery and left by touch, PWR and BOOT, with Wi-Fi back; alarm and timer
+with the screen off; OTA and asset upload frame cadence (not on the owner's board without consent).
+
+### Regressions and risks after stage 5
+
+| Item | State |
+|---|---|
+| The device's behaviour was moved, not rewritten | [HW] at 521ddef covers HTTP, pages, `/display` off/on, brightness, PWR tap with the transition, touch wake, BOOT steps and a night sleep left by the clock. Night sleep left by touch or a button, and on battery, is [CLOSURE] |
+| `/brightness` and `/display` never answer "unsupported" any more | The 3.49 always had both controls; the `-1` path existed only for a board without them |
+| A frame buffer that does not fit at boot | Same as before: logged, and nothing after it is started (`deviceBegin` returns false) |
