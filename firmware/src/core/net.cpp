@@ -38,7 +38,10 @@
 #include <algorithm>
 #include <atomic>
 #include "net.h"
-#include "Board.h"
+#include "DateTime.h"
+#include "Loop.h"
+#include "../hal/board.h"
+#include "../hal/rtc.h"
 #include "DeviceApi.h"
 #include "HttpServer.h"
 #include "Assets.h"
@@ -157,7 +160,7 @@ static void askUpdateNotice(http::Req &r, const char *line)
   }
   notice_line.store(line, std::memory_order_relaxed);
   uint32_t n = notice_asked.fetch_add(1, std::memory_order_release) + 1;
-  Board_WakeLoop();
+  Loop_Wake();
   for (int waited = 0; waited < NOTICE_WAIT_MS && notice_shown.load(std::memory_order_acquire) != n; waited += 10) {
     vTaskDelay(pdMS_TO_TICKS(10));
   }
@@ -220,7 +223,7 @@ static void sendStatus(http::Req &r)
   const char *mode = st.mode >= 0 && st.mode < DEVICE_PAGE_COUNT ? MODE_NAMES[st.mode] : "";
   uint32_t uh0, uh1;
   UpdateCheck_Heap(uh0, uh1);
-  std::string extra = board().statusExtra();  // atomics only (motion)
+  std::string extra = deviceApi().statusExtra();  // atomics only (motion)
   int volume = st.volume;  // -1: no speaker (yet: the radio is not up)
   snprintf(json, sizeof(json),
            "{\"name\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"mode\":\"%s\","
@@ -230,9 +233,9 @@ static void sendStatus(http::Req &r)
            st.name, FW_VERSION, Net_Ip().c_str(), Net_Rssi(), mode,
            isnan(st.temp_c) ? 0.0 : st.temp_c, isnan(st.humidity) ? 0.0 : st.humidity, st.battery_v,
            (unsigned long)((esp_timer_get_time() / 1000) / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), UpdateCheck_Newer().c_str(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
-           board().model(), board().width(), board().height(), board().frameFormat(),
+           hal::board::MODEL, hal::board::WIDTH, hal::board::HEIGHT, hal::board::FRAME_FORMAT,
            volume >= 0 ? "true" : "false", volume >= 0 ? volume : 70, "false", st.display, st.brightness, st.dim,
-           Watchdog_ResetReason(), board().boardRevision(), extra.c_str());
+           Watchdog_ResetReason(), hal::board::revision(), extra.c_str());
   r.send(200, "application/json", json);
 }
 
@@ -267,7 +270,7 @@ static void setupRoutes()
   // this request's own buffer between two refreshes.
   http::on("/screen", HTTP_GET, [](http::Req &r) {
     static uint8_t *shot = nullptr;
-    if (!shot) shot = (uint8_t *)heap_caps_malloc(board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!shot) shot = (uint8_t *)heap_caps_malloc(hal::board::FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     ApiResult res = shot ? deviceApi().snapshot(shot) : ApiResult::Invalid;
     if (res == ApiResult::Busy) {
       busy(r);
@@ -277,7 +280,7 @@ static void setupRoutes()
       r.send(404, "text/plain", "local page on screen, no frame\n");
       return;
     }
-    r.send(200, "application/octet-stream", (const char *)shot, board().frameBytes());
+    r.send(200, "application/octet-stream", (const char *)shot, hal::board::FRAME_BYTES);
   });
 
   http::on("/text", HTTP_POST, [](http::Req &r) {
@@ -300,7 +303,8 @@ static void setupRoutes()
         busy(r);
         return;
       }
-      bool ok = !upload_overflow && upload_buf && board().acceptFrame(upload_buf, upload_len, image);
+      bool ok = !upload_overflow && upload_buf && upload_len == hal::board::FRAME_BYTES;  // the panel's format, whole
+      if (ok) memcpy(image, upload_buf, upload_len);
       if (!ok) {
         r.send(400, "text/plain", "not a frame for this board\n");
         return;
@@ -312,7 +316,7 @@ static void setupRoutes()
       r.send(200, "text/plain", "OK\n");
     },
     [](http::Req &r, http::Upload &up) {
-      const size_t cap = board().frameBytes() + 512;
+      const size_t cap = hal::board::FRAME_BYTES + 512;
       if (up.status == http::UploadStatus::Start) {
         if (!upload_buf) {
           upload_buf = (uint8_t *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -396,7 +400,7 @@ static void setupRoutes()
 
   // Board commands (the bar gadget: radio, vol, alarm, timer); the board answers with JSON or an error line.
   http::on("/settings", HTTP_GET, [](http::Req &r) {
-    const char *page = board().settingsPage();
+    const char *page = deviceApi().settingsPage();
     if (!page) {
       r.send(404, "text/plain", "no settings on this board\n");
       return;
@@ -607,7 +611,7 @@ static void syncTime()
   if (t.tm_year < 124) {
     return;
   }
-  board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
+  hal::rtc::set({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
   int off = tz_offsetAt(secs);
   rtc_off = off;
   if (prefs.getInt("rtc_off", RTC_OFF_UNKNOWN) != off) prefs.putInt("rtc_off", off);
@@ -760,20 +764,26 @@ void Net_SetTimezone(const char *posix_tz)
   ESP_LOGI("time", "time zone: %s", posix_tz);
 }
 
+static DateTime rtcNow()
+{
+  hal::rtc::Time t = hal::rtc::now();
+  return { t.year, t.month, t.day, t.hour, t.minute, t.second };
+}
+
 // The RTC holds local time written under rtc_off. If the zone's daylight saving changed since (the Wi-Fi was off all night,
 // so no NTP answer could say so), the same instant has another local time now: move the RTC to it.
 void Net_ZoneCheck()
 {
   const char *tz = getenv("TZ");
   if (rtc_off == RTC_OFF_UNKNOWN || !tz || !strchr(tz, ',')) return;  // only a TZ with daylight saving rules can shift
-  DateTime n = board().now();
+  hal::rtc::Time n = hal::rtc::now();
   if (n.year < 2024 || n.month < 1 || n.month > 12 || n.day < 1) return;  // no valid RTC reading: leave it alone
   int new_off;
   struct tm t;
   if (!tz_rtcShift(n.year, n.month, n.day, n.hour, n.minute, n.second, rtc_off, new_off, t)) return;
-  board().setTime({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
+  hal::rtc::set({ t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec });
   ESP_LOGI("time", "RTC moved to %02d:%02d:%02d (offset %+d s -> %+d s)", t.tm_hour, t.tm_min, t.tm_sec, rtc_off, new_off);
-  PowerLog_Add(PowerEvent::DstShift, board().now(), 0, 255, 0, (uint16_t)(new_off / 60 + 1440), (uint16_t)(rtc_off / 60 + 1440));
+  PowerLog_Add(PowerEvent::DstShift, rtcNow(), 0, 255, 0, (uint16_t)(new_off / 60 + 1440), (uint16_t)(rtc_off / 60 + 1440));
   rtc_off = new_off;
   prefs.putInt("rtc_off", new_off);
 }

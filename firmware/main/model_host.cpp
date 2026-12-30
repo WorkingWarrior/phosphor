@@ -27,7 +27,8 @@
 #include "../src/ui/scenes/surface.h"
 #include "../src/ui/scenes/page_art.h"
 #include "../src/ui/screens/pages.h"
-#include "board/Touch349Board.h"
+#include "../src/app/display_policy.h"
+#include "../src/ui/screens/render.h"
 #include "../src/app/settings/ThemePref.h"
 #include "../src/ui/theme/theme_def.h"
 
@@ -54,10 +55,10 @@ static void systemFacts(model::SystemFacts &f)
   f.heap_free_kb = (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
 }
 
-static void resetWifi()
+void resetWifi()
 {
-  board().setDisplayOn(true);
-  touch349().showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
+  app::display::setOn(true);
+  ui::screens::showNotice(T("Resetting Wi-Fi"), T("The setup network will open"));
   vTaskDelay(pdMS_TO_TICKS(1500));
   Net_ResetWifi();
 }
@@ -107,11 +108,11 @@ static const model::Host HOST = {
   Net_Rssi,
   systemFacts,
   resetWifi,
-  []() { return board().brightness(); },
-  [](int pct, bool show_level) { board().setBrightness(pct, show_level); },
-  []() { return board().displayOn(); },
-  []() { return board().dimLevel(); },
-  [](int pct) { board().setDim(pct); },
+  app::display::brightness,
+  app::display::setBrightness,
+  []() { return app::display::on() ? 1 : 0; },
+  app::display::dim,
+  app::display::setDim,
   []() { return themeDef().key; },
   []() { return themeDef().name; },
   themeStep,

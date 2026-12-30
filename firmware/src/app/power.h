@@ -10,7 +10,7 @@
 // The hardware is hal/ (expander latch, buttons, sleep lines, USB, touch); the screen and the pages are the host's.
 #include "BatteryGuard.h"
 #include "NightPolicy.h"
-#include "../core/Board.h"
+#include "../core/DateTime.h"
 #include <string>
 
 namespace app {
@@ -47,6 +47,9 @@ class Power {
   void powerOff();
   // /cmd battsim: the guard sees this voltage instead of the ADC's for a while (0 ends it); answers JSON.
   std::string battsim(const std::string &arg);
+  // The user's last touch or press, or the screen switched on: the night sleep waits for a quiet spell after it.
+  void noteInput(int64_t now_ms) { last_input_ms_ = now_ms; }
+  int64_t lastInput() const { return last_input_ms_; }
 
  private:
   void nightSleep(NightInputs in);
@@ -66,6 +69,10 @@ class Power {
   SleepBlock blocked_logged_ = SleepBlock::None;
   int batt_sim_mv_ = 0;  // a simulated battery voltage for the cut-off test, until batt_sim_until_ms_
   int64_t batt_sim_until_ms_ = 0;
+  int64_t last_input_ms_ = 0;
 };
+
+// The device's power manager (UI task).
+Power &power();
 
 }  // namespace app

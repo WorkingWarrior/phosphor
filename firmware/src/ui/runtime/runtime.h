@@ -83,4 +83,31 @@ void touchCancel();
 // as a finger. kind: tap, hold, left, right, up, down, press, release. False when the queue is full or kind unknown.
 bool touchInject(const char *kind, int x, int y);
 
+// The glass (hal/touch.h), read every TOUCH_POLL_MS while a finger is down or the controller signalled, into the
+// pointer input (touchSample). screen_on false: a touch only wakes the screen (wake) and its release is no gesture.
+// down: a finger is on the glass (an input, for the night sleep's idle time).
+constexpr int TOUCH_POLL_MS = 30;
+struct TouchPoll {
+  bool down = false;
+  bool wake = false;
+};
+TouchPoll pollTouch(int64_t now_ms, bool screen_on);
+bool touching();
+void touchWoke();  // the touch that ended a night sleep is down and must do nothing else
+uint32_t touchWaitMs(int64_t now_ms, uint32_t wait);  // wait, cut to the next read while one is worthwhile
+
+// The screen's power transitions (ui/fx/crt_transition), straight to the panel: they are not the UI's frames (/screen
+// never shows them). transition.cpp.
+bool transitionsBegin();  // the transition frame buffer (PSRAM); false: out of memory
+// Off: the picture on the panel (frame()) collapses, a frame every FRAME_MS from collapsePump. False when there is
+// nothing to collapse (no picture yet, no memory for its copy).
+bool collapseBegin(int64_t now_ms);
+bool collapsePump(int64_t now_ms);  // the next frame when due; true once the last one is sent
+bool collapsing();
+int64_t collapseDue();
+void collapseStop();  // the screen came back on: the collapse stops where it is
+// On, in Degraded (a picture sent as it is): the unfold into picture, played now; light(ms) brings the backlight up
+// with its light frame. Without the frame buffer only light(0).
+void unfold(const uint16_t *picture, void (*light)(uint32_t ms));
+
 }  // namespace ui

@@ -6,7 +6,7 @@
 
 #include <cstdint>
 #include "../src/app/NightPolicy.h"
-#include "../src/core/Board.h"
+#include "../src/core/DateTime.h"
 #include "../src/hal/i2c_bsp.h"
 #include "../src/model/host.h"
 
@@ -14,5 +14,7 @@
 // update check, motion), with canvas as the pixel scenes' surface. Once, from the board's begin().
 void pagesBegin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool));
 model::Time modelTime(const DateTime &now);
+// The BOOT 5 s hold and the settings page's Wi-Fi hold: a notice, then forget the network and open the setup portal.
+void resetWifi();
 // The pages' part of the night-sleep decision (app/NightPolicy.h).
 NightInputs pagesNightInputs(const DateTime &now);

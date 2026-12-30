@@ -1,7 +1,8 @@
-// Phosphor: firmware for the Waveshare ESP32-S3-Touch-LCD-3.49 desk gadget. The core (Wi-Fi portal, HTTP API, OTA) is
-// shared code; the hardware is one Board subclass (main/board). Build with BOARD_TOUCH349 defined (build.sh does).
+// Phosphor: firmware for the Waveshare ESP32-S3-Touch-LCD-3.49 desk gadget. This is the composition root: it starts the
+// layers (architecture/gui-lvgl/02-target-architecture.md) and runs the main loop; device_host.cpp wires the device.
+// Build with BOARD_TOUCH349 defined (build.sh does).
 //
-// The bar handles its own touch and back buttons (Touch349Board): swipe left/right = page, swipe up/down = volume,
+// The bar handles its own touch and back buttons (app/buttons.h): swipe left/right = page, swipe up/down = volume,
 // PWR = screen off/on (hold 3 s: power off on battery), BOOT = brightness (hold 5 s: forget Wi-Fi), RESET = restart.
 
 #include "../src/core/Diag.h"
@@ -16,10 +17,13 @@
 #include <string>
 #include <esp_log.h>
 #include <esp_timer.h>
-#include "../src/core/Board.h"
+#include "../src/core/Loop.h"
 #include "../src/core/net.h"
 #include "../src/core/Watchdog.h"
+#include "../src/hal/board.h"
+#include "../src/model/ui_model.h"
 #include "device_api.h"
+#include "device_host.h"
 #include "scene_host.h"
 #include "../src/core/Improv.h"
 #include "../src/ui/runtime/runtime.h"
@@ -29,20 +33,13 @@
 #ifndef BOARD_TOUCH349
 #error "Phosphor only supports the Waveshare ESP32-S3-Touch-LCD-3.49: build with -DBOARD_TOUCH349 (see build.sh)"
 #endif
-#include "board/Touch349Board.h"
-
-Touch349Board &touch349()
-{
-  static Touch349Board instance;
-  return instance;
-}
-
-Board &board() { return touch349(); }
 
 #define SENSOR_INTERVAL_MS 5000
 
 // Seconds between compile and the firmware running on the board (USB upload).
 #define UPLOAD_DELAY_S 25
+
+using model::Page;
 
 DeviceState state;
 
@@ -51,7 +48,7 @@ static int64_t last_sensor_ms = 0;
 static int64_t last_frame_ms = 0;
 static TaskHandle_t loop_task = nullptr;
 
-void IRAM_ATTR Board_WakeLoopFromIsr()
+void IRAM_ATTR Loop_WakeFromIsr()
 {
   if (!loop_task) return;
   BaseType_t woken = pdFALSE;
@@ -59,7 +56,7 @@ void IRAM_ATTR Board_WakeLoopFromIsr()
   portYIELD_FROM_ISR(woken);
 }
 
-void Board_WakeLoop()
+void Loop_Wake()
 {
   if (loop_task) xTaskNotifyGive(loop_task);
 }
@@ -91,7 +88,7 @@ static void syncClockFromBuild()
     }
   }
 
-  DateTime now = board().now();
+  DateTime now = deviceNow();
   bool valid = now.year >= 2024 && now.month >= 1 && now.month <= 12 && now.day >= 1;
   if (valid && toSeconds(now) >= toSeconds(build) + UPLOAD_DELAY_S) {
     return;
@@ -103,20 +100,8 @@ static void syncClockFromBuild()
   build.hour += build.minute / 60;
   build.minute %= 60;
   build.hour %= 24;
-  board().setTime(build);
+  deviceSetTime(build);
   Net_ForgetRtcZone();  // the build time is a guess, the offset it was written under is not known
-}
-
-static void readSensors()
-{
-  Sensors s = board().readSensors();
-  if (!isnan(s.temp_c)) {
-    state.temp_c = s.temp_c;
-    state.humi = s.humidity;
-  }
-  state.batt_v = s.battery_v;
-  state.batt_pct = s.battery_pct;
-  state.charging = s.charging;
 }
 
 static void setup()
@@ -127,22 +112,22 @@ static void setup()
   loop_task = xTaskGetCurrentTaskHandle();
 
   sceneHostInstall();  // before the board: its gadget starts the scenes
-  board().begin();
+  deviceBegin();
   syncClockFromBuild();
-  readSensors();
+  deviceReadSensors();
 
   model::nav().home = Page::Clock;
   model::nav().page = Page::Clock;
-  state.image = (uint8_t *)heap_caps_calloc(1, board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  touch349().showNotice("Phosphor", "Connecting to Wi-Fi...");
+  state.image = (uint8_t *)heap_caps_calloc(1, hal::board::FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  deviceShowNotice("Phosphor", "Connecting to Wi-Fi...");
   static const NetUi net_ui = {
     [](const char *name) { state.name = name; },
-    [](const char *ap_name) { touch349().showSetup(ap_name); },
-    [](const char *title, const char *line) { touch349().showNotice(title, line); },
+    deviceShowSetup,
+    deviceShowNotice,
     [] { state.dirty = true; },
   };
   Net_Begin(false, net_ui);
-  ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, board().model(), state.name.c_str(), Watchdog_ResetReason());
+  ESP_LOGI("main", "firmware %s on %s, name %s, last reset: %s", FW_VERSION, hal::board::MODEL, state.name.c_str(), Watchdog_ResetReason());
   ESP_LOGI("main", "after setup: psram free %u, internal free %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   Watchdog_Begin();  // after Wi-Fi setup, which may wait for someone at the portal
@@ -152,7 +137,7 @@ static void loop()
 {
   diag::loopWake();
   Watchdog_Feed();
-  touch349().sleepIfDue();
+  deviceSleepIfDue();
   Net_Loop();
   DeviceApi_Run();  // what HTTP requests asked of this task (core/DeviceApi.h)
 
@@ -163,12 +148,12 @@ static void loop()
   }
 
   if ((esp_timer_get_time() / 1000) - last_sensor_ms > SENSOR_INTERVAL_MS) {
-    readSensors();
+    deviceReadSensors();
     last_sensor_ms = (esp_timer_get_time() / 1000);
   }
 
   // LVGL (ui/runtime): /cmd touches queued for the loop, a frame that did not reach the panel.
-  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000, touch349().frameIntervalMs());
+  uint32_t ui_wait = ui::run(esp_timer_get_time() / 1000, deviceFrameMs());
   if (ui::faulted()) {
     // The display's DMA could not be recovered (hal/display.h): no buffer is safe to touch again.
     ESP_LOGE("main", "display faulted, restarting");
@@ -176,10 +161,10 @@ static void loop()
     esp_restart();
   }
 
-  DateTime now = board().now();
-  touch349().tick(now);
+  DateTime now = deviceNow();
+  deviceTick(now);
   bool ticking = model::nav().page == Page::Clock || model::nav().page == Page::Info;
-  uint32_t frame_ms = touch349().frameIntervalMs();
+  uint32_t frame_ms = deviceFrameMs();
   bool animating = frame_ms && (esp_timer_get_time() / 1000) - last_frame_ms >= frame_ms;
   if (Net_NoticeHeld()) {
     // an update notice stays up (net.cpp); pages render again when it ends
@@ -190,13 +175,13 @@ static void loop()
     state.dirty = false;
     diag::renderBegin();
     int64_t t0 = esp_timer_get_time();
-    touch349().render(now);
+    deviceRender(now);
     diag::frameRendered((int)model::nav().page, (uint32_t)(esp_timer_get_time() - t0));
   }
   // Sleep until the board needs polling, the next frame is due, or an interrupt (touch, button) or an HTTP request
   // wakes the loop.
-  uint32_t wait = std::min(touch349().idleMs(), ui_wait);
-  frame_ms = touch349().frameIntervalMs();
+  uint32_t wait = std::min(deviceIdleMs(), ui_wait);
+  frame_ms = deviceFrameMs();
   if (frame_ms) {
     int64_t since = (esp_timer_get_time() / 1000) - last_frame_ms;
     wait = std::min(wait, since >= frame_ms ? 0u : (uint32_t)(frame_ms - since));

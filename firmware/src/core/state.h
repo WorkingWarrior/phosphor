@@ -11,7 +11,7 @@
 
 struct DeviceState {
   std::string name;                    // hostname and mDNS name, e.g. phosphor-1a2b
-  uint8_t *image = nullptr;       // pushed image, board().frameBytes() in PSRAM
+  uint8_t *image = nullptr;       // pushed image, hal::board::FRAME_BYTES in PSRAM
   bool dirty = true;              // full redraw requested
   float temp_c = NAN;
   float humi = NAN;

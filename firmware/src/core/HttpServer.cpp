@@ -3,7 +3,7 @@
 #include <freertos/FreeRTOS.h>
 #include <atomic>
 #include <string.h>
-#include "Board.h"
+#include "Loop.h"
 #include "Str.h"
 
 namespace http {
@@ -310,7 +310,7 @@ void run(Req &q, Handler handler, UploadFn upload)
     handler(q);
     if (!q.sent) q.send(500, "text/plain", "no reply\n");
   }
-  Board_WakeLoop();
+  Loop_Wake();
   if (!ok && !q.sent) {
     httpd_resp_send_err(q.raw, HTTPD_400_BAD_REQUEST, "bad request");
   }

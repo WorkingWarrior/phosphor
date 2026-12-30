@@ -3,7 +3,7 @@
 #include "tools_play.h"
 #include <esp_random.h>
 #include <esp_timer.h>
-#include "../core/Board.h"
+#include "display_policy.h"
 #include "../core/Prefs.h"
 #include "motion/Motion.h"
 #include "radio/Radio.h"
@@ -140,13 +140,13 @@ const Lamp &lamp() { return lamp_; }
 
 void lampEnter()
 {
-  lamp_prev_bright = board().brightness();
+  lamp_prev_bright = display::brightness();
   lamp_.enter(nowMs());
 }
 
 void lampExit()
 {
-  if (lamp_prev_bright >= 0) board().setBrightness(lamp_prev_bright, false);
+  if (lamp_prev_bright >= 0) display::setBrightness(lamp_prev_bright, false);
   lamp_prev_bright = -1;
 }
 
@@ -156,14 +156,14 @@ void lampTap() { lamp_.tap(nowMs()); }
 
 void lampBrighter()
 {
-  int b = board().brightness();
-  if (b >= 0) board().setBrightness(Lamp::brighter(b), true);
+  int b = display::brightness();
+  if (b >= 0) display::setBrightness(Lamp::brighter(b), true);
 }
 
 void lampDimmer()
 {
-  int b = board().brightness();
-  if (b >= 0) board().setBrightness(Lamp::dimmer(b), true);
+  int b = display::brightness();
+  if (b >= 0) display::setBrightness(Lamp::dimmer(b), true);
 }
 
 }  // namespace app::tools_play

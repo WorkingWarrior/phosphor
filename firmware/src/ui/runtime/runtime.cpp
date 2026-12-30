@@ -13,6 +13,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "../../hal/display.h"
+#include "../../hal/touch.h"
 #include "lvgl.h"
 #include "lv_mem_psram.h"
 
@@ -407,6 +408,52 @@ bool touchInject(const char *kind, int x, int y)
     }
   }
   return false;
+}
+
+namespace {
+bool touching_ = false;
+bool swallow_touch_ = false;  // this touch woke the screen (or the board): its release is no gesture
+int64_t last_poll_ms_ = 0;
+}  // namespace
+
+TouchPoll pollTouch(int64_t now_ms, bool screen_on)
+{
+  TouchPoll p;
+  if (now_ms - last_poll_ms_ < TOUCH_POLL_MS) return p;
+  last_poll_ms_ = now_ms;
+  int x = 0, y = 0;
+  p.down = hal::touch::wanted(touching_) && hal::touch::read(x, y);
+  if (!screen_on) {
+    p.wake = p.down && !touching_;  // a touch wakes the dark screen, and does nothing else
+    touching_ = p.down;
+    swallow_touch_ = true;  // the release must not turn into a gesture
+    touchCancel();
+  } else if (swallow_touch_) {
+    touching_ = p.down;
+    if (!p.down) swallow_touch_ = false;
+    touchCancel();
+  } else {
+    touching_ = p.down;
+    touchSample(p.down, x, y, now_ms);  // through LVGL's input to the screen: the down, move and up hooks
+  }
+  return p;
+}
+
+bool touching() { return touching_; }
+
+void touchWoke()
+{
+  touching_ = true;
+  swallow_touch_ = true;
+}
+
+uint32_t touchWaitMs(int64_t now_ms, uint32_t wait)
+{
+  if (hal::touch::active(touching_)) {
+    int64_t since = now_ms - last_poll_ms_;
+    wait = std::min(wait, since >= TOUCH_POLL_MS ? 0u : (uint32_t)(TOUCH_POLL_MS - since));
+  }
+  return wait;
 }
 
 }  // namespace ui

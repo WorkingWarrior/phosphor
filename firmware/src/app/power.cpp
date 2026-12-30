@@ -27,6 +27,12 @@
 
 namespace app {
 
+Power &power()
+{
+  static Power p;
+  return p;
+}
+
 // After the battery latch opens on battery, VSYS and the 3V3 rail collapse within milliseconds. Still running
 // LatchReleaseCheck::EXTERNAL_MS after the release (PWR up) means VSYS is fed from USB (a charger the firmware cannot see).
 // After that, no new cut-off attempt for this long (the charger is charging the cell).

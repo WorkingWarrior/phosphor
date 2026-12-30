@@ -2,7 +2,7 @@
 
 #include "clock_play.h"
 #include <esp_timer.h>
-#include "../core/Board.h"
+#include "display_policy.h"
 #include "../core/Prefs.h"
 #include "../core/state.h"
 #include "radio/Radio.h"
@@ -20,7 +20,7 @@ using Phase = EggTimer::Phase;
 // The alarm rings (fired, or by hand): screen on, the clock, the radio unless it already plays.
 void alarmStarted()
 {
-  board().setDisplayOn(true);
+  display::setOn(true);
   wanted_ = Wanted::Clock;
   state.dirty = true;
   if (!Radio_Active()) {
@@ -131,7 +131,7 @@ void timerTick()
 {
   uint8_t ev = egg_.tick(nowMs());
   if (ev & EggTimer::Finished) {
-    board().setDisplayOn(true);
+    display::setOn(true);
     wanted_ = Wanted::Timer;
     state.dirty = true;
   }

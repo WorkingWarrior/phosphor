@@ -10,8 +10,14 @@
 #include <esp_timer.h>
 #include <string.h>
 #include "../src/core/Assets.h"
-#include "../src/core/Board.h"
-#include "board/Touch349Board.h"
+#include <stdio.h>
+#include "../src/core/Loop.h"
+#include "../src/app/display_policy.h"
+#include "../src/app/power.h"
+#include "../src/app/motion/Motion.h"
+#include "../src/app/radio/Radio.h"
+#include "../src/app/settings/Settings.h"
+#include "../src/hal/board.h"
 #include "../src/model/ui_model.h"
 #include "../src/core/DeviceApi.h"
 #include "../src/core/PortLocks.h"
@@ -19,11 +25,14 @@
 #include "../src/core/state.h"
 #include "../src/ui/ui_cmd.h"
 #include "../src/ui/scenes/retro_scene.h"
+#include "../src/ui/runtime/runtime.h"
+#include "../src/ui/screens/input.h"
 
 static_assert((int)model::Page::App + 1 == DEVICE_PAGE_COUNT, "the page ids of core/DeviceApi.h are model::Page");
 
 namespace {
 
+using model::Page;
 using ui::cmd::Cmd;
 using ui::cmd::Kind;
 using ui::cmd::Strings;
@@ -75,7 +84,7 @@ bool call(Cmd c, uint32_t ms)
     drop(c);
     return false;
   }
-  Board_WakeLoop();
+  Loop_Wake();
   if (xSemaphoreTake(doneSem(), pdMS_TO_TICKS(ms)) == pdTRUE) return true;
   if (reply.h.cancel(gen)) return false;
   // The UI task is running it (or has just finished): the run is bounded, wait for its end before the slot is reused.
@@ -90,15 +99,17 @@ int64_t untilMs(uint32_t ttl_s) { return ttl_s ? (esp_timer_get_time() / 1000) +
 // UI task: one command.
 void run(const Cmd &c)
 {
-  Touch349Board &b = touch349();
+  namespace display = app::display;
   switch (c.kind) {
     case Kind::Command: {
       auto *s = (Strings *)c.payload;
-      reply.text = b.command(s->a, s->b);
+      if (s->a == "touch") reply.text = ui::screens::injectTouch(s->b);
+      else if (s->a == "battsim") reply.text = app::power().battsim(s->b);
+      else reply.text = model::pages::command(s->a, s->b);
       break;
     }
     case Kind::Page:
-      model::nav().page = (Page)c.a;
+      model::nav().page = (model::Page)c.a;
       model::nav().until_ms = 0;
       state.dirty = true;
       break;
@@ -126,33 +137,36 @@ void run(const Cmd &c)
     case Kind::Snapshot: {
       auto *out = (uint8_t *)c.payload;
       if (model::nav().page == Page::Image && state.image) {
-        memcpy(out, state.image, b.frameBytes());  // the pushed image as received (02 4.6)
+        memcpy(out, state.image, hal::board::FRAME_BYTES);  // the pushed image as received (02 4.6)
         reply.value = 1;
       } else {
-        reply.value = b.snapshot(out) ? 1 : 0;
+        // The UI's last completed frame (02 4.6): overlays included, transitions never.
+        const uint16_t *frame = ui::frame();
+        if (frame) memcpy(out, frame, hal::board::FRAME_BYTES);
+        reply.value = frame ? 1 : 0;
       }
       break;
     }
     case Kind::Brightness:
-      if (b.brightness() >= 0 && c.a >= 0) b.setBrightness(c.a);
-      reply.value = b.brightness();
+      if (c.a >= 0) display::setBrightness(c.a);
+      reply.value = display::brightness();
       break;
     case Kind::Display:
-      if (b.displayOn() >= 0 && c.a >= 0) b.setDisplayOn(c.a != 0);
-      reply.value = b.displayOn();
+      if (c.a >= 0) display::setOn(c.a != 0);
+      reply.value = display::on() ? 1 : 0;
       break;
     case Kind::Beep:
-      reply.value = b.ownSpeakerVolume();
+      reply.value = Radio_Ready() ? Radio_Volume() : -1;  // the speaker belongs to the radio (its I2S bus)
       if (reply.value < 0) break;
-      if (c.a >= 0) b.setOwnSpeakerVolume(c.a);  // not saved
-      b.ownSpeakerBeep(c.b, c.c);
+      if (c.a >= 0) Radio_SetVolume(c.a);  // not saved
+      Radio_Beep(c.b, c.c);
       break;
     case Kind::SettingsText:
-      reply.text = b.settingsText();
+      reply.text = settings::text();
       break;
     case Kind::ApplySettings: {
       auto *s = (Strings *)c.payload;
-      reply.value = b.applySettings(s->a, reply.text) ? 1 : 0;
+      reply.value = settings::apply(s->a, reply.text) ? 1 : 0;
       if (reply.value) state.dirty = true;
       break;
     }
@@ -178,6 +192,18 @@ struct Api : DeviceApi {
 
   DeviceStatus status() override { return status_snapshot.read(); }
 
+  // Knock diagnostics: knocks since boot, the biggest jump off the baseline (g) in the last ~4 s, accelerometer reads
+  // per second.
+  std::string statusExtra() override
+  {
+    char knock[80];
+    snprintf(knock, sizeof(knock), ",\"knock_n\":%lu,\"knock_peak\":%.3f,\"imu_hz\":%lu", (unsigned long)Motion_KnockCount(),
+             Motion_KnockPeak(), (unsigned long)Motion_ReadRate());
+    return knock;
+  }
+
+  const char *settingsPage() override { return SETTINGS_PAGE; }
+
   ApiResult command(const std::string &name, const std::string &arg, std::string &out) override
   {
     Hold h;
@@ -202,7 +228,7 @@ struct Api : DeviceApi {
   uint8_t *imageBuffer() override
   {
     Hold h;
-    if (!spare) spare = (uint8_t *)heap_caps_malloc(board().frameBytes(), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!spare) spare = (uint8_t *)heap_caps_malloc(hal::board::FRAME_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     return spare;
   }
 
@@ -311,16 +337,15 @@ void DeviceApi_Publish()
   static bool published = false;
   DeviceStatus s;
   memset(&s, 0, sizeof(s));  // padding included, for the comparison
-  Board &b = board();
   strlcpy(s.name, state.name.c_str(), sizeof(s.name));
   s.mode = (int)model::nav().page;
   s.temp_c = state.temp_c;
   s.humidity = state.humi;
   s.battery_v = state.batt_v;
-  s.volume = b.ownSpeakerVolume();
-  s.display = b.displayOn();
-  s.brightness = b.brightness();
-  s.dim = b.dimLevel();
+  s.volume = Radio_Ready() ? Radio_Volume() : -1;
+  s.display = app::display::on() ? 1 : 0;
+  s.brightness = app::display::brightness();
+  s.dim = app::display::dim();
   if (published && memcmp(&s, &last, sizeof(s)) == 0) return;
   memcpy(&last, &s, sizeof(s));
   status_snapshot.publish(s);

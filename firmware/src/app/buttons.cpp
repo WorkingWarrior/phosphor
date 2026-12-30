@@ -68,3 +68,47 @@ ButtonResponse buttonResponse(Buttons::Event e, bool stopped_alarm, bool display
 }
 
 }  // namespace app
+
+#ifdef BOARD_TOUCH349
+
+#include "display_policy.h"
+#include "power.h"
+#include "../hal/buttons.h"
+
+namespace app::keys {
+
+namespace {
+Host host = {};
+Buttons buttons;
+}
+
+void begin(const Host &h)
+{
+  host = h;
+  buttons.rearmPwr(hal::buttons::pwr());
+}
+
+void poll(int64_t now_ms)
+{
+  bool pwr = hal::buttons::pwr(), boot = hal::buttons::boot();
+  if (pwr || boot) power().noteInput(now_ms);
+  unsigned ev = buttons.sample(pwr, boot, now_ms);
+  for (Buttons::Event e : { Buttons::PwrHold, Buttons::PwrTap, Buttons::BootHold, Buttons::BootTap }) {
+    if (!(ev & e)) continue;
+    bool tap = e == Buttons::PwrTap || e == Buttons::BootTap;
+    switch (buttonResponse(e, tap && host.tap_used(), display::on())) {
+      case ButtonResponse::ScreenOn: display::setOn(true); break;
+      case ButtonResponse::ScreenOff: display::setOn(false); break;
+      case ButtonResponse::StepBrightness: display::step(); break;
+      case ButtonResponse::PowerOff: power().powerOff(); break;
+      case ButtonResponse::WifiReset: host.wifi_reset(); break;
+      case ButtonResponse::None: break;
+    }
+  }
+}
+
+Buttons &state() { return buttons; }
+
+}  // namespace app::keys
+
+#endif

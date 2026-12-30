@@ -1,7 +1,7 @@
 #pragma once
 
-// The two buttons on the back, as events and what they ask for. No hardware here: the board samples the pins every
-// loop round and acts on the response; runs in the UI task.
+// The two buttons on the back, as events and what they ask for. Buttons and buttonResponse have no hardware
+// (host-tested); app::keys below samples the pins every loop round and acts on the response. Runs in the UI task.
 //
 // PWR: tap = screen off/on, hold 3 s = power off. BOOT: tap = next brightness level (or wake), hold 5 s = Wi-Fi reset.
 // A tap counts on release, so a hold never also counts as a tap; a hold acts as soon as it is long enough. Either tap
@@ -40,5 +40,20 @@ enum class ButtonResponse { None, ScreenOn, ScreenOff, StepBrightness, PowerOff,
 
 // What one event asks for. stopped_alarm: the tap stopped a ringing alarm (ask only for a tap, it has that effect).
 ButtonResponse buttonResponse(Buttons::Event e, bool stopped_alarm, bool display_on);
+
+// The board's two buttons on the device (hal/buttons.h): sampled every loop round, their responses acted on. The page
+// and the Wi-Fi reset's notice are the host's. buttons.cpp, on the device only.
+namespace keys {
+
+struct Host {
+  bool (*tap_used)();     // a tap: the page takes it first (it stops a ringing alarm); true: it did
+  void (*wifi_reset)();   // a notice, then forget the network and open the setup portal
+};
+
+void begin(const Host &host);  // after hal::buttons: a PWR press still down from switching on is no tap
+void poll(int64_t now_ms);
+Buttons &state();               // the night sleep and its wake-up reach the press being timed here
+
+}  // namespace keys
 
 }  // namespace app

@@ -33,7 +33,7 @@ struct Host {
   int (*rssi)();
   void (*system)(SystemFacts &f);
   void (*reset_wifi)();    // a notice, then forget the network and open the setup portal (the BOOT 5 s hold's path)
-  // the panel light (core/Board.h): -1 = no such control
+  // the panel light (app/display_policy.h)
   int (*brightness)();
   void (*set_brightness)(int pct, bool show_level);
   int (*display_on)();
@@ -65,7 +65,7 @@ struct Host {
 void setHost(const Host &host);
 const Host &host();
 
-// The time of day as the device keeps it (core/Board.h DateTime, plus the weekday 0 = Sunday).
+// The time of day as the device keeps it (core/DateTime.h, plus the weekday 0 = Sunday).
 struct Time {
   int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0, weekday = 6;
 };

@@ -46,7 +46,7 @@ using UploadFn = void (*)(Req &, Upload &);
 
 // Routes before begin(); a GET-and-POST route is registered once per method. before (optional) runs first, with only
 // the headers and the URI read; like the handler, it may use only what is safe beside the loop (atomics, queues,
-// DeviceApi, Board_WakeLoop) and may wait a bounded time for the loop.
+// DeviceApi, Loop_Wake) and may wait a bounded time for the loop.
 void on(const char *uri, httpd_method_t method, Handler handler, UploadFn upload = nullptr, Handler before = nullptr);
 void notFound(Handler handler);
 bool begin(uint16_t port);
